@@ -1,10 +1,13 @@
 import asyncio
 import httpx
+import random
 import re
 import unicodedata
+import urllib.parse
 from abc import ABC, abstractmethod
 from typing import List, Dict, Optional
 from src.utils.logger import get_logger
+from src.utils.tokens import es_token, token_coincide
 
 logger = get_logger(__name__)
 
@@ -40,6 +43,33 @@ class BaseExtractor(ABC):
     RETRY_STATUS_CODES = {403, 429}
     HTTP_TIMEOUT = 25.0
 
+    # Política de reintentos. Cada extractor la ajusta a lo que tolera su tienda:
+    # la espera del intento N es `BACKOFF_BASE * 2**N`, con piso en `self.delay`
+    # y techo en `BACKOFF_MAX`. Con los valores por defecto son 2 s y 4 s antes de
+    # rendirse; una tienda que limita por ventanas largas necesita más (ver
+    # `JumpsellerExtractor`).
+    MAX_REINTENTOS = 3
+    BACKOFF_BASE = 2.0
+    BACKOFF_MAX = 30.0
+    BACKOFF_JITTER = 0.25  # Fracción aleatoria que se suma para romper el lockstep
+
+    # Cortacircuitos: fallos definitivos SEGUIDOS tras los cuales se abandona la
+    # tienda y se sigue con las demás. Una tienda caída si no se lleva la corrida
+    # entera de rehén: cardnexus, el 2026-08-30, gastó 1m25s por carta agotando la
+    # escalera de reintentos —44 fallos seguidos, cero ofertas— y le habría sumado
+    # casi una hora a una corrida que ya tenía todo lo demás listo.
+    #
+    # El 8 está medido sobre `tracker.log`: la racha más larga de fallos seguidos
+    # en una tienda que igual terminó aportando ofertas fue de **2**, contra 44 de
+    # cardnexus caída y 7 de huntercardtcg. Deja un margen de 4x sobre lo peor
+    # visto en una tienda sana, que es lo que evita abandonar por un bache. Se
+    # sube por extractor si una tienda tolera peor: Jumpseller ya se bloquea en
+    # ventanas de un minuto y se recupera sola.
+    #
+    # Un 4xx que no es bloqueo (un 404) NO cuenta: es una respuesta legítima de
+    # una tienda viva, no un síntoma de que esté caída.
+    FALLOS_PARA_ABANDONAR = 8
+
     # HTTP/1.1 forzado a propósito: el handshake HTTP/2 de httpx delata el TLS
     # fingerprint del cliente Python y Cloudflare responde 403 en las tiendas
     # Shopify. Bajando a HTTP/1.1 el filtrado es mucho menos estricto.
@@ -52,25 +82,163 @@ class BaseExtractor(ABC):
         """
         self.delay = delay_entre_peticiones
         self.headers = {**self.DEFAULT_HEADERS, **(headers or {})}
+        # Fallos definitivos seguidos por host. Va por host y no por instancia
+        # porque un mismo extractor atiende varias tiendas (Jumpseller tiene dos,
+        # Shopify tres) y que una se caiga no dice nada de las otras.
+        self._fallos_seguidos: Dict[str, int] = {}
 
-    async def _get_with_retry(self, client: httpx.AsyncClient, url: str, max_retries: int = 3) -> Optional[httpx.Response]:
+    @staticmethod
+    def _host(url: str) -> str:
+        """El dominio de una URL, sin `www.`. Clave del contador de fallos."""
+        return urllib.parse.urlparse(url).netloc.replace("www.", "")
+
+    def _anotar_fallo(self, url: str) -> None:
+        """Suma un fallo definitivo al host de esta URL."""
+        host = self._host(url)
+        self._fallos_seguidos[host] = self._fallos_seguidos.get(host, 0) + 1
+
+    def _anotar_exito(self, url: str) -> None:
+        """Una respuesta buena reinicia la racha: la tienda está viva."""
+        self._fallos_seguidos[self._host(url)] = 0
+
+    def _tienda_caida(self, tienda: str) -> bool:
+        """True si esta tienda ya agotó el cortacircuitos."""
+        return self._fallos_seguidos.get(self._host(tienda), 0) >= self.FALLOS_PARA_ABANDONAR
+
+    @staticmethod
+    def _leer_retry_after(valor: Optional[str]) -> Optional[float]:
+        """Segundos declarados por el servidor en `Retry-After`, si los declara.
+
+        Solo se interpreta la forma numérica: la variante con fecha HTTP es rara
+        y depende del reloj del servidor. Nadie de las tiendas actuales lo manda
+        (OpenResty no lo emite con `limit_req`), pero cuando llega es mejor dato
+        que cualquier backoff que adivinemos.
+        """
+        try:
+            segundos = float((valor or "").strip())
+        except ValueError:
+            return None
+        return segundos if segundos > 0 else None
+
+    def _calcular_espera(self, intento: int, retry_after: Optional[str] = None) -> float:
+        """Cuánto esperar antes del próximo intento.
+
+        Tres correcciones sobre el backoff original (`2 ** intento`, o sea 1 s,
+        2 s, 4 s), que en la práctica reintentaba **más rápido** que la propia
+        pausa de cortesía de la tienda y volvía a chocar contra el mismo bloqueo:
+
+        * **Piso en `self.delay`:** si entre cartas esperamos 2 s porque es el
+          ritmo que la tienda tolera, reintentar a 1 s de un bloqueo es pedir
+          otro. El backoff nunca puede ser más agresivo que el ritmo normal.
+        * **Techo en `BACKOFF_MAX`:** deja subir la espera hasta cubrir ventanas
+          de limitación largas, en vez de rendirse a los 4 s.
+        * **Jitter:** dos tiendas de la misma plataforma que se bloquean juntas
+          reintentaban en lockstep, porque la espera era una constante. Un
+          desfase aleatorio evita que vuelvan a colisionar.
+        """
+        espera = max(self.delay, self.BACKOFF_BASE * (2 ** intento))
+        declarada = self._leer_retry_after(retry_after)
+        if declarada is not None:
+            espera = max(espera, declarada)
+        espera = min(espera, self.BACKOFF_MAX)
+        return espera * (1 + random.uniform(0, self.BACKOFF_JITTER))
+
+    @staticmethod
+    def _describir_error(e: Exception) -> str:
+        """Texto legible de una excepción de httpx, con su tipo por delante.
+
+        Las excepciones de red de httpx que más aparecen (`ReadTimeout`,
+        `ConnectTimeout`, `RemoteProtocolError`) traen el mensaje VACÍO, así que
+        el log quedaba como "Error consultando <url>: ." y no se distinguía un
+        timeout de una conexión caída. El tipo es el dato que falta.
+        """
+        detalle = str(e).strip()
+        return f"{type(e).__name__}: {detalle}" if detalle else type(e).__name__
+
+    async def _antes_de_pedir(self, url: str) -> None:
+        """Gancho previo a cada petición. Por defecto no hace nada.
+
+        Existe para que un extractor pueda imponer su propio ritmo (por ejemplo,
+        una pausa compartida entre varias tiendas de la misma plataforma) sin
+        reescribir el algoritmo de reintentos, que vive solo acá.
+        """
+
+    async def _al_bloquearse(self, url: str, espera: float) -> None:
+        """Gancho para reaccionar a un bloqueo, antes de dormir la espera."""
+
+    async def _get_with_retry(
+        self, client: httpx.AsyncClient, url: str, max_retries: Optional[int] = None
+    ) -> Optional[httpx.Response]:
         """Realiza un GET con Exponential Backoff ante bloqueos (429/403). Ver CLAUDE.md #3."""
-        for attempt in range(max_retries):
+        intentos = max_retries or self.MAX_REINTENTOS
+
+        for intento in range(intentos):
+            ultimo = intento == intentos - 1
+            await self._antes_de_pedir(url)
+
             try:
                 response = await client.get(url, follow_redirects=True)
 
                 if response.status_code in self.RETRY_STATUS_CODES:
-                    wait_time = 2 ** attempt
-                    logger.warning(f"Bloqueo HTTP {response.status_code} en {url}. Reintentando en {wait_time}s...")
-                    await asyncio.sleep(wait_time)
+                    if ultimo:
+                        # Antes se devolvía None sin decir nada: la carta
+                        # desaparecía de esa tienda sin dejar rastro en el log.
+                        logger.error(
+                            f"Bloqueo HTTP {response.status_code} en {url} tras {intentos} intentos. "
+                            f"La búsqueda se pierde en esta corrida."
+                        )
+                        self._anotar_fallo(url)
+                        return None
+
+                    espera = self._calcular_espera(intento, response.headers.get("retry-after"))
+                    logger.warning(
+                        f"Bloqueo HTTP {response.status_code} en {url}. "
+                        f"Reintentando en {espera:.1f}s ({intento + 1}/{intentos})..."
+                    )
+                    await self._al_bloquearse(url, espera)
+                    await asyncio.sleep(espera)
                     continue
 
                 response.raise_for_status()
+                self._anotar_exito(url)
                 return response
 
+            except httpx.HTTPStatusError as e:
+                # Un 4xx que no es bloqueo (404, 410...) no mejora insistiendo, y
+                # contra una tienda que limita por tasa cada reintento inútil le
+                # come cupo a la carta siguiente. Los 5xx sí se reintentan.
+                if 400 <= e.response.status_code < 500:
+                    logger.debug(f"Sin reintento para HTTP {e.response.status_code} en {url}")
+                    return None
+
+                if ultimo:
+                    logger.error(f"Fallo definitivo consultando {url}: {self._describir_error(e)}")
+                    self._anotar_fallo(url)
+                    return None
+
+                espera = self._calcular_espera(intento)
+                logger.warning(
+                    f"Error consultando {url}: {self._describir_error(e)}. "
+                    f"Reintentando en {espera:.1f}s..."
+                )
+                await asyncio.sleep(espera)
+
             except httpx.HTTPError as e:
-                if attempt == max_retries - 1:
-                    logger.error(f"Fallo definitivo consultando {url}: {e}")
+                if ultimo:
+                    logger.error(f"Fallo definitivo consultando {url}: {self._describir_error(e)}")
+                    self._anotar_fallo(url)
+                    return None
+
+                # Antes el reintento tras una excepción salía disparado sin pausa
+                # alguna: un timeout o un 500 se convertían en tres golpes
+                # seguidos a un servidor que ya estaba sufriendo.
+                espera = self._calcular_espera(intento)
+                logger.warning(
+                    f"Error consultando {url}: {self._describir_error(e)}. "
+                    f"Reintentando en {espera:.1f}s..."
+                )
+                await asyncio.sleep(espera)
+
         return None
 
     @staticmethod
@@ -92,9 +260,25 @@ class BaseExtractor(ABC):
         con la raíz del nombre, y acá se exige igualdad EXACTA, nunca subcadena.
         Así 'Defile' deja de calzar con 'Dread Defiler' o 'Defiler of Flesh'.
 
-        Para cartas dobles/split la tienda guarda "Cara A // Cara B", así que
-        cualquiera de las dos caras valida la carta buscada.
+        Para cartas dobles/split la tienda guarda "Cara A // Cara B", y un
+        nombre de una sola cara valida la carta solo si es la **primera**: es
+        la forma corta con la que se nombra una doble ("Agadeem's Awakening").
+        La segunda cara no, porque puede llamarse igual que otra carta: Secrets
+        of Strixhaven trae "Emeritus of Woe // Demonic Tutor" y "Studious
+        First-Year // Rampant Growth", y buscando 'Demonic Tutor' cardnexus
+        cargaba el Emeritus a $13.990 como si fuera el tutor (2026-09-22).
+
+        Un **token** de la wishlist (nombre con la marca "Token"/"Emblem", ver
+        `src/utils/tokens.py`) se compara con su propio filtro: sigue siendo
+        igualdad exacta cara por cara, pero tolera que la tienda lo publique
+        pelado ("Bird"), con la marca ("Bird Token (002)") o como doble cara
+        ("Wolf // Bird Double-sided Token"). Va acá y no en cada extractor
+        porque todos —salvo Shopify, que tiene su propio helper— filtran con
+        este método, y así heredan también el normalizador de cada uno.
         """
+        if es_token(carta_nombre):
+            return token_coincide(carta_nombre, nombre_tienda, cls._normalizar_nombre)
+
         carta = cls._normalizar_nombre(carta_nombre)
         nombre = cls._normalizar_nombre(nombre_tienda)
 
@@ -104,7 +288,7 @@ class BaseExtractor(ABC):
         if carta == nombre:
             return True
 
-        return "//" in nombre and carta in [cara.strip() for cara in nombre.split("//")]
+        return "//" in nombre and "//" not in carta and carta == nombre.split("//")[0].strip()
 
     @staticmethod
     def _normalizar_precio_clp(precio_raw, unidad_menor: int = 2) -> float:
@@ -121,12 +305,42 @@ class BaseExtractor(ABC):
         return float(precio_raw) / (10 ** unidad_menor)
 
     @staticmethod
-    def _construir_resultado(tienda_url: str, carta_nombre: str, titulo_tienda: str, precio_clp: float) -> Dict:
+    def _url_absoluta(tienda_url: str, href: Optional[str]) -> Optional[str]:
+        """Convierte el enlace de una oferta en una URL navegable.
+
+        Las tiendas mezclan enlaces relativos ("/carta/sol-ring") y absolutos
+        según de dónde se lea el HTML, y algunas cuelgan un fragmento al final
+        ("#scry-card-image") que no aporta nada al guardarlo.
+        """
+        if not href:
+            return None
+        absoluta = urllib.parse.urljoin(tienda_url if tienda_url.endswith("/") else tienda_url + "/", href)
+        return absoluta.split("#", 1)[0] or None
+
+    @staticmethod
+    def _construir_resultado(
+        tienda_url: str,
+        carta_nombre: str,
+        titulo_tienda: str,
+        precio_clp: float,
+        stock: Optional[int] = None,
+        url_oferta: Optional[str] = None,
+    ) -> Dict:
+        """Arma el registro plano que consume la carga del pipeline.
+
+        `stock` y `url_oferta` son opcionales porque no todas las tiendas los
+        publican: quedan en None, que en `fact_precios` significa "no lo
+        sabemos" y no "cero" ni "no hay enlace". Nunca se inventan a partir de
+        un booleano de disponibilidad — una tienda que solo dice "disponible" no
+        está diciendo que haya una copia.
+        """
         return {
             'tienda_url': tienda_url.rstrip('/'),
             'carta_nombre': carta_nombre,
             'titulo_tienda': titulo_tienda,
             'precio_clp': precio_clp,
+            'stock': stock,
+            'url_oferta': url_oferta,
         }
 
     @abstractmethod
@@ -135,20 +349,81 @@ class BaseExtractor(ABC):
         Búsqueda Amplia + filtro estricto local (CLAUDE.md #4)."""
         raise NotImplementedError
 
+    # --- Líneas de avance: contrato con el tablero del dashboard -------------
+    #
+    # Estas tres líneas son la única fuente del tablero de avance
+    # (`src/progreso.py` las parsea), porque el pipeline corre en otro proceso
+    # y lo único compartido es su salida de texto. Si cambian los corchetes de
+    # la tienda, el `(i/N)` o el texto "ofertas", el tablero deja de contar y
+    # no falla: simplemente muestra ceros. Hay pruebas que lo fijan.
+    #
+    # Viven como helpers y no sueltas dentro de `_procesar_tienda` porque hay
+    # un extractor que no pasa por el template method y las necesita igual:
+    # Card Kingdom resuelve contra un índice en RAM y sin emitirlas su tarjeta
+    # se quedaba en "Conectando…" toda la corrida, aunque terminara en un
+    # segundo.
+
+    @staticmethod
+    def _nombre_tablero(tienda: str) -> str:
+        """El nombre con el que el tablero identifica a la tienda.
+
+        Tiene que coincidir con `dim_tiendas.nombre`, que es de donde el
+        dashboard saca las tarjetas en espera.
+        """
+        return tienda.replace("https://", "").replace("www.", "").rstrip('/')
+
+    @staticmethod
+    def _log_buscando(tienda_nombre: str, i: int, total: int, carta: str) -> None:
+        logger.info(f"[{tienda_nombre}] Buscando ({i}/{total}): '{carta}'")
+
+    @staticmethod
+    def _log_encontradas(tienda_nombre: str, ofertas: int, carta: str) -> None:
+        logger.info(f"[{tienda_nombre}] Encontradas {ofertas} ofertas de '{carta}'")
+
+    @staticmethod
+    def _log_tienda_terminada(
+        tienda_nombre: str, cartas_con_oferta: int, total: int, ofertas: int
+    ) -> None:
+        logger.info(
+            f"[{tienda_nombre}] Tienda terminada: {cartas_con_oferta}/{total} cartas "
+            f"con stock, {ofertas} ofertas en total."
+        )
+
     async def _procesar_tienda(self, client: httpx.AsyncClient, tienda: str, cartas: List[str]) -> List[Dict]:
         """Procesa todas las cartas de UNA SOLA tienda de forma secuencial."""
         resultados_tienda = []
         total_cartas = len(cartas)
-        tienda_nombre = tienda.replace("https://", "").replace("www.", "").rstrip('/')
+        cartas_con_oferta = 0
+        tienda_nombre = self._nombre_tablero(tienda)
 
         for i, carta in enumerate(cartas, 1):
-            logger.info(f"[{tienda_nombre}] Buscando ({i}/{total_cartas}): '{carta}'")
+            self._log_buscando(tienda_nombre, i, total_cartas, carta)
             res = await self._fetch_single_card(client, tienda, carta)
             resultados_tienda.extend(res)
+
+            if res:
+                cartas_con_oferta += 1
+                self._log_encontradas(tienda_nombre, len(res), carta)
+
+            # Cortacircuitos: si la tienda viene fallando de corrido, seguir
+            # preguntándole cuesta la escalera de reintentos por cada carta que
+            # queda y no va a traer nada. Se abandona ESTA tienda; las demás
+            # siguen, porque corren en tareas aparte.
+            if self._tienda_caida(tienda):
+                logger.error(
+                    f"[{tienda_nombre}] Tienda abandonada tras "
+                    f"{self.FALLOS_PARA_ABANDONAR} fallos definitivos seguidos: se "
+                    f"saltan las {total_cartas - i} cartas restantes. Lo que alcanzó "
+                    f"a traer se carga igual, y su cobertura baja queda registrada."
+                )
+                break
 
             if i < total_cartas:
                 await asyncio.sleep(self.delay)
 
+        self._log_tienda_terminada(
+            tienda_nombre, cartas_con_oferta, total_cartas, len(resultados_tienda)
+        )
         return resultados_tienda
 
     async def extraer_precios_batch(self, tiendas: List[str], cartas: List[str]) -> List[Dict]:

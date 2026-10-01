@@ -4,23 +4,36 @@ from src.extractors.woocommerce import WooCommerceExtractor
 from src.extractors.cardkingdom import CardKingdomExtractor
 from src.extractors.catlotus import CatLotusExtractor
 from src.extractors.cartasmagicsur import CartasMagicsurExtractor
-from src.config import TASA_USD_CLP_REFERENCIA
+from src.extractors.scry_marketplace import ScryMarketplaceExtractor
 
 class ExtractorFactory:
     @staticmethod
-    def obtener_extractor(url_tienda: str):
+    def obtener_extractor(url_tienda: str, tasa_usd_clp: float):
+        """Devuelve el extractor que corresponde al dominio, o None si no hay.
+
+        `tasa_usd_clp` es obligatoria y la resuelve el pipeline desde
+        `dim_tasa_cambio` (CLAUDE.md, Reglas de Negocio Críticas #3). Antes se
+        leía acá desde `src.config`, lo que ataba la conversión del benchmark a
+        una constante estática: cualquier edición de esa constante cambiaba la
+        tasa de las corridas nuevas sin dejar registro de cuándo.
+        """
         url = url_tienda.lower()
-        
+
         # Clasificación manual basada en la auditoría
         tiendas_shopify = ["oasisgames.cl", "paytowin.cl", "reino-eldrazi.cl"]
         tiendas_woocommerce = ["huntercardtcg.com", "rhysticbazaar.cl", "lacripta.cl", "cardnexus.cl"]
         tiendas_jumpseller = ["magic4ever.cl", "gamequest.cl"]
 
         if "cardkingdom.com" in url:
-            return CardKingdomExtractor(delay_entre_peticiones=0, tasa_usd_clp=TASA_USD_CLP_REFERENCIA)
+            return CardKingdomExtractor(delay_entre_peticiones=0, tasa_usd_clp=tasa_usd_clp)
 
         elif "catlotus.cl" in url: # <--- Regla dedicada para Cat Lotus
             return CatLotusExtractor(delay_entre_peticiones=2.0)
+
+        # Marketplace: una sola URL que agrega el stock de decenas de vendedores.
+        # Va antes que el resto porque su dominio es propio y no comparte motor.
+        elif "marketplace.scry.cl" in url:
+            return ScryMarketplaceExtractor(delay_entre_peticiones=2.0)
 
         # Tienda a medida (Next.js): se recorre su catálogo completo una vez por corrida
         elif "cartasmagicsur.cl" in url:

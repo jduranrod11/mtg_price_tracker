@@ -30,6 +30,7 @@ def test_titulo_de_gamequest_con_atributos_en_pipes():
     assert info == {
         "nombre": "Sol Ring", "idioma": "Inglés", "estado": "NM",
         "edicion": "40K", "acabado": "No Foil", "variante": "",
+        "atributos_declarados": True,
     }
 
 
@@ -166,3 +167,100 @@ def test_extrae_los_bloques_del_listado():
     assert con_variantes["titulo"] == "Fog"
     assert con_variantes["precio"] == 450.0
     assert con_variantes["etiqueta_estado"] == ""
+
+
+# ---------- Variantes de la ficha (magic4ever) ----------
+#
+# JSON real de `<script class="product-json">` de
+# https://www.magic4ever.cl/rhystic-study-retro-frame (2026-09-15), recortado
+# a los campos que se leen. El listado decía "desde $60.000" y se cargaba como
+# Inglés NM: esa era la copia en español MP; la inglesa LP valía $67.500.
+
+_PRODUCT_JSON_RHYSTIC = """
+[{"variant":{"id":121504807,"price":67500.0,"sku":"M-PCY-0045-EN-NF-LP","stock":1,"stock_unlimited":false},
+  "price":67500.0,"status":"available",
+  "values":[{"value":{"id":5621780,"name":"Inglés"}},{"value":{"id":5621781,"name":"No Foil"}},{"value":{"id":5962229,"name":"LP"}}]},
+ {"variant":{"id":121504809,"price":73000.0,"sku":"_AUTO-121504809","stock":0,"stock_unlimited":false},
+  "price":73000.0,"status":"available",
+  "values":[{"value":{"id":5946472,"name":"MP"}},{"value":{"id":5621780,"name":"Inglés"}},{"value":{"id":5621781,"name":"No Foil"}}]},
+ {"variant":{"id":121504808,"price":73000.0,"sku":"_AUTO-121504808","stock":0,"stock_unlimited":false},
+  "price":73000.0,"status":"available",
+  "values":[{"value":{"id":5946400,"name":"Español"}},{"value":{"id":5621781,"name":"No Foil"}},{"value":{"id":5962229,"name":"LP"}}]},
+ {"variant":{"id":121504810,"price":60000.0,"sku":"M-PCY-0045-ES-NF-MP","stock":1,"stock_unlimited":false},
+  "price":60000.0,"status":"available",
+  "values":[{"value":{"id":5946472,"name":"MP"}},{"value":{"id":5946400,"name":"Español"}},{"value":{"id":5621781,"name":"No Foil"}}]}]
+"""
+
+FICHA_RHYSTIC = f'<html><body><script type="application/json" class="product-json" data-productid="36636900">{_PRODUCT_JSON_RHYSTIC}</script></body></html>'
+
+LISTADO_RHYSTIC = """
+<article class="product-block">
+  <span class="product-block__sku">M-PCY-0045</span>
+  <h2><a class="product-block__name" href="/rhystic-study-retro-frame">Rhystic Study (Retro Frame)</a></h2>
+  <div class="product-block__price product-block__price--text">desde</div>
+  <div class="product-block__price">$60.000</div>
+  <div class="product-block__price product-block__price--text">hasta</div>
+  <div class="product-block__price">$73.000</div>
+</article>
+"""
+
+
+def test_la_ficha_trae_una_variante_por_idioma_acabado_y_condicion():
+    variantes = JumpsellerExtractor._extraer_variantes(FICHA_RHYSTIC)
+
+    assert [(v["precio"], v["stock"], v["valores"]) for v in variantes] == [
+        (67500.0, 1, ["Inglés", "No Foil", "LP"]),
+        (73000.0, 0, ["MP", "Inglés", "No Foil"]),
+        (73000.0, 0, ["Español", "No Foil", "LP"]),
+        (60000.0, 1, ["MP", "Español", "No Foil"]),
+    ]
+
+
+def test_una_variante_con_stock_cero_sigue_disponible_y_hay_que_descartarla():
+    """`status: available` es del producto; el stock real va por variante."""
+    variantes = JumpsellerExtractor._extraer_variantes(FICHA_RHYSTIC)
+    assert [JumpsellerExtractor._variante_en_stock(v) for v in variantes] == [True, False, False, True]
+
+
+def test_los_valores_de_la_variante_se_reconocen_sin_orden_fijo():
+    info = descomponer("Rhystic Study (Retro Frame)", "M-PCY-0045")
+    assert info["atributos_declarados"] is False
+
+    es_mp = JumpsellerExtractor._aplicar_variante(info, {"valores": ["MP", "Español", "No Foil"]})
+    en_lp = JumpsellerExtractor._aplicar_variante(info, {"valores": ["Inglés", "Foil", "LP"]})
+
+    assert (es_mp["idioma"], es_mp["estado"], es_mp["acabado"]) == ("Español", "MP", "No Foil")
+    assert (en_lp["idioma"], en_lp["estado"], en_lp["acabado"]) == ("Inglés", "LP", "Foil")
+    assert en_lp["variante"] == "Retro Frame"  # lo que la variante no declara se hereda
+
+
+def test_gamequest_declara_los_atributos_en_el_titulo_y_no_necesita_ficha():
+    assert descomponer("Rhystic Study (Retro Frame) | Español | LP | PCY", "")["atributos_declarados"] is True
+    assert JumpsellerExtractor._extraer_variantes("<html><body>sin product-json</body></html>") == []
+
+
+def test_magic4ever_carga_una_oferta_por_variante_con_stock(monkeypatch):
+    """El caso que destapó el bug: "desde $60.000" no era la inglesa NM."""
+    import asyncio
+
+    class Respuesta:
+        def __init__(self, text):
+            self.text = text
+
+    async def _get_falso(self, client, url, max_retries=None):
+        return Respuesta(FICHA_RHYSTIC if "rhystic-study-retro-frame" in url else LISTADO_RHYSTIC)
+
+    async def _sin_pausa(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(JumpsellerExtractor, "_get_with_retry", _get_falso)
+    monkeypatch.setattr(asyncio, "sleep", _sin_pausa)
+
+    extractor = JumpsellerExtractor(delay_entre_peticiones=0)
+    filas = asyncio.run(extractor._fetch_single_card(None, "https://www.magic4ever.cl", "Rhystic Study"))
+
+    assert [(f["titulo_tienda"], f["precio_clp"], f["stock"]) for f in filas] == [
+        ("Rhystic Study [PCY] - Inglés LP No Foil Retro Frame", 67500.0, 1),
+        ("Rhystic Study [PCY] - Español MP No Foil Retro Frame", 60000.0, 1),
+    ]
+    assert all(f["url_oferta"] == "https://www.magic4ever.cl/rhystic-study-retro-frame" for f in filas)

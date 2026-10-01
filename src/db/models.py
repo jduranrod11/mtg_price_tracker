@@ -1,26 +1,431 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    text,
+)
 from sqlalchemy.orm import declarative_base, relationship
 
 Base = declarative_base()
 
 class Tienda(Base):
+    """Tiendas rastreadas. Dimensión de `fact_precios` y, a la vez, la lista de
+    lo que el pipeline sale a recorrer.
+
+    `activa` en False la saca de las próximas corridas sin perder su historial
+    de precios: sirve para las que quedan caídas por tiempo indefinido (p. ej.
+    huntercardtcg bajó su stock hasta nuevo aviso) sin tener que editar código.
+    A diferencia de las cartas, acá no hace falta una tabla aparte: la lista de
+    tiendas es chica, estable, y `url_base` ya es la identidad que usa el
+    pipeline.
+
+    `comision_pct` es una **condición comercial de la tienda**, no un hecho de
+    una corrida: cambia cuando la tienda cambia su política, no cada día, y por
+    eso vive acá y no en `fact_precios`. El precio publicado no es lo que termina
+    saliendo la carta, así que `src/analytics/dolar_efectivo.py` la usa —junto
+    con la entrega— para armar el `Precio_Total_CLP` sobre el que se calcula el
+    indicador (ver Reglas de Negocio #7).
+
+    Los costos de **entrega** ya no son columnas de acá: son filas de
+    `dim_tienda_entrega`, porque una tienda ofrece varias formas de recibir la
+    carta y cada una tiene su precio.
+
+    Ojo con la contracara: al ser configuración y no historial, editarlas
+    recalcula también el pasado. Una corrida vieja se re-evalúa con el envío de
+    hoy, igual que ya pasa con la tasa de cambio.
+    """
     __tablename__ = 'dim_tiendas'
     id = Column(Integer, primary_key=True, autoincrement=True)
     nombre = Column(String, unique=True, nullable=False)
     url_base = Column(String, nullable=False)
+    activa = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+
+    # Comisión que el comprador paga SOBRE el precio publicado, en porcentaje
+    # (5.0 = 5%). Cero en las tiendas que ya la traen incluida en el precio.
+    # Es lo único de costos que queda acá: se aplica al precio y no depende de
+    # cómo llegue la carta, a diferencia de la entrega.
+    comision_pct = Column(Float, nullable=False, default=0.0, server_default=text("0"))
+
+    # Descuento vigente SOBRE el precio publicado, en porcentaje (15.0 = 15%),
+    # con la nota de cómo se obtiene (el código promocional). Es el espejo de la
+    # comisión y existe para las promociones puntuales: oasisgames con un 15%
+    # por código, el 2026-09-15. Se descuenta primero y la comisión se aplica
+    # sobre lo que queda. Cero cuando no hay promoción; hay que volver a ponerlo
+    # en cero cuando termina, porque como toda condición re-evalúa el pasado.
+    descuento_pct = Column(Float, nullable=False, default=0.0, server_default=text("0"))
+    descuento_nota = Column(String, nullable=True)
+
+    entregas = relationship("TiendaEntrega", back_populates="tienda", cascade="all, delete-orphan")
+
+class TiendaEntrega(Base):
+    """Cómo se puede recibir la carta de una tienda, y cuánto cuesta cada forma.
+
+    Reemplaza a las columnas `costo_envio` / `envio_gratis_desde` /
+    `retiro_en_tienda` / `comuna` de `dim_tiendas`. El problema de aquel diseño
+    no era la falta de un flag más: era que la entrega **no es un atributo de la
+    tienda, son varias filas**. Una tienda ofrece a la vez "retiro gratis en
+    Providencia" y "despacho $3.500, gratis sobre $50.000", y con dos booleanos
+    eso no se puede escribir. `retiro_en_tienda` terminó siendo informativo —no
+    descontaba nada—, así que una tienda con retiro gratis a la vuelta de la
+    esquina perdía en el ranking contra una que despacha por $4.000.
+
+    `preferida` es la que responde "para esta tienda, ¿retiro o envío?": la
+    analítica arma el `Precio_Total_CLP` con la modalidad preferida, y a falta
+    de una marcada toma la más barata. Es una sola por tienda; los helpers de
+    `src/db/entregas.py` mantienen esa invariante.
+    """
+    __tablename__ = 'dim_tienda_entrega'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    tienda_id = Column(Integer, ForeignKey('dim_tiendas.id'), nullable=False, index=True)
+
+    # envio_domicilio | retiro_tienda | punto_despacho (ver src/db/entregas.py)
+    modalidad = Column(String, nullable=False)
+
+    # Costo por PEDIDO, no por carta: la analítica lo prorratea sobre la canasta.
+    costo = Column(Float, nullable=False, default=0.0, server_default=text("0"))
+    # Monto de compra desde el cual la modalidad no se cobra. NULL = nunca.
+    gratis_desde = Column(Float, nullable=True)
+    plazo_dias = Column(Integer, nullable=True)
+    # Dónde se retira o a dónde llega. Es de la modalidad, no de la tienda: el
+    # punto de despacho rara vez queda en la comuna del local.
+    comuna = Column(String, nullable=True)
+
+    preferida = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+
+    tienda = relationship("Tienda", back_populates="entregas")
+
+    __table_args__ = (
+        # Una fila por tienda y modalidad: dos "envío a domicilio" con precios
+        # distintos serían dos verdades sobre lo mismo.
+        Index('uq_tienda_entrega', 'tienda_id', 'modalidad', unique=True),
+    )
+
+
+class VendedorEntrega(Base):
+    """Cómo entrega **un vendedor** del marketplace, cuando se sabe.
+
+    `dim_tienda_entrega` tiene una fila por tienda, y en marketplace.scry.cl
+    la tienda no es la unidad de costo: cada vendedor es un pedido suyo, con su
+    despacho o su punto de entrega. Se cargó el peor caso ($4.000 por vendedor)
+    porque no había dónde guardar el dato fino; esta tabla es ese lugar. Un
+    vendedor sin fila sigue con la condición de la tienda, así que el zoom se
+    hace de a poco: se anota cada vendedor a medida que se le compra.
+
+    El vendedor es el slug de la URL de la oferta
+    (`marketplace.scry.cl/<vendedor>/<carta>`), que es como `vendedor_de_url`
+    lo recupera: `fact_precios` no tiene columna de vendedor y no hace falta.
+
+    Una sola modalidad por vendedor, a propósito: acá se anota "cómo entrega
+    este vendedor", no un catálogo de opciones.
+    """
+    __tablename__ = 'dim_vendedor_entrega'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    tienda_id = Column(Integer, ForeignKey('dim_tiendas.id'), nullable=False, index=True)
+    vendedor = Column(String, nullable=False)
+
+    # envio_domicilio | retiro_tienda | punto_despacho (ver src/db/entregas.py)
+    modalidad = Column(String, nullable=False)
+    costo = Column(Float, nullable=False, default=0.0, server_default=text("0"))
+    gratis_desde = Column(Float, nullable=True)
+    plazo_dias = Column(Integer, nullable=True)
+    comuna = Column(String, nullable=True)
+    # Cómo se coordina: "entrega en PiedraBruja los sábados", "responde por IG".
+    nota = Column(String, nullable=True)
+
+    tienda = relationship("Tienda")
+
+    __table_args__ = (
+        Index('uq_vendedor_entrega', 'tienda_id', 'vendedor', unique=True),
+    )
+
 
 class Carta(Base):
+    """Dimensión de `fact_precios`: todo lo que alguna vez se salió a buscar.
+
+    `tipo` distingue una carta de un token o emblema (`carta` | `token`, ver
+    `src/db/wishlist.py`). Viaja desde la wishlist al sincronizar dimensiones
+    y existe para que la analítica y el dashboard puedan separarlos sin
+    adivinarlo por el nombre: un token no pertenece a ningún mazo.
+    """
     __tablename__ = 'dim_cartas'
     id = Column(Integer, primary_key=True, autoincrement=True)
     nombre = Column(String, unique=True, nullable=False)
     mazo = Column(String, nullable=True)
     edicion_preferida = Column(String, nullable=True)
+    tipo = Column(String, nullable=False, default="carta", server_default=text("'carta'"))
+
+class Wishlist(Base):
+    """Catálogo objetivo: qué cartas se salen a buscar en cada corrida.
+
+    Reemplaza al diccionario `CARTAS_TARGET` que vivía en `main.py`. Es una
+    tabla de configuración, no una dimensión de hechos: `dim_cartas` sigue
+    siendo la dimensión a la que apunta `fact_precios`, y conserva cartas que
+    ya salieron de la wishlist pero tienen historial de precios.
+
+    Bajar `activa` a False saca la carta de las próximas corridas sin perder
+    ni su historial ni el mazo al que pertenecía.
+
+    Los **tokens y emblemas** entran por la misma tabla con `tipo = "token"`:
+    para el pipeline son una cosa más que buscar en cada tienda. Lo que los
+    distingue es que no pertenecen a un mazo —los genera cualquier carta con
+    el efecto— y por eso llevan `generado_por` en vez de `mazo`: un texto
+    libre con las cartas que los producen ("Swan Song"; "Spawnbed Protector,
+    Warping Wail"). Es informativo, para saber por qué está en la lista.
+
+    El nombre de un token se guarda con la marca puesta, como lo escribe Card
+    Kingdom (`Bird Token`, `Elephant Token // Zombie Token`, `Ral, Crackling
+    Wit Emblem`): `agregar_a_wishlist` lo canoniza, y esa marca es lo que
+    hace que los extractores lo comparen como token (`src/utils/tokens.py`).
+    """
+    __tablename__ = 'dim_wishlist'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    carta_nombre = Column(String, unique=True, nullable=False)
+    mazo = Column(String, nullable=True)
+    # carta | token (los emblemas son tokens). Ver `src/db/wishlist.py`.
+    tipo = Column(String, nullable=False, default="carta", server_default=text("'carta'"))
+    # Solo para tokens: qué cartas lo generan. Texto libre, informativo… salvo
+    # que ahora también es el camino a Scryfall: de la carta generadora sale el
+    # token exacto, y de ahí sus impresiones (`dim_token_impresion`).
+    generado_por = Column(String, nullable=True)
+
+    # Quién es este token, en una línea: "Plant 0/2 · Token Creature — Plant".
+    # El nombre no lo identifica —hay Plants 0/1, 0/2 y 1/1— y sin la ficha no
+    # hay forma de mirar el tablero y saber si la oferta que ganó es la buscada.
+    ficha = Column(String, nullable=True)
+    # `oracle_id` de Scryfall: es lo que agrupa al MISMO token entre sets, y con
+    # él se vuelven a pedir sus impresiones sin repetir la identificación.
+    scryfall_oracle_id = Column(String, nullable=True)
+    # Solo para tokens: si Scryfall tiene una CARTA con el mismo nombre (el
+    # Offspring de "Coruscation Mage" es un token "Coruscation Mage"). Como
+    # varias tiendas publican los tokens pelados, ahí la edición es lo único
+    # que los separa, y el set padre del token es el de la carta: con esto la
+    # analítica deja de aceptar el padre fuera de Card Kingdom.
+    token_homonimo = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    # server_default además del default de Python: así una fila insertada con
+    # SQL directo (seed, consola de sqlite) tampoco queda con `activa` en NULL.
+    activa = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+
+
+class TokenImpresion(Base):
+    """Qué impresiones **son** el token que busca la wishlist.
+
+    El nombre no identifica a un token: identifica a una familia. "Plant Token"
+    agrupa al 0/1 de Zendikar, al 0/2 de Ixalan y al 1/1 de Karlov Manor, y el
+    filtro de nombre —que es correcto— los acepta a los tres. Como el ranking se
+    queda con el más barato, terminabas comprando el Plant equivocado: medido el
+    2026-09-17, ganaba un `TBFZ` a $300 mientras el que servía (el 0/2 de
+    Dowsing Dagger) estaba a $500 en oasisgames.
+
+    Lo que sí lo identifica es su **impresión**, y eso las tiendas sí lo
+    publican: `TXLN`, "Ixalan Tokens", "Ixalan". Cada fila es una impresión
+    aceptada, con los alias con los que la nombra cada tienda:
+
+    * `set_code` / `set_nombre`: el set de tokens de Scryfall (`TXLN`,
+      "Ixalan Tokens"), que es como lo escriben el marketplace, catlotus y
+      magic4ever.
+    * `padre_code` / `padre_nombre`: el set principal (`XLN`, "Ixalan"), que es
+      como lo escribe Card Kingdom.
+
+    Se siembran desde Scryfall (`src/identidad_tokens.py`) a partir de
+    `generado_por`, y `aceptada` deja apagar una a mano sin borrarla: es
+    configuración, así que apagarla re-evalúa también las corridas ya cargadas.
+
+    Un token **sin ninguna fila** se comporta como antes: gana el más barato.
+    La tabla es una restricción que se agrega token por token, no un requisito.
+    """
+    __tablename__ = 'dim_token_impresion'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    # El nombre canónico de la wishlist ("Plant Token"), no un id: la wishlist
+    # ya se identifica así en toda la app y el token puede volver a darse de
+    # alta sin que su identidad se pierda.
+    carta_nombre = Column(String, nullable=False, index=True)
+
+    set_code = Column(String, nullable=False)
+    set_nombre = Column(String, nullable=True)
+    padre_code = Column(String, nullable=True)
+    padre_nombre = Column(String, nullable=True)
+    # Número de coleccionista, informativo: es lo que distingue dos tokens del
+    # mismo set ("Plant" #6 y #7 de Ixalan Tokens serían dos oracle_id).
+    numero = Column(String, nullable=True)
+
+    aceptada = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+
+    __table_args__ = (
+        Index('uq_token_impresion', 'carta_nombre', 'set_code', unique=True),
+    )
+
+
+class OfertaExcluida(Base):
+    """Ofertas rechazadas a mano: "esta no es la que busco".
+
+    Es la válvula de escape de lo que ninguna regla cubre: un título que el
+    parser leyó mal, un vendedor que publica cualquier cosa, una impresión que
+    la tienda etiquetó con el set equivocado. El filtro de impresiones
+    (`dim_token_impresion`) resuelve el caso general de los tokens; esto
+    resuelve el caso suelto, y sirve igual para cartas.
+
+    La **clave** es la URL de la oferta cuando la tienda la publica, y la
+    edición cuando no (catlotus no publica enlace). No se usa el precio: cambia
+    solo y el rechazo se perdería en la corrida siguiente, que es justo cuando
+    hace falta que siga puesto.
+
+    `activa` en vez de borrar, como en la wishlist: un rechazo que se deshace
+    deja constancia de que alguna vez se rechazó.
+    """
+    __tablename__ = 'dim_oferta_excluida'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    carta_nombre = Column(String, nullable=False, index=True)
+    # El nombre de la tienda como lo muestra la analítica (`dim_tiendas.nombre`).
+    tienda = Column(String, nullable=False)
+    clave = Column(String, nullable=False)
+    # Cómo se veía la oferta cuando se rechazó, para poder revisar la lista
+    # después sin tener que ir a mirar la URL.
+    etiqueta = Column(String, nullable=True)
+    motivo = Column(String, nullable=True)
+    creada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    activa = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+
+    __table_args__ = (
+        Index('uq_oferta_excluida', 'carta_nombre', 'tienda', 'clave', unique=True),
+    )
+
+
+class TasaCambio(Base):
+    """Historial de la tasa CLP/USD de referencia (SCD por fecha de vigencia).
+
+    La tasa dejó de ser una constante en `src/config.py` porque el benchmark de
+    Card Kingdom se convierte a CLP en el momento de extraer: cada corrida debe
+    quedar convertida con la tasa que regía ESE día, y una constante estática
+    reescribía implícitamente la historia cada vez que se editaba.
+
+    Vigencia abierta hacia adelante: la tasa aplicable a una fecha es la de la
+    fila más reciente con `fecha_vigencia <= fecha`. Registrar una tasa nueva
+    es insertar una fila, nunca actualizar la anterior.
+    """
+    __tablename__ = 'dim_tasa_cambio'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    fecha_vigencia = Column(Date, unique=True, index=True, nullable=False)
+    valor_clp = Column(Float, nullable=False)
+
+
+class Ejecucion(Base):
+    """Una corrida del pipeline: el contexto con el que se cargaron sus hechos.
+
+    `ejecucion_id` ya existía como **dimensión degenerada** —un string suelto
+    dentro de `fact_precios`— y eso dejaba sin lugar dos datos que solo tienen
+    sentido a nivel de corrida:
+
+    * **`tasa_usd_clp`**: la tasa con la que se convirtió el benchmark de Card
+      Kingdom ESE día. `fact_precios` guarda el precio ya convertido a CLP, así
+      que sin este campo no hay forma de saber con qué vara se midió una corrida
+      vieja, y el dashboard termina comparándola contra la tasa de hoy (el
+      *pendiente conocido* de las Reglas de Negocio #3).
+    * **`estado`**: si la corrida se completó o quedó a medias. Una tienda que
+      responde parcialmente igual avanza su snapshot vigente, y las cartas que
+      faltaron desaparecen del dashboard sin aviso; registrar el estado es el
+      primer paso para poder descartar esas corridas.
+
+    El orden lexicográfico de `ejecucion_id` (`YYYYMMDD_HHMMSS`, UTC) sigue
+    siendo el criterio cronológico de las consultas analíticas: por eso es la
+    clave primaria y no hay un id subrogado que invite a ordenar por otra cosa.
+    """
+    __tablename__ = 'dim_ejecucion'
+
+    ejecucion_id = Column(String, primary_key=True)
+    inicio_utc = Column(DateTime(timezone=True), nullable=False)
+    fin_utc = Column(DateTime(timezone=True), nullable=True)
+
+    # NULL solo en las corridas anteriores a esta tabla: no se registró con qué
+    # tasa se convirtieron y no se puede inventar hacia atrás.
+    tasa_usd_clp = Column(Float, nullable=True)
+
+    # en_curso | ok | parcial | fallida | historica (backfill previo a la tabla)
+    estado = Column(String, nullable=False, default="en_curso", server_default=text("'en_curso'"))
+
+    tiendas_pedidas = Column(Integer, nullable=True)
+    tiendas_con_datos = Column(Integer, nullable=True)
+    filas_cargadas = Column(Integer, nullable=True)
+
+    # completa | seleccion: si la corrida recorrió las tiendas activas o un
+    # subconjunto elegido a mano (`--tienda`, o el selector del dashboard).
+    modo = Column(String, nullable=True)
+
+    # Fecha del pricelist de Card Kingdom con el que se midió ESTA corrida (el
+    # `meta.created_at` del archivo). Existe porque `fecha_extraccion` de las
+    # filas de CK dice cuándo corrió el pipeline, no de cuándo son los precios:
+    # con el pase de Cloudflare vencido la corrida sigue con el caché viejo
+    # (Reglas #1) y el benchmark parecía fresco cuando tenía dos semanas. Solo
+    # el día: la hora del pricelist va en una zona que CK no declara.
+    benchmark_fecha = Column(Date, nullable=True)
+
+
+class CorridaTienda(Base):
+    """Cómo le fue a cada tienda en cada corrida: la salud, no los precios.
+
+    `dim_ejecucion.estado` dice si la corrida completa quedó a medias, pero el
+    daño real es por tienda: una que responde **parcialmente** —trae 30 de 130
+    cartas porque la bloquearon a mitad de camino— se convierte igual en "lo
+    vigente" de esa tienda, y las 100 que faltaron desaparecen del dashboard sin
+    aviso (Reglas de Negocio #2).
+
+    Con `cartas_buscadas` y `cartas_con_oferta` la analítica puede comparar la
+    cobertura de una corrida contra la mejor que esa misma tienda logró, y
+    descartar la degradada en favor del último snapshot sano. La razón entre
+    ambas se normaliza sola cuando la wishlist crece, que es justo lo que hace
+    inútil comparar cantidades absolutas entre corridas lejanas.
+
+    Ojo con lo que **no** es: una tienda sin stock real de nada tiene cobertura
+    baja legítimamente. Por eso la comparación es contra su propia historia y no
+    contra las demás tiendas.
+    """
+    __tablename__ = 'fact_corrida_tienda'
+
+    ejecucion_id = Column(
+        String, ForeignKey('dim_ejecucion.ejecucion_id'), primary_key=True
+    )
+    tienda_id = Column(Integer, ForeignKey('dim_tiendas.id'), primary_key=True)
+
+    cartas_buscadas = Column(Integer, nullable=False)
+    cartas_con_oferta = Column(Integer, nullable=False)
+    ofertas = Column(Integer, nullable=False)
+
+    ejecucion = relationship("Ejecucion")
+    tienda = relationship("Tienda")
+
 
 class HistorialPrecio(Base):
+    """Grano: **una oferta por corrida, tienda, impresión y precio.**
+
+    Explícito porque antes no lo era, y sin declararlo no había forma de
+    distinguir dos copias en stock de una fila duplicada por la extracción: la
+    base traía 607 filas idénticas en todos sus campos, precio incluido. El
+    índice único de más abajo es lo que fija el grano; `stock` lleva ahora la
+    multiplicidad que esas filas repetidas insinuaban.
+
+    **El precio forma parte del grano a propósito.** La tentación es agregar por
+    impresión y quedarse con el mínimo —que es lo que la analítica termina
+    haciendo—, pero eso borraría la dispersión real del mercado: catlotus lista
+    10 copias de `Defile [Dominaria United] NM` entre $750 y $4.150, y en el
+    marketplace cada vendedor pone su precio para la misma carta. Con el precio
+    dentro de la clave se colapsa solo lo que es literalmente indistinguible
+    (2.595 filas del histórico se habrían perdido; así se pierden 607).
+    """
     __tablename__ = 'fact_precios'
     id = Column(Integer, primary_key=True, autoincrement=True)
-    ejecucion_id = Column(String, index=True, nullable=False)
+    ejecucion_id = Column(
+        String, ForeignKey('dim_ejecucion.ejecucion_id'), index=True, nullable=False
+    )
     carta_id = Column(Integer, ForeignKey('dim_cartas.id'), nullable=False)
     tienda_id = Column(Integer, ForeignKey('dim_tiendas.id'), nullable=False)
     
@@ -32,10 +437,39 @@ class HistorialPrecio(Base):
     variantes = Column(String)
     
     precio_clp = Column(Float, nullable=False)
+
+    # Copias disponibles de esta oferta. NULL cuando la tienda no publica la
+    # cantidad (solo dice "disponible"): NULL es "no lo sabemos", 0 nunca se
+    # carga porque las ofertas sin stock se descartan en el extractor.
+    stock = Column(Integer, nullable=True)
+
+    # Enlace directo a la oferta. Sin esto el reporte dice a qué precio está la
+    # carta pero no dónde comprarla, y en el marketplace —donde cada fila es de
+    # un vendedor distinto— era imposible llegar a la publicación.
+    url_oferta = Column(String, nullable=True)
+
     # UTC con zona explícita: `utcnow()` está deprecado y devolvía un naive que
     # el dashboard restaba contra hora local, inventando 4 h de antigüedad.
     fecha_extraccion = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+    __table_args__ = (
+        # El grano, hecho cumplir por la base. Va como índice único y no como
+        # UNIQUE de tabla porque en SQLite agregar una restricción a una tabla
+        # existente obliga a reconstruirla, y un índice se crea en el lugar.
+        Index(
+            'uq_fact_precios_grano',
+            'ejecucion_id', 'tienda_id', 'carta_id',
+            'edicion', 'idioma', 'acabado', 'estado', 'variantes', 'precio_clp',
+            unique=True,
+        ),
+        # La consulta analítica arranca con un MAX(ejecucion_id) agrupado por
+        # tienda sobre la tabla completa. Con ~3.200 filas por corrida diaria
+        # eso es un scan que crece todos los días.
+        Index('ix_fact_precios_tienda_ejecucion', 'tienda_id', 'ejecucion_id'),
+        Index('ix_fact_precios_carta', 'carta_id'),
+    )
+
     # Relaciones ORM
     carta = relationship("Carta")
     tienda = relationship("Tienda")
+    ejecucion = relationship("Ejecucion")

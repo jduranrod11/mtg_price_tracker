@@ -6,30 +6,69 @@ Rastrea precios en tiendas locales (Chile, en CLP) y los compara contra un bench
 (Card Kingdom, en USD) para detectar oportunidades de compra mediante el indicador **"Dólar Efectivo"**:
 cuántos pesos se están pagando por cada dólar de valor de mercado de la carta.
 
-Flujo completo: `main.py` (extracción → carga) → `fact_precios` → `src/analytics/dolar_efectivo.py`
-(única fuente de la lógica de negocio) → `dashboard.py` y `reporte_oportunidades.py`.
+Flujo completo: `dim_wishlist` + `dim_tasa_cambio` (configuración en la base) → `src/pipeline.py`
+(extracción → carga) → `fact_precios` → `src/analytics/dolar_efectivo.py` (única fuente de la
+lógica de negocio) → `dashboard.py` y `reporte_oportunidades.py`. `main.py` solo dispara el
+pipeline: ya no contiene configuración.
 
 ## Comandos
 Todo se ejecuta con `uv` (nunca `python` ni `pip` directo):
 
 ```bash
 uv run main.py                        # Pipeline completo: extracción, carga y reporte del día
+uv run main.py --tienda https://x.cl  # Acota la corrida a esa tienda (se puede repetir)
 uv run streamlit run dashboard.py     # Dashboard
 uv run reporte_oportunidades.py       # Solo el reporte Markdown, sobre los datos ya cargados
 uv run pytest -q                      # Suite completa (rápida, sin red)
 uv run alembic upgrade head           # Migraciones de esquema
+uv run scripts/sembrar_catalogo.py    # Siembra inicial de wishlist y tasa (idempotente)
+uv run scripts/renovar_pase.py        # Renueva el pase de Cloudflare de Card Kingdom
+uv run scripts/programar_corrida.py   # Corrida diaria en el Programador de tareas (--estado, --quitar)
+uv run scripts/enviar_alertas.py      # Alertas por Telegram de la última corrida (--prueba, --ver)
+uv run main.py --forzar               # Corre aunque haya una corrida `en_curso` (si se sabe que murió)
 ```
+
+El pipeline también se dispara desde el dashboard (pestaña *Actualizar precios*), que corre
+exactamente el mismo `main.py` como subproceso.
 
 ## Mapa del repositorio
 | Ruta | Rol |
 |---|---|
-| `main.py` | Orquestación del pipeline y catálogo de cartas objetivo |
-| `src/config.py` | Parámetros globales del negocio (tasa de cambio) |
+| `main.py` | Punto de entrada: dispara el pipeline, sin configuración propia |
+| `src/pipeline.py` | Orquestación: motores por tienda, `asyncio.gather`, dimensiones y carga |
+| `src/config.py` | Solo la semilla de arranque de la tasa; nadie la lee en runtime |
 | `src/extractors/base.py` | Clase base: red, reintentos, normalización y filtro de nombres |
 | `src/extractors/*.py` | Un extractor por tecnología de tienda + `factory.py` |
-| `src/db/` | Modelos SQLAlchemy (esquema en estrella) y sesión |
+| `src/extractors/scry_marketplace.py` | Marketplace scry.cl: tabla server-side, decenas de vendedores |
+| `ck_clearance.txt` | Pase de Cloudflare para bajar el pricelist de CK (fuera de git, por máquina) |
+| `src/db/models.py` | Modelos SQLAlchemy: estrella + tablas de configuración |
+| `dashboard.py` | Streamlit: Análisis de Mercado, Evolución, Actualizar precios y Administración |
+| `src/runner.py` | Dispara y vigila el pipeline y el asistente del pase como subprocesos (para el dashboard) |
+| `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |
+| `src/db/wishlist.py` | Catálogo objetivo: lectura y administración de `dim_wishlist` |
+| `src/db/tiendas.py` | Qué tiendas se recorren (`dim_tiendas.activa`), su selección por corrida y sus condiciones comerciales |
+| `src/db/tasas.py` | Tasa CLP/USD vigente por fecha (`dim_tasa_cambio`) |
+| `src/db/ejecuciones.py` | Ciclo de vida de una corrida: abrirla, cerrarla y su estado (`dim_ejecucion`) |
+| `src/db/entregas.py` | Modalidades de entrega por tienda y su costo (`dim_tienda_entrega`) |
+| `src/db/vendedores.py` | Cómo entrega cada vendedor del marketplace, cuando se sabe (`dim_vendedor_entrega`) |
+| `src/db/session.py` | Motor, sesiones y los PRAGMA de SQLite (WAL, claves foráneas) |
+| `scripts/sembrar_catalogo.py` | Siembra inicial de wishlist, tiendas y tasa (idempotente) |
+| `scripts/renovar_pase.py` | Asistente semiasistido que mintea `ck_clearance.txt` en el navegador; también lo lanza el botón del dashboard |
+| `scripts/programar_corrida.py` | Consola de la corrida diaria; la lógica está en `src/programacion.py` |
+| `src/programacion.py` | Tarea diaria del Programador de tareas (PowerShell) y su ejecutor con log propio |
+| `src/alertas.py` | Alertas por Telegram al cerrar la corrida: qué cambió contra el snapshot anterior |
+| `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones |
+| `src/identidad_tokens.py` | Quién es cada token según Scryfall y en qué impresiones existe |
+| `src/db/impresiones.py` | Impresiones que **sí** son el token buscado (`dim_token_impresion`) |
+| `src/db/exclusiones.py` | Ofertas rechazadas a mano (`dim_oferta_excluida`) |
+| `scripts/enviar_alertas.py` | Prueba el bot, o repite a mano el envío de una corrida |
+| `telegram.env` | `bot_token=` y `chat_id=` del bot (fuera de git, por máquina) |
 | `src/analytics/dolar_efectivo.py` | Lógica de negocio del Dólar Efectivo (fuente única) |
+| `src/analytics/historico.py` | Series históricas: snapshots as-of por día, resumen del período y movimientos |
+| `src/analytics/salud.py` | Salud de los extractores: cobertura por corrida, tendencia y diagnóstico por tienda |
+| `src/analytics/optimizador.py` | Optimizador de pedido: asignación carta→pedido que minimiza precios + entregas (MILP exacto) |
 | `src/utils/parsers.py` | Extracción de edición/idioma/acabado/estado desde el título de tienda |
+| `src/utils/tokens.py` | Tokens y emblemas: convención de nombres de la wishlist y su filtro de coincidencia |
 | `migrations/` | Alembic: dueño del esquema |
 | `tests/` | Pruebas de los filtros y del cálculo de negocio |
 
@@ -37,11 +76,22 @@ uv run alembic upgrade head           # Migraciones de esquema
 * **Lenguaje:** Python 3.13+
 * **Gestor de Paquetes/Entorno:** `uv` (los comandos se ejecutan con `uv run ...`)
 * **Extracción de Datos:** `httpx` (asíncrono) y `asyncio`; `BeautifulSoup` solo para las
-  tiendas que no exponen API (Jumpseller)
+  tiendas que no exponen API (Jumpseller); `curl_cffi` **solo** para bajar el pricelist de
+  Card Kingdom, que exige huella TLS de navegador (Reglas de Negocio #1), y para bajar un
+  mazo de **Moxfield** (`src/mazos.py`), que está detrás del mismo Cloudflare y responde 403
+  a httpx con cualquier header (medido el 2026-09-15). Ninguno de los dos es extracción de
+  precios ni corre en el pipeline
 * **Base de Datos:** SQLite vía `SQLAlchemy`, esquema en estrella (`fact_precios`, `dim_cartas`, `dim_tiendas`)
 * **Migraciones:** `Alembic`
 * **Frontend / Dashboard:** `Streamlit` (`pandas`, `numpy`)
+* **Optimización:** `scipy` solo por `scipy.optimize.milp` (HiGHS), para el optimizador de pedido
 * **Pruebas:** `pytest`
+* **Navegador:** `playwright` **solo** en `scripts/renovar_pase.py`, para mintear el pase de
+  Cloudflare. Es su único uso legítimo en el repo y por eso la dependencia se queda; sigue
+  prohibido en el backend de extracción (Arquitectura de Extractores #3). Maneja el **Chrome
+  instalado en la máquina** (`channel="chrome"`), no el Chromium que Playwright descarga:
+  con ese último el desafío de Cloudflare no pasa (Reglas de Negocio #1), así que
+  `playwright install` no hace falta pero Google Chrome sí.
 
 Las dependencias declaradas en `pyproject.toml` deben coincidir con lo que realmente se importa:
 si agregas un import, decláralo; si eliminas el último uso de un paquete, sácalo.
@@ -51,6 +101,14 @@ si agregas un import, decláralo; si eliminas el último uso de un paquete, sác
 1. **Patrón Factory:** todos los extractores se instancian a través de `ExtractorFactory`
    (`factory.py`) según el dominio de la tienda. Agregar una tienda es agregarla a la lista
    del dominio correspondiente, no crear una rama nueva en el pipeline.
+   *Qué* tiendas se recorren ya no se decide en el código: sale de `dim_tiendas.activa`
+   (`obtener_tiendas_activas()`), administrable desde el dashboard. `TIENDAS_SEMILLA` en
+   `src/pipeline.py` quedó solo como punto de partida para sembrar una base nueva. Dar de
+   alta la fila no alcanza: la tienda necesita además su extractor y su dominio en el
+   factory. Hay dos niveles de exclusión y conviene no confundirlos: `activa=False` es
+   permanente (una tienda caída, como huntercardtcg, que bajó el stock hasta nuevo aviso),
+   mientras que el selector de la pestaña *Actualizar precios* —y `--tienda` en la consola—
+   acota una corrida puntual sin tocar el flag.
 
 2. **Herencia obligatoria de `BaseExtractor`:** cada extractor implementa únicamente
    `_fetch_single_card()`. Los reintentos, headers, concurrencia ("tiendas en paralelo /
@@ -60,6 +118,11 @@ si agregas un import, decláralo; si eliminas el último uso de un paquete, sác
 3. **Asincronía pura:** toda extracción de red es `async` con `httpx.AsyncClient`.
    **NO** usar Selenium, Playwright ni peticiones síncronas (`requests`) en el backend de
    extracción. (`requests` sí está permitido en `dashboard.py` para consultar Scryfall.)
+   La **única** excepción es la descarga del pricelist de Card Kingdom, que usa `curl_cffi`
+   —síncrona— porque es la única forma de reproducir la huella TLS de Chrome (Reglas de
+   Negocio #1). Va envuelta en `asyncio.to_thread` para no bloquear el bucle de eventos, es
+   una sola petición por corrida y **no** es la búsqueda de cartas, que sigue resolviéndose
+   contra el índice en RAM.
 
 4. **Configuración de red anti-Cloudflare (no modificar sin medir):**
    * `BaseExtractor.HTTP2 = False`. El handshake HTTP/2 de httpx delata el TLS fingerprint
@@ -72,12 +135,57 @@ si agregas un import, decláralo; si eliminas el último uso de un paquete, sác
 5. **Manejo de bloqueos (429/403):** siempre *Exponential Backoff* (`_get_with_retry`) y
    pausas de cortesía (`asyncio.sleep(self.delay)`) entre cartas y entre páginas.
    Delays vigentes: Shopify 1.5 s, WooCommerce 2.0 s, Cat Lotus 2.0 s, Jumpseller 2.0 s,
-   cartasmagicsur 2.0 s.
+   cartasmagicsur 2.0 s, scry marketplace 2.0 s.
+
+   La política de reintentos se ajusta por extractor con tres constantes de clase
+   (`MAX_REINTENTOS`, `BACKOFF_BASE`, `BACKOFF_MAX`), nunca reescribiendo el algoritmo:
+   la espera del intento N es `BACKOFF_BASE * 2**N`, **con piso en `self.delay`** y techo
+   en `BACKOFF_MAX`, más un jitter de `BACKOFF_JITTER`. El piso no es decorativo: el
+   backoff original (`2 ** intento` = 1 s, 2 s, 4 s) reintentaba *más rápido* que la propia
+   pausa de cortesía de la tienda, o sea que ante un bloqueo se golpeaba más fuerte que en
+   régimen normal. El jitter existe porque dos tiendas de la misma plataforma que se
+   bloquean juntas reintentaban en lockstep, al ser la espera una constante.
+
+   Reglas que el ciclo respeta y conviene no deshacer:
+   * **Agotar los intentos se registra con `ERROR`.** Antes devolvía `None` en silencio y
+     la carta desaparecía de esa tienda sin dejar rastro en el log.
+   * **No se duerme después del último intento** (dormía y recién entonces se rendía).
+   * **Un 4xx que no es bloqueo no se reintenta.** Un 404 no mejora insistiendo, y contra
+     una tienda que limita por tasa cada reintento inútil le come cupo a la carta
+     siguiente. Los 5xx y los errores de red sí se reintentan, ahora con pausa: antes
+     salían disparados sin esperar, tres golpes seguidos a un servidor que ya sufría.
+
+   Para imponer un ritmo propio sin tocar el algoritmo hay dos ganchos vacíos en la base,
+   `_antes_de_pedir()` y `_al_bloquearse()`. Los usa Jumpseller (ver abajo).
+
+   **Cortacircuitos por tienda (`FALLOS_PARA_ABANDONAR`, por defecto 8).** Tras esa cantidad
+   de fallos definitivos **seguidos**, `_procesar_tienda` abandona esa tienda y sigue con las
+   demás. Existe porque una tienda caída se llevaba la corrida entera de rehén: el
+   2026-08-30 cardnexus devolvió `ReadTimeout` en todas las cartas —44 fallos seguidos, cero
+   ofertas— gastando la escalera de reintentos completa a 1m25s por carta, con las otras diez
+   tiendas ya terminadas y la carga bloqueada esperándola. La carga ocurre al final de todo
+   (`asyncio.gather` y recién después `cargar_precios`), así que el costo de una tienda
+   muerta lo paga la corrida entera.
+   * El contador va **por host, no por instancia**: un mismo extractor atiende varias tiendas
+     (Shopify tres, Jumpseller dos) y que una se caiga no dice nada de las otras.
+   * **Una respuesta buena reinicia la racha.** Solo cuentan los fallos consecutivos: una
+     tienda que responde de a ratos no se abandona.
+   * **Un 4xx que no es bloqueo no cuenta.** Un 404 es una respuesta legítima de una tienda
+     viva, no un síntoma de que esté caída.
+   * El 8 está **medido** sobre `tracker.log`, no elegido a ojo: la racha más larga de fallos
+     seguidos en una tienda que igual terminó aportando ofertas fue de **2**, contra 44 de
+     cardnexus caída y 7 de huntercardtcg. Deja 4x de margen sobre lo peor visto en una
+     tienda sana.
+   * La tienda abandonada **igual emite su línea de cierre** para el tablero, y lo que
+     alcanzó a traer se carga: abandonar no es descartar. Su cobertura baja queda en
+     `fact_corrida_tienda` y la analítica decide con eso (Reglas de Negocio #2).
 
 6. **Búsqueda Amplia + filtro estricto local:** los buscadores internos de las tiendas fallan
    con apóstrofes y comas, así que la consulta a la API se hace con la **raíz** del nombre
    (`re.split(r"[',\/]", carta_nombre)[0]` o equivalente) para traer de más, y **el descarte
-   se hace en Python**.
+   se hace en Python**. Dos tiendas consultan distinto porque está medido: el marketplace
+   (apóstrofe cambiado por espacio) y cartasmagicsur (nombre completo). El filtro
+   estricto local no cambia en ninguna.
 
 ### Tiendas y plataformas
 
@@ -86,9 +194,82 @@ si agregas un import, decláralo; si eliminas el último uso de un paquete, sác
 | Shopify | oasisgames, paytowin, reino-eldrazi | `/search/suggest.json` + `/products/{handle}.js` |
 | WooCommerce | cardnexus, huntercardtcg, rhysticbazaar, lacripta | `/wp-json/wc/store/products` |
 | Cat Lotus | catlotus | API nativa `/api/cards` (paginada) |
-| Jumpseller | magic4ever, gamequest | HTML de `/search?q=` |
-| A medida (Next.js) | cartasmagicsur | HTML de `/catalogo?q=` (subcadena sobre el nombre) |
+| Jumpseller | magic4ever, gamequest | HTML de `/search?q=`; magic4ever además la ficha (`product-json`) por sus variantes |
+| A medida (Next.js) | cartasmagicsur | Datos RSC de `/catalogo?q=` (subcadena sobre el nombre), una oferta por variante con stock |
+| Marketplace | marketplace.scry.cl | HTML de `/filtros?nombre_carta=&pagina=N` (tarjetas `article.scry-search-listing`) |
 | Card Kingdom | cardkingdom | `ck_pricelist_cache.json` (ver Reglas de Negocio #1) |
+
+Tokens: los venden las tres Shopify, Cat Lotus, magic4ever, el marketplace y Card Kingdom;
+WooCommerce, gamequest y cartasmagicsur no (medido el 2026-09-15, ver *Tokens y emblemas*).
+
+**Shopify se acelera pidiendo menos, no pidiendo más rápido.** `suggest.json` ya trae el
+`title` y el `available` de cada producto, así que el filtro estricto y el stock se aplican
+**antes** de pedir la ficha `.js` (`_vale_la_ficha`). Antes se pedían las 10 fichas de cada
+sugerencia —mayoría homónimos o agotadas— con su pausa de 1,5 s cada una: medido el
+2026-09-29 sobre la wishlist completa, oasisgames pedía 1.318 fichas para usar 63 y paytowin
+1.346 para usar 341, sin perder ninguna oferta de la corrida anterior. Corriendo contra las
+tiendas, una muestra de 32 cartas trajo exactamente las mismas ofertas que la corrida en vivo,
+a 7,2 s por carta en vez de ~17,6. Subir la tasa es el camino equivocado y está medido: el
+2026-08-15, con 5 cartas concurrentes por tienda (~2,8 req/s), hubo 3.579 respuestas 429; al ritmo actual
+(~0,55 req/s) no hay un solo bloqueo desde el 2026-08-20.
+Límite conocido: la sugerencia devuelve **10 productos como máximo** y su ranking es difuso
+(`Verdant Command` trae los "Starter Commander Decks" antes que la carta, y un día cambia
+respecto del anterior). La consulta **entre comillas** recupera esas cartas, pero pierde
+tokens (`"Spirit Token"` no calza con `Spirit // Elemental Double-Sided Token`) y acentos
+(`"Kíli"` ≠ `Kili`); combinada con la actual (solo para cartas, no tokens) no pierde nada y
+sumó +2 fichas en oasisgames y +9 en paytowin, a cambio de una sugerencia más por carta
+(~+5 min por tienda). No está aplicada.
+
+**marketplace.scry.cl** no es una tienda sino un marketplace: agrega el stock de decenas de
+vendedores chilenos bajo un mismo dominio, y cada fila del resultado es la oferta de uno
+distinto. Todas se cargan contra la misma fila de `dim_tiendas` porque `fact_precios` no
+tiene dónde guardar el vendedor; para el Dólar Efectivo eso es lo correcto (el mejor precio
+del marketplace es el mejor precio al que se consigue ahí la carta), pero **para totalizar
+un pedido es falso**: comprarle a dos vendedores del mismo sitio son dos transacciones.
+
+El vendedor **sí se puede recuperar**, aunque no esté en la tabla: va en la URL de la oferta
+(`marketplace.scry.cl/<vendedor>/<carta>`), en el 100% de las filas del snapshot medido.
+`vendedor_de_url()` y `unidad_de_pedido()`, en la analítica, lo sacan de ahí en vez de migrar
+el esquema — es un dato de presentación del marketplace, no un hecho nuevo. Si el sitio
+cambia el formato de sus enlaces, la función devuelve `None` y cada oferta vuelve a contarse
+por separado: sobreestimar los pedidos es el lado seguro del error.
+
+**El 2026-09-18 el sitio cambió de formato y el extractor devolvió cero ofertas una semana
+sin un solo WARNING**: la tabla `#edhTable` pasó a ser tarjetas `article.scry-search-listing`,
+el parser no encontraba la tabla y lo anotaba como DEBUG. Lo delató la frescura del dashboard
+(174 h), porque la analítica seguía mostrando la última corrida sana. Ahora una página sin
+tarjetas y sin el contador "publicaciones en esta página" se registra como **cambio de
+formato** (WARNING); una búsqueda vacía responde **404** con la página completa, y eso no es
+un error. Formato medido el 2026-09-25:
+* Todo server-side: nombre, impresión ("PIP · 239" o "Dominaria United · #9": unos
+  vendedores declaran el código y otros el nombre del set), detalle ("NM · Normal ·
+  Inglés"), vendedor, precio en CLP reales y "N unidad(es) publicada(s)" como stock.
+* **Pagina de a 30** con `&pagina=N`. El viejo tope de 200 filas sin paginación ya no existe.
+* La edición prefiere el **código** (el declarado, o el del slug de la ficha) sobre el nombre
+  del set, porque el nombre completo también lo lee `parsear_atributos_carta` como parte del
+  título.
+
+Dos límites del buscador condicionan la consulta y conviene no redescubrirlos:
+**el apóstrofe devuelve cero resultados** (`Akroma's Memorial` → 0), pero **cambiado por
+espacio sí funciona y calza con las dos escrituras** de los vendedores: `Akroma s Memorial`
+trae `Akroma's Memorial` y `Akroma S Memorial`. Es la consulta más específica: sobre 10 cartas
+con apóstrofe encontró todo lo que encontraba el segmento más largo sin apóstrofe (la
+estrategia anterior), en una página cada una, mientras que el segmento "Champion" (de
+`Champion's Helm`) pasaba 10 páginas sin llegar a la carta. La coma y la doble barra
+funcionan tal cual. Y **la palabra "Token" devuelve cero** (ver *Tokens y emblemas*).
+
+Su `robots.txt` declara `Disallow: /*?`, con el comentario "evitar indexación de variantes
+con parámetros (paginación/filtros/orden)". La regla apunta a los indexadores, y la consulta
+del pipeline es una por carta con delay de cortesía, no un rastreo; queda anotado acá para
+que la decisión sea explícita y revisable.
+
+**cardnexus publica cada impresión dos veces** en la Store API: una *ficha* no comprable
+(`/product/demonic-tutor-5/`, SKU `STA 27`, con la edición) y un *hijo* comprable por
+idioma/estado/acabado (`/product/cn-child-<hash>/`, SKU `STA 27 Inglés NM`) con el precio
+pero **sin edición y con un permalink que responde 404**. El extractor toma la oferta del
+hijo y el enlace y la edición de su ficha, que es la de SKU prefijo más largo en la misma
+respuesta (`_ficha_de`). Sin ficha, queda el permalink propio, que en las otras WooCommerce
+es el correcto.
 
 **cartasmagicsur** tiene dos caminos muertos que conviene no volver a explorar. Su backend
 es Supabase, pero el cliente nunca consulta las cartas desde ahí (solo `customers`, `sets`
@@ -99,9 +280,33 @@ recomendaciones del pie — el precio del producto principal lo pide el navegado
 Y recorrer `/catalogo?page=N` sin `q` **parece** traer el catálogo completo (termina cerca
 de la página 101), pero está truncado y omite cartas con stock: `Solemn Simulacrum (TSR)`,
 `Skullclamp (FIC)` y `Feign Death (AFR)` aparecen en el buscador y no en ese recorrido.
-Lo que sí funciona es `/catalogo?q=`, que filtra por **subcadena sobre el nombre** y lista
-solo lo que hay en stock: se consulta carta por carta con la raíz del nombre, se pagina de
-a 12 y se filtra localmente, como el resto de las tiendas.
+Lo que sí funciona es `/catalogo?q=`, que filtra por **subcadena sobre el nombre**: se
+consulta carta por carta y se filtra localmente, como el resto de las tiendas.
+
+**Es la excepción a la Búsqueda Amplia (Arquitectura #6): se consulta el nombre completo**
+(la primera cara, si es doble), sin cortar por apóstrofe ni coma, porque este buscador los
+tolera. Medido el 2026-09-25 sobre 20 cartas en stock (`Gaea's Cradle`, `Akroma's Will`,
+`Teferi, Hero of Dominaria`, cartas dobles...): el nombre completo trajo todas, y la raíz
+no encontró ninguna que él no trajera. La raíz solo agregaba ruido: "Wizard" (de
+`Wizard's Staff`) llenaba el tope de 10 páginas sin traer la carta, y "Druid" pedía 8.
+Lo que **no** hay que copiar del marketplace es cambiar el apóstrofe por espacio: acá
+`Gaea s Cradle` devuelve cero. Verificado contra la wishlist completa: ninguna oferta
+perdida respecto de la consulta por raíz.
+
+**De esa página se leen los datos, no las tarjetas.** El listado trae serializado (flujo RSC
+de Next.js, `self.__next_f.push`) cada impresión con sus **variantes** idioma × condición,
+cada una con `price_clp` y `stock`, y el extractor carga una oferta por variante con stock.
+La tarjeta dibujada mentía de dos formas (destapado el 2026-09-25):
+* Su "desde $X" es el mínimo de **todas** las variantes, agotadas incluidas, y el badge de
+  al lado es el de otra variante, la que se agregaría al carrito. `Mystic Remora (ICE)` se
+  cargaba como EN/LP a $6.900 cuando ese precio era el de la española MP con stock 0; la
+  inglesa LP disponible costaba $10.490. `price_from` no se usa nunca.
+* Cada página trae **30** impresiones pero dibuja 12: las otras 18 van en `deferredCards`.
+  Leyendo tarjetas se perdían las posiciones 13-30 de cada página. Por eso se pagina de a 30.
+
+En los datos el español es `SP`, no `ES`. Un código de idioma o condición desconocido se
+descarta en vez de caer a EN/NM. Una búsqueda vacía no trae el payload sino el marcador
+`emptyState`; sin ninguno de los dos, la página cambió de formato y se registra un WARNING.
 
 Jumpseller no tiene API pública de storefront: `/api/products` exige credenciales de
 administrador y no existe `/products.json`, así que se parsea el HTML del listado con
@@ -110,6 +315,41 @@ de cualquier cosa con "sol" o "ring"), pero ordena por relevancia y agrupa las c
 exactas al principio: por eso se pagina mientras la página aporte coincidencias y se corta
 en la primera que no aporte ninguna. Los precios vienen ya formateados en pesos
 (`$2.000`), nunca en centésimas.
+
+**magic4ever publica cada carta como UN producto con variantes** (Lenguaje / Acabado /
+Condición), cada una con su precio y su stock, y el listado solo muestra el mínimo
+("desde $60.000") con un título que no dice de qué variante es. Leer el listado cargaba
+`Rhystic Study` como Inglés NM a $60.000 cuando esa era la copia **en español MP** —que
+el pipeline ni acepta— y la inglesa LP valía $67.500 (destapado el 2026-09-15). Por eso,
+cuando el título no declara atributos (`atributos_declarados`), el extractor baja la
+**ficha** del producto —una petición más por producto que calza, con su pausa— y lee el
+JSON de `<script class="product-json">`: una oferta por variante con stock, con idioma,
+estado y acabado reconocidos por el texto de sus valores (vienen sin orden fijo). Dos
+detalles medidos que conviene no deshacer: **todos** los productos tienen variantes, aun
+sin "desde" (`Bird` a $300 son dos, EN y ES), y una variante con `stock: 0` sigue
+diciendo `status: available` — la etiqueta "Agotado" del listado es del producto entero, el
+stock se mira por variante. gamequest no usa variantes (`product-json` vacío) y sus
+títulos ya traen los atributos con pipes, así que sigue por el listado sin petición extra.
+
+**El límite de tasa de Jumpseller es de la plataforma, no del sitio, y va por ventanas de
+alrededor de un minuto.** Las dos evidencias están en el log: los 429 de gamequest y
+magic4ever caen juntos (13 de 23 a menos de 10 s uno del otro, y los racimos grandes son
+mitad y mitad, cosa que dos servidores independientes no harían por casualidad), y los
+racimos se repiten cada ~60 s (10:57:38, 10:58:41, 10:59:37, 11:00:42, 11:01:47...).
+De ahí salen las dos decisiones del extractor:
+
+* `MAX_REINTENTOS = 5` con `BACKOFF_BASE = 4.0` da esperas de 4, 8, 16 y 32 s, o sea 60 s
+  acumulados: recién eso cubre la ventana. Con el backoff por defecto (hasta 4 s) los tres
+  intentos se gastaban dentro del mismo bloqueo y **la búsqueda se perdía**: 10 y 11
+  búsquedas caídas en las dos últimas corridas completas, sobre 126 cartas por tienda.
+* Un 429 en una tienda frena también a la otra, con una pausa compartida en la instancia
+  del extractor (`_al_bloquearse` / `_antes_de_pedir`). El pipeline crea **una sola**
+  instancia por motor y le pasa las dos URLs, así que el estado se comparte solo. No es un
+  cerrojo permanente: fuera de un bloqueo ambas siguen en paralelo al ritmo de siempre.
+
+Ojo al medir: el buscador cachea la consulta repetida, así que golpear mil veces el mismo
+`q=Sol+Ring` no reproduce nada. Con consultas distintas el `x-runtime` del servidor llega a
+15-18 s en magic4ever. No manda `Retry-After` (es OpenResty con `limit_req`).
 
 ### Regla crítica del filtro local: igualdad exacta, jamás subcadena
 
@@ -125,6 +365,12 @@ Usar siempre uno de los dos helpers, según lo que exponga la API de la tienda:
 | `BaseExtractor._nombre_coincide()` | La API expone el nombre de carta limpio (Cat Lotus, WooCommerce) | Igualdad exacta del nombre normalizado |
 | `ShopifyExtractor._titulo_coincide()` | El título trae la edición anexada (`Defile (DKA-063) - Dark Ascension`) | Compara contra el primer segmento, antes del paréntesis/corchete de edición |
 
+`ScryMarketplaceExtractor` no agrega un tercer helper: sobreescribe solo `_normalizar_nombre`
+para convertir el apóstrofe en espacio y hereda `_nombre_coincide` intacto. Es que ahí
+conviven las dos escrituras del mismo nombre —la mayoría de los vendedores publica
+`Akroma's Memorial` y alguno `Akroma S Memorial`—, y sin ese paso la segunda no calzaba
+nunca. Sigue siendo igualdad exacta: el apóstrofe se normaliza en **ambos** lados.
+
 Ambos normalizan igual antes de comparar: minúsculas, sin acentos (NFKD), apóstrofes
 tipográficos unificados (`’` → `'`) y espacios colapsados.
 
@@ -135,8 +381,12 @@ raya y punto medio (`Sol Ring — Near Mint · Spanish`). Nunca se compara contr
 completo.
 
 Detalles que el filtro debe respetar:
-* **Cartas dobles y split:** las tiendas las guardan como `Cara A // Cara B`. Buscar
-  cualquiera de las dos caras debe validar la carta.
+* **Cartas dobles y split:** las tiendas las guardan como `Cara A // Cara B`. Las valida el
+  nombre completo o **solo la primera cara** (la forma corta: `Agadeem's Awakening`). La
+  segunda cara **no**, porque puede llamarse igual que otra carta: Secrets of Strixhaven
+  trae `Emeritus of Woe // Demonic Tutor` y `Studious First-Year // Rampant Growth`, y
+  buscando `Demonic Tutor` cardnexus cargaba el Emeritus a $13.990 (2026-09-22). Medido
+  contra Scryfall ese día: ninguna entrada de la wishlist usa una segunda cara.
 * **Solo el primer segmento en Shopify:** hay ediciones que se llaman igual que una carta
   (`Fire // Ice [Apocalypse]` no debe validar la carta `Apocalypse`).
 * **Entidades HTML:** WooCommerce devuelve `Inventors&#8217; Fair` y `R&amp;D's Secret Lair`.
@@ -147,55 +397,736 @@ Detalles que el filtro debe respetar:
 Todo filtro nuevo o modificado llega con casos de prueba en `tests/`, usando **títulos reales**
 copiados de la API de la tienda (aciertos y homónimos).
 
+### Tokens y emblemas: la marca en el nombre activa su propio filtro
+
+Un token no tiene un nombre único con el que todas las tiendas lo publiquen, así que la
+igualdad exacta no le sirve tal cual. Medido el 2026-09-15: Card Kingdom y Cat Lotus
+escriben `Bird Token`, `Copy Token // Otter Token`, `Human Token - Wolf Token`,
+`Zombie Token (03)`, `Ral, Crackling Wit Emblem`; las Shopify `Bird Token (002) [Iconic
+Masters Tokens]`, `Wolf // Bird Double-sided Token [...]`, `Emblem - Ral, Izzet Viceroy`;
+magic4ever y el marketplace lo publican **pelado** (`Bird`, `Angel // Bird`), sin ninguna
+palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no venden tokens.
+
+* **La wishlist los guarda con la marca puesta**, como los nombra Card Kingdom: `Bird Token`,
+  `Elephant Token // Zombie Token`, `Ral, Crackling Wit Emblem`. `agregar_a_wishlist` la
+  pone sola (`nombre_canonico_token`): se tipea `Bird` o `Elephant // Zombie`. Un emblema se
+  escribe con su nombre completo, que ya la lleva.
+* **Esa marca es lo que enciende el filtro de tokens** (`es_token`), y viaja en el mismo
+  string que los extractores ya reciben: no hubo que cambiarles la firma. Es una convención
+  segura porque **ninguna carta termina en " Token"** (medido contra Scryfall) y la única que
+  termina en " Emblem" es `Leering Emblem`, que el filtro igual resuelve bien.
+* `token_coincide` sigue siendo **igualdad exacta cara por cara**, jamás subcadena: `Bird
+  Token` no calza con `Bird Soldier Token` ni con `Bird Maiden`. Lo que se relaja es solo la
+  decoración que las tiendas ponen alrededor del nombre: la palabra "token", el
+  "Double-Sided", el paréntesis (número de coleccionista, color, ilustrador) y el acabado.
+  Un objetivo de una cara calza con cualquier producto que la contenga (como una cara de una
+  carta doble valida la carta); uno de dos caras exige las dos, en cualquier orden, porque
+  Card Kingdom escribe el mismo producto como `Elephant Token // Zombie Token`, `Zombie Token
+  // Elephant Token` y `Zombie Token - Elephant Token`.
+* **Un emblema exige que la tienda lo llame emblema.** Si no, `Ral, Crackling Wit Emblem`
+  (US$4) calzaría con el planeswalker `Ral, Crackling Wit` (US$14). Un token, en cambio,
+  acepta la publicación pelada, porque magic4ever y el marketplace no ponen la palabra nunca.
+* Entra por `BaseExtractor._nombre_coincide` (delega cuando `es_token`), así que cada
+  extractor hereda su propio normalizador —el marketplace, con el apóstrofe en espacio—.
+  Shopify corta el título con `_CORTE_TITULO_TOKEN`, más suave que el de cartas, porque con
+  los separadores de siempre `Emblem - Ral, Izzet Viceroy` quedaba en "Emblem" y `Bird (003)
+  // Serra the Benevolent Emblem Double-Sided Token` perdía la segunda cara.
+* **Se consulta pelado donde hace falta** (`consulta_token`): el buscador del marketplace
+  devuelve **cero filas** si la consulta lleva la palabra "Token" (`Bird Token` → 0, `Bird` →
+  162 con el token adentro), y en Jumpseller, que hace OR entre palabras, "token" solo agrega
+  ruido. Shopify y Cat Lotus buscan con la marca, que es más específico.
+* Card Kingdom mantiene un **segundo índice por cara** (`ck_token_index`, con la puerta laxa
+  `menciona_token` porque ahí la marca no siempre va al final: `Zombie Token (03)`), y el
+  filtro exacto lo pone `_nombre_coincide` sobre los candidatos.
+
 ## Reglas de Negocio Críticas (¡NO MODIFICAR SIN AUTORIZACIÓN!)
 
-1. **Card Kingdom (HITL - Human In The Loop):** Card Kingdom tiene protección Cloudflare
-   Turnstile extrema. `CardKingdomExtractor` **NO** hace web scraping, ni abre navegadores,
+1. **Card Kingdom (HITL acotado al pase de Cloudflare):** Card Kingdom tiene protección
+   Cloudflare extrema. `CardKingdomExtractor` **NO** hace web scraping, ni abre navegadores,
    ni consulta la web de la tienda: resuelve todas las búsquedas contra un índice en RAM
-   construido desde `ck_pricelist_cache.json`, que el usuario descarga manualmente.
-   La única salida a la red permitida es la API pública oficial de pricelist, y solo cuando
-   el caché supera las 12 horas. Esa descarga **falla con 403 con frecuencia**: si el índice
-   queda vacío, el pipeline debe abortar ruidosamente, nunca escribir un día entero sin
-   benchmark (todas las cartas quedarían en "⚪ Sin Ref." con el run marcado como exitoso).
+   construido desde `ck_pricelist_cache.json`. La única salida a la red permitida es la API
+   pública oficial de pricelist, y solo cuando el caché supera las 12 horas
+   (`HORAS_CACHE_FRESCA`).
+
+   **El pricelist ya se descarga solo**; lo que queda manual es el *pase*. El endpoint
+   responde con un **Managed Challenge** (`cf-mitigated: challenge`) a todo cliente cuya
+   huella TLS no sea la de un navegador real. Está medido, y no hace falta volver a
+   probarlo: 403 con httpx en HTTP/2 y en HTTP/1.1, con headers de Chrome 124 coherentes y
+   sin ellos, con el `curl` del sistema, con `curl_cffi` imitando Chrome 124/120/110,
+   Safari 17 y Edge, y también desde una IP de EE.UU. (o sea que **no es geografía**).
+   Tampoco hay host alterno: `www`, `sealed_pricelist` y la v1 dan 403 igual.
+
+   Lo que sí funciona es un **`cf_clearance` minteado a mano en el navegador**, guardado en
+   `ck_clearance.txt` (fuera de git, es por máquina) junto al User-Agent que lo emitió:
+
+   ```
+   cf_clearance=<valor de la cookie, DevTools → Application → Cookies>
+   user_agent=<navigator.userAgent exacto de ese Chrome>
+   ```
+
+   Copiarlo a mano ya no hace falta: `uv run scripts/renovar_pase.py` abre el navegador,
+   cosecha el pase y escribe el archivo con la cookie, el User-Agent que la minteó y un
+   `emitido_en`. Es **semiasistido** a propósito y no automático: no hay forma de saltarse
+   el Managed Challenge, que es lo que esta misma regla documenta. El script es la única
+   parte del repo que abre un navegador y **no** es backend de extracción, así que no lo
+   alcanza la prohibición de Playwright del stack; el pipeline sigue sin navegadores.
+   Tampoco está encadenado a la corrida: una actualización se dispara también desde el
+   dashboard, y abrir una ventana ahí sería intrusivo y se colgaría si nadie mira.
+
+   **Lo que sí hay en el dashboard es un botón que lo lanza**, en *Actualizar precios*
+   (`_render_pase_ck`), y no contradice lo anterior: un clic es justamente la garantía de
+   que hay alguien mirando la pantalla, que era el motivo de no encadenarlo. El flujo no
+   cambia —sigue abriendo Chrome y sigue siendo semiasistido—, cambia quién escribe el
+   comando. Detalles que conviene no deshacer:
+   * Se lanza como **subproceso** (`obtener_ejecutor_pase`, el mismo ejecutor del pipeline
+     con otro comando y otro log), nunca dentro del hilo de Streamlit: el asistente espera
+     hasta tres minutos a que Cloudflare emita la cookie, lo que congelaría la sesión, y la
+     API **síncrona** de Playwright ni siquiera arranca en un hilo con un bucle de asyncio.
+   * Va por un ejecutor **aparte** del de la corrida: son dos procesos que pueden convivir,
+     y compartir el singleton haría que lanzar uno cancelara el seguimiento del otro.
+   * Mientras renueva, el botón de *Actualizar precios ahora* queda deshabilitado: una
+     corrida lanzada ahí leería el pase viejo, porque el extractor lo lee al arrancar.
+   * Al terminar bien, aparece un atajo que corre el pipeline **acotado a Card Kingdom**
+     (`--tienda`), que es el paso que sigue: bajar el pricelist y recargar el benchmark sin
+     recorrer las once tiendas. Solo se muestra si el pase sirve y el caché pasó las 12 h,
+     o sea cuando la corrida de verdad va a traer algo nuevo. Antes de lanzarla deja los
+     interruptores del tablero en sintonía (solo CK incluida), porque el avance se dibuja
+     desde ellos; se pueden escribir porque los widgets todavía no existen en ese rerun.
+   * Cerrar la ventana de Chrome es la salida limpia —el asistente lo detecta y se rinde sin
+     tocar el archivo—; el botón de cancelar mata el proceso y puede dejar el Chrome abierto.
+
+   **Las tres condiciones de abajo son todas necesarias, y las tres están medidas.** Se
+   descubrieron una por una haciendo fallar el asistente, así que conviene no "simplificar"
+   ninguna:
+
+   * **Mintear en `api.cardkingdom.com`, no en `www`.** La cookie dice `.cardkingdom.com`,
+     lo que invita a pensar que cubre toda la zona, pero no: un pase minteado en `www`
+     recibe 403 en `api` **incluso desde el mismo navegador que lo emitió**. El clearance
+     va por host. Se abre la raíz del host y no la URL del pricelist solo para no volcar
+     65 MB en la ventana.
+   * **Quedarse con la cookie de `.cardkingdom.com`.** La visita deja **dos** cookies
+     llamadas `cf_clearance`, y la de `.cloudflare.com` —la plataforma del desafío— viene
+     primero en la lista del navegador. Tomar la primera daba un 403 idéntico al de una
+     cookie vencida, con un pase de 17 segundos de vida.
+   * **Chrome de verdad (`channel="chrome"`) y sin las flags de automatización.** Con el
+     Chromium que trae Playwright el desafío de `api` **no pasa nunca**: queda en 403 por
+     más que se espere. Con el Chrome instalado, `--disable-blink-features=
+     AutomationControlled` e `ignore_default_args=["--enable-automation"]`
+     (o sea `navigator.webdriver = false`), se resuelve solo en segundos.
+
+   Lo que **no** era problema, contra lo que se sospechó: la huella TLS. Un pase minteado
+   en Chrome 151 lo acepta `curl_cffi` con su perfil `chrome` sin ajustes, lo que confirma
+   la nota de más arriba sobre que las versiones no necesitan coincidir.
+   Antes de escribir el archivo, el asistente **recarga el host y exige un 200**: una cookie
+   que existe no es un pase que funcione, y cambiar un pase vencido por otro que nunca
+   sirvió es peor que no tocar nada.
+
+   Cloudflare ata el pase a la terna **IP + User-Agent + huella TLS**, y por eso la descarga
+   va con `curl_cffi` (`PERFIL_TLS`) y no con httpx. La huella **no** necesita coincidir
+   exactamente con la versión del navegador: un pase de Chrome 152 se aceptó con la huella de
+   Chrome 150. Ojo con las **comillas**: `navigator.userAgent` en la consola imprime el string
+   entrecomillado, y copiado tal cual el pase da un 403 idéntico al de una cookie vencida
+   (`leer_pase` las saca, y hay una prueba que lo fija). Si cambia tu IP, el pase muere aunque
+   no haya expirado.
+
+   Las 12 horas **no son un vencimiento**: si la descarga falla —sin pase, con el pase vencido
+   o por un error de red— se sigue usando el caché viejo con un WARNING que dice su antigüedad.
+   Descartar un pricelist perfectamente utilizable por haber pasado las 12 h dejaba el día
+   entero sin benchmark, que es justo lo que la regla quiere evitar. Los precios de referencia
+   no se mueven en horas. El caché se escribe de forma **atómica** (`.parcial` + `os.replace`):
+   son ~65 MB y escribir sobre el archivo definitivo dejaba un JSON truncado si la corrida se
+   cortaba, perdiendo además el caché anterior, que servía.
+
+   **Cada corrida guarda de cuándo es el pricelist con el que midió** (`dim_ejecucion.
+   benchmark_fecha`, el `meta.created_at` del archivo, solo el día porque la hora viene sin
+   zona). Hacía falta porque `fecha_extraccion` de las filas de CK dice cuándo corrió el
+   pipeline, no de cuándo son los precios: el 2026-09-15 el dashboard mostraba a
+   cardkingdom.com como recién actualizado con un pricelist del 2026-08-30, tras dos
+   semanas de 403 silenciosos (cada corrida lo anotaba como WARNING en el log y nada más).
+   La analítica lo expone como `Benchmark_Fecha`; en la tabla de frescura del dashboard la
+   fila de Card Kingdom usa esa fecha y no la de la corrida, con aviso si pasa de
+   `DIAS_BENCHMARK_VIEJO` (3). *Actualizar precios* muestra además la fecha del pricelist en
+   caché (`fecha_pricelist_cache`, que lee solo la cabecera del archivo) y la edad del pase:
+   `leer_pase` ahora devuelve `emitido_en`, y un pase de más de `HORAS_VIDA_PASE` (14 h,
+   medidas) se anuncia como vencido antes de lanzar la corrida, en vez de prometer que "el
+   extractor lo bajará solo". El backfill de la migración salió de `tracker.log`: descargas
+   el 2026-08-29 22:50 y el 2026-08-30 15:55, y 403 en todo lo posterior.
+
+   Si aun así el índice queda vacío, `extraer_precios_batch` levanta `BenchmarkNoDisponible`
+   y el pipeline **aborta con código de salida distinto de cero**, igual que ante una
+   configuración incompleta: nunca se escribe un día entero sin benchmark (todas las cartas
+   quedarían en "⚪ Sin Ref." con el run marcado como exitoso).
+
+   **MTGJSON no sirve como reemplazo, y está medido.** Su `AllPricesToday.json` trae precios de
+   Card Kingdom para ~97.500 impresiones, a diario, sin Cloudflare, pero **solo un precio por
+   acabado**: no tiene `nm_price`/`ex_price`, ni stock, ni URL. El LP tampoco se puede
+   reconstruir: el ratio EX/NM es 0,80 en el 95% de los casos, pero el 5% restante **no son
+   cartas baratas sino caras** (mediana US$30, p99 US$950, hasta US$8.100). Estimar
+   `EX = 0,8 × NM` subestimaría el benchmark hasta en US$810 justo en las cartas más valiosas,
+   reintroduciendo el sesgo "parece oportunidad por estar gastada" que la Regla #4 eliminó.
+
+   El pricelist trae, por impresión, `is_foil` y `condition_values` con precio y cantidad de
+   cada condición. Se cargan **dos filas por impresión**: NM (`nm_price`, con `price_retail`
+   de respaldo) y LP (`ex_price`), porque EX es el equivalente de LP en la escala del proyecto.
+   VG y G no se cargan: el pipeline no acepta MP ni peor y serían filas muertas.
 
 2. **Asincronía de datos entre tiendas:** las tiendas no se actualizan al mismo tiempo.
    Las consultas analíticas deben buscar la última `ejecucion_id` **de cada tienda por
    separado** (`GROUP BY tienda_id`), nunca una ejecución global.
-   *Consecuencia a vigilar:* un run parcial (una tienda que respondió a medias) se convierte
-   en "lo vigente" de esa tienda y las cartas faltantes desaparecen del dashboard sin aviso.
+   Un run **degradado** ya no se convierte en "lo vigente": `fact_corrida_tienda` guarda la
+   cobertura de cada tienda en cada corrida (`cartas_buscadas` / `cartas_con_oferta`) y la
+   consulta descarta la corrida cuya cobertura cayó por debajo de `UMBRAL_COBERTURA` (la mitad)
+   de la mejor que esa misma tienda logró, quedándose con el último snapshot sano. Se compara
+   contra su propia historia y no contra las demás porque una tienda chica tiene cobertura baja
+   de forma legítima; lo que delata un bloqueo es que se derrumbe respecto de sí misma.
+   Las corridas sin cobertura registrada (las anteriores a esa tabla) no se pueden juzgar y
+   entran.
 
-3. **Tasa de cambio:** el benchmark en USD se convierte a CLP con `TASA_USD_CLP_REFERENCIA`,
-   definida **únicamente** en `src/config.py`. No duplicar el literal en extractores,
-   dashboard ni reportes. Ten presente que `fact_precios` guarda el precio de Card Kingdom
-   **ya convertido a CLP** con la tasa vigente al momento de extraer: cambiar la tasa no
-   recalcula el histórico.
+   **La misma tabla sirve para ver venir el problema**, no solo para descartarlo después:
+   `src/analytics/salud.py` diagnostica cada tienda por su cobertura en el tiempo (`caída` si
+   la última corrida quedó bajo el corte, `en baja` si cayó más de `UMBRAL_EN_BAJA` = 15% de
+   punta a punta del período, `sana`), y la pestaña *Evolución* lo muestra con `Margen`
+   (cobertura actual / mejor: la distancia al corte). Dos decisiones medidas:
+   * **La tendencia se mide por día y contra el inicio del período**, no corrida contra
+     corrida: las corridas se apiñan (tres el 2026-09-15) y una baja de semanas es gradual.
+     Medido sobre 30 días: oasisgames -28%, gamequest -27%, magic4ever -25%, y ninguna
+     pasaba del -10% contra la ventana contigua.
+   * **El corte contra el mejor histórico tiene un costado que ahora se ve:** una baja lenta
+     y legítima (menos stock, wishlist distinta) termina cruzándolo. oasisgames está a
+     margen 0,61 con el corte en 0,5. Cuando eso pase, la decisión es del usuario: mover
+     `UMBRAL_COBERTURA` o medir "mejor" sobre una ventana reciente en vez de todo el
+     historial. No se cambia sin autorización.
+
+3. **Tasa de cambio (SCD por fecha de vigencia):** la tasa CLP/USD vive en la tabla
+   `dim_tasa_cambio` y se consulta **únicamente** con `src.db.obtener_tasa_vigente()`, que
+   devuelve la fila más reciente con `fecha_vigencia <= fecha` (por defecto, hoy en UTC).
+   No hay constante de tasa en el código: `src/config.py` solo conserva
+   `TASA_USD_CLP_SEMILLA` para sembrar una base nueva, y nadie la importa en runtime.
+   Registrar una tasa nueva es **insertar una fila**, jamás editar la anterior: el histórico
+   de `fact_precios` guarda el precio de Card Kingdom **ya convertido a CLP** con la tasa que
+   regía al extraer, así que corregir una fila vieja no recalcula nada — solo destruye la
+   trazabilidad de con qué tasa se convirtió cada corrida.
+   Si no hay tasa aplicable, `obtener_tasa_vigente` levanta `TasaCambioNoDisponible` y el
+   pipeline aborta: nunca se cae a un valor por defecto (mismo criterio que la Regla #1).
+   Desde `dim_ejecucion`, **cada corrida guarda la tasa con la que convirtió** (`tasa_usd_clp`),
+   así que una corrida vieja ya se puede volver a interpretar con su propia vara.
+   *Pendiente conocido:* el dashboard y el reporte siguen comparando el snapshot actual contra
+   la tasa de **hoy**; el dato ya está en la base, falta que las vistas lo usen.
 
 4. **Umbrales del Dólar Efectivo:** viven en `src/analytics/dolar_efectivo.py`
    (`UMBRAL_CONVENIENTE`, `UMBRAL_MERCADO`) y son la fuente única para dashboard y reportes.
    Ninguna vista recalcula el indicador por su cuenta.
 
+   **La oferta ganadora de cada carta no es solo la más barata: hay una preferencia de
+   compra.** `ORDEN_PREFERENCIA` la declara —EN/NM, EN/LP, ES/NM, ES/LP— y sale de cómo
+   compra el usuario, no de una regla de mercado: el idioma pesa **más** que el estado, así
+   que una inglesa LP se prefiere a una española NM. `elegir_mejor_oferta()` toma, entre las
+   ofertas que caben en un `TOLERANCIA_PREFERENCIA` (15%) sobre el precio mínimo de esa
+   carta, la mejor del orden; a igual posición vuelve a mandar el precio.
+   * **El 15% está medido**, no elegido a ojo. Sobre el snapshot del 2026-08-30, aplicar la
+     preferencia sin tope cambiaba 11 de 76 cartas por $12.125 CLP, pero el reparto es muy
+     desparejo: cinco de esas once costaban menos de $200 (`Nature's Lore`: +$20, o sea
+     regalado) y tres costaban entre $1.840 y $5.092 (`Tribute to the World Tree`: +32% por
+     pasar de ES/NM a EN/NM). Con 15% quedan 7 cambios por $2.615: se compran los baratos y
+     se descartan los tres caros.
+   * **El acabado no entra al ranking a propósito.** Foil y Normal compiten solo por precio.
+     Hay foils poco comunes que sí valdrían una preferencia, pero son un puñado de casos y
+     distinguirlos pediría separar "foil normal" de "foil especial", dato que ninguna tienda
+     publica de forma parseable.
+   * La columna **`Preferencia`** declara cuál criterio ganó: `preferida` o `más barata`.
+     Sin eso, ver una copia en español arriba del ranking parece un error del filtro.
+   * Es **configuración y no historial**, como la tasa y las comisiones: el slider de la
+     barra lateral la mueve en vivo y re-evalúa también las corridas ya cargadas. Por eso la
+     preferencia vive en la analítica y **no** se aplica como filtro en la carga: descartar
+     ofertas al escribirlas impediría cambiar de opinión sin volver a extraer.
+   * Con `tolerancia = 0` se recupera el comportamiento anterior, salvo que un empate exacto
+     ahora lo rompe la preferencia en vez del orden de las filas.
+
+   **No toda oferta puede ganar.** Dos cosas dejan una fuera del ranking sin sacarla
+   del detalle, y las dos son configuración (re-evalúan también las corridas ya cargadas):
+
+   * **No es esa impresión.** El nombre de un token no lo identifica: `Plant Token` son el
+     0/1 de Zendikar, el 0/2 de Ixalan y el 1/1 de Karlov Manor, y el filtro de nombres —que
+     es correcto— acepta a los tres. Como gana el más barato, el tablero recomendaba comprar
+     el que no era: medido el 2026-09-17, ganaba un `TBFZ` a $300 cuando el que servía (el
+     0/2 de `Dowsing Dagger`) estaba a $500 en oasisgames. `dim_token_impresion` declara
+     cuáles sirven (ver *Identidad de un token*).
+   * **La rechazaste a mano** (`dim_oferta_excluida`), que es la salida para lo que ninguna
+     regla cubre: un título mal parseado, un vendedor que publica cualquier cosa. Se rechaza
+     desde *Análisis de Mercado* → *Ofertas de…*, y se deshace en *Administración*.
+
+   `marcar_elegibilidad()` las marca con `Elegible` y `Motivo_Descarte`; `elegir_mejor_oferta`
+   y el benchmark solo miran las elegibles. Decisiones que conviene no deshacer:
+   * **Se marcan, no se borran.** La oferta sigue en el detalle con su motivo al lado: una
+     que desaparece sin explicación parece un filtro roto.
+   * **La no elegible tampoco entra al presupuesto** de la tolerancia de preferencia. Si
+     entrara, el mínimo de la carta sería el precio de otra carta y la tolerancia se
+     calcularía sobre él.
+   * **El benchmark se filtra igual.** El Plant más barato de Card Kingdom también puede ser
+     otro Plant, y comparar contra él inventa un Dólar Efectivo de una carta que no se compra
+     (medido: `Otter Token` pasó de DE $5.046 a $1.865 al emparejar la impresión).
+   * **Una carta sin ninguna oferta elegible desaparece del ranking**, no se queda con "la
+     más barata de lo que hay". El optimizador también lo contempla: sin candidatas devuelve
+     la asignación vacía en vez de reventar con un vector de costos vacío.
+   * Un token **sin impresiones declaradas** compite por precio, como siempre: la tabla es
+     una restricción que se agrega token por token, no un requisito.
+
+   **El benchmark es de la misma impresión que la carta local**: se compara contra el precio
+   más barato de Card Kingdom con el mismo `Acabado` y el mismo `Estado`. Tomar la impresión
+   más barata de la carta, cualquiera fuera, metía un sesgo con dirección conocida: una copia
+   LP vale menos que el NM contra el que se la medía, así que aparecía como oportunidad **por
+   estar gastada** (medido: +25% de Dólar Efectivo al corregirlo, en 13 de 125 cartas),
+   mientras que una foil comparada contra un no-foil barato quedaba castigada (un caso llegó
+   a marcar 27.609).
+
+   Lo que **no** se puede emparejar es el idioma: el pricelist de Card Kingdom es solo en
+   inglés. Ahí se conserva la comparación cruzada —perder la referencia deja la carta en
+   "⚪ Sin Ref." y fuera del ranking, que es peor— y la columna **`Comparabilidad`** lo
+   declara: `exacta`, `idioma distinto`, `sin impresión equivalente` o las dos salvedades
+   juntas. La edición tampoco se empareja todavía (deuda conocida).
+
+   **La serie histórica no agrega un criterio de decisión: los umbrales son estáticos por
+   definición.** `src/analytics/historico.py` responde "¿y comparado con lo que ha costado?",
+   que es contexto y no otro semáforo: una carta bajo el umbral **y** en el mínimo del mes es
+   una compra distinta de una que está bajo el umbral porque siempre lo estuvo. Decisiones
+   que conviene no deshacer:
+   * **Cada punto es un snapshot "as-of" por día** (`snapshots_por_dia`): para cada día con
+     corridas, cada tienda aporta su última corrida sana hasta ese día, exactamente como lo
+     veía el dashboard. No es "una corrida = un punto" porque una corrida acotada (`--tienda`,
+     selector) trae una sola tienda, y tomarla como snapshot haría que el "mejor local" de ese
+     día fuera el de la única tienda consultada.
+   * **El día sale del `ejecucion_id`** (UTC por construcción), convertido a día local, y no
+     de `inicio_utc`: en las corridas `historica` esa marca se backfilleó desde los hechos y
+     no coincide con el id.
+   * **La consulta es la misma que la del snapshot vigente** (`_construir_query_precios`, con
+     `solo_vigentes=False`): comparten qué corrida es usable —estado y cobertura— porque una
+     corrida que no representa a la tienda hoy tampoco la representaba ese día.
+   * **Sobre cada snapshot corre `calcular_benchmark_dolar_efectivo` con los mismos parámetros
+     de la barra lateral** (canasta, tolerancia): la curva termina exactamente en el número que
+     muestra el ranking, y mover un slider mueve también la historia, como toda configuración.
+     Por eso la pestaña *Evolución* lee los sliders por `CLAVE_CANASTA` / `CLAVE_TOLERANCIA`.
+   * `resumen_historico` marca `Vigente` (tiene oferta en el último snapshot): una carta
+     retirada de la wishlist conserva su historia, pero su "precio actual" es el de la última
+     vez que se vio y las vistas la separan. El ranking de *Análisis* toma de ahí la columna
+     `Vs_Minimo_Pct` ("vs. mín. 30d").
+   * `movimientos` compara los **dos últimos snapshots** por carta (baja / alza / nueva / sin
+     oferta, con `UMBRAL_MOVIMIENTO` = 10%) y ordena las bajas primero: son las que hay que
+     mirar antes de que se agoten. Es la base de las alertas.
+   * Costo medido sobre la base real (35 corridas, 66.700 filas en 30 días): ~1,7 s la
+     consulta y ~0,3 s la serie; el dashboard cachea ambas (`load_historial`, `load_serie`) y
+     `refrescar_caches()` las invalida.
+
 5. **Imágenes:** las imágenes de las cartas en el dashboard se obtienen en tiempo real desde
    la API pública de Scryfall, cacheadas 24 h con `st.cache_data`.
 
+6. **Escrituras desde el dashboard:** la pestaña *Administración* es la única parte de la app
+   que escribe, y lo hace **solo** a través de los helpers de `src/db/` (`agregar_a_wishlist`,
+   `aplicar_cambios_activa`, `registrar_tasa`), nunca con SQL suelto ni tocando el ORM directo.
+   Cada operación abre y cierra su propia sesión con `with SessionLocal()`: mantener una viva
+   entre reruns de Streamlit deja objetos desprendidos o un lock de SQLite tomado por una
+   pestaña olvidada. Después de escribir hay que llamar a `refrescar_caches()`, o la pestaña
+   de Análisis sigue comparando contra la tasa anterior hasta que venza el TTL de 60 s.
+   El ancho de los widgets se declara con `width="stretch"`; `use_container_width` quedó
+   deprecado por Streamlit y ya no se usa en el repo.
+   El **formato de las líneas de avance es contrato**: son la única fuente del tablero,
+   porque el pipeline corre en otro proceso y lo único compartido es su salida de texto.
+   `src/progreso.py` parsea `[tienda] Buscando (i/N)`, `[tienda] Encontradas N ofertas` y
+   `[tienda] Tienda terminada: ...`. Cambiar esos textos no rompe nada de forma visible: el
+   tablero simplemente muestra ceros. Hay pruebas que fijan el formato con líneas copiadas
+   del log real.
+   Las emiten tres helpers de `BaseExtractor` (`_log_buscando`, `_log_encontradas`,
+   `_log_tienda_terminada`), y el nombre de la tienda sale de `_nombre_tablero()`, que tiene
+   que coincidir con `dim_tiendas.nombre`: el dashboard dibuja las tarjetas desde ahí, así
+   que un nombre distinto crea una segunda tarjeta y deja la original en cero.
+   **Un extractor que no pase por `_procesar_tienda` igual tiene que emitirlas.** Es el caso
+   de Card Kingdom, que resuelve contra el índice en RAM: como no las emitía, su tarjeta se
+   quedaba en "Conectando…" toda la corrida aunque la extracción terminara en un segundo.
+   El formato estaba bien; lo que faltaba era el productor, y por eso las pruebas de
+   regresión van del helper al tablero y no solo sobre el texto.
+   La corrida del pipeline se lanza como **subproceso** (`src/runner.py`), nunca como hilo
+   dentro del script: tarda minutos y un hilo quedaría atado a los reruns de Streamlit,
+   además de chocar con el `asyncio.run()` propio del pipeline. El disparo es exclusivo
+   —`PipelineEnCurso` si ya hay una corrida— porque dos pipelines simultáneos escribirían
+   dos snapshots del mismo día y se pelearían el lock de escritura de SQLite. El ejecutor es
+   un singleton de módulo (no `st.cache_resource`) para que las pruebas puedan reiniciarlo
+   sin importar `dashboard`. Al terminar hay que llamar a `refrescar_caches()`: los precios
+   los escribió otro proceso y la app no se entera sola.
+   El **asistente del pase de Card Kingdom** es el segundo subproceso que la interfaz lanza,
+   por el mismo camino y con su propio ejecutor y su propio log (Reglas #1). Ahí no hay que
+   refrescar cachés: lo único que escribe es `ck_clearance.txt`, que se lee del disco en
+   cada rerun.
+   El campo *Mazo* del alta es un `selectbox` con `accept_new_options=True`, no un texto
+   libre: sugiere los mazos que ya están en la tabla y deja crear uno nuevo. Escribirlo a
+   mano hacía convivir "Zhulodok, Void Gorger" y "Zhulodok Void Gorger" como dos grupos.
+   **Nunca mostrar feedback con `st.success()`/`st.toast()` justo antes de un `st.rerun()`:**
+   el rerun descarta la pantalla que acababa de dibujarlos y el mensaje parpadea sin llegar
+   a leerse. El aviso se encola con `_flash(seccion, tipo, texto)` y lo dibuja
+   `_mostrar_flash(seccion)` en el rerun siguiente, dentro de la sección donde ocurrió la
+   acción (un mensaje al tope de la app queda fuera de pantalla si la página está
+   scrolleada). Sale por dos vías: el recuadro fijo, que dura hasta la próxima interacción,
+   y un toast de 10 s (`duration="long"`) para cuando la grilla está scrolleada lejos.
+
+7. **Costo real de compra (comisión + entrega):** el precio publicado no es lo que sale la
+   carta. `dim_tiendas.comision_pct` guarda lo que la tienda cobra **sobre el precio**, y
+   `dim_tienda_entrega` guarda **cómo llega la carta**: una fila por modalidad
+   (`envio_domicilio`, `retiro_tienda`, `punto_despacho`) con su `costo`, `gratis_desde`,
+   `plazo_dias` y `comuna`. `calcular_precio_total()` arma con eso el **`Precio_Total_CLP`**,
+   que es la base del Dólar Efectivo y del ranking. Comparar por el precio de la etiqueta hacía
+   ganar sistemáticamente a la tienda con el despacho más caro.
+
+   * **La entrega es una tabla y no un par de columnas** porque una tienda ofrece varias formas
+     a la vez ("retiro gratis en Providencia" *y* "despacho $3.500, gratis sobre $50.000"), y
+     eso con dos booleanos no se puede escribir.
+   * **`preferida` decide con cuál se compara la tienda**; a falta de una marcada, gana la más
+     barata. Es la respuesta a "para esta tienda, ¿retiro o envío?". Solo puede haber una por
+     tienda, y esa invariante la sostienen los helpers de `src/db/entregas.py`, no la base:
+     SQLite no tiene índices únicos parciales portables.
+   * El viejo `retiro_en_tienda` era **informativo** —no descontaba nada—, así que una tienda
+     con retiro gratis a la vuelta perdía contra una que despacha por $4.000. Ahora el retiro
+     preferido entra al ranking con su costo real, que suele ser cero.
+   * Una tienda **sin ninguna modalidad declarada** se compara como si la entrega fuera gratis
+     y queda favorecida sin que nadie lo haya decidido: `tiendas_sin_entrega()` las lista y el
+     dashboard lo avisa.
+
+   * **El descuento es el espejo de la comisión.** `dim_tiendas.descuento_pct` guarda una
+     promoción puntual de la tienda (oasisgames al 15% por código, desde el 2026-09-15) y
+     `descuento_nota` cómo se obtiene (el código). Se resta **primero** y la comisión va
+     sobre lo rebajado, que es lo que cobra la tienda; el envío gratis se mide con el precio
+     ya rebajado. Se edita en la grilla de tiendas de Administración, con el mismo rango
+     0–100 que la comisión, y el análisis avisa mientras esté vigente porque el precio de la
+     etiqueta no lo muestra y el código hay que ingresarlo al comprar. **Hay que volver a
+     ponerlo en cero cuando la promoción termina**: como toda condición, re-evalúa también
+     las corridas ya cargadas.
+   * **La entrega se prorratea; la comisión no.** La entrega se cobra una vez por *pedido*,
+     así que su peso por carta depende de cuántas se compren juntas: se divide por
+     `CANASTA_CARTAS` (6 por defecto, ajustable desde la barra lateral del dashboard). La
+     comisión es un porcentaje sobre el precio y se aplica derecho. Con `canasta=1` se ve
+     el peor caso, comprar la carta sola.
+   * **A Card Kingdom no se le aplican costos.** Es el benchmark del valor de mercado de la
+     carta, no una compra que se vaya a hacer: sumarle despacho subiría el denominador y
+     bajaría el Dólar Efectivo de todas las cartas a la vez, moviendo el indicador entero.
+   * **El carrito no usa el prorrateo.** `resumen_carrito()` totaliza pedidos reales, donde
+     la entrega se paga una sola vez por pedido y su umbral de gratis se mide contra el
+     subtotal efectivo. Son dos preguntas distintas: comparar cartas sueltas entre tiendas
+     (prorrateo) y saber cuánto se va a pagar (pedido).
+   * **El optimizador de pedido responde una tercera pregunta**: dado el conjunto de cartas,
+     *en qué pedidos compro qué* para pagar lo menos posible. El ranking elige carta por carta
+     y deja plata en la mesa: a veces conviene pagar un poco más por una carta en otro pedido
+     si con eso ese pedido alcanza su envío gratis o se evita abrir uno nuevo.
+     `src/analytics/optimizador.py` lo resuelve **exacto** con `scipy.optimize.milp` (HiGHS):
+     una binaria por (carta, pedido) candidato, una por pedido abierto y una por pedido que
+     alcanza su umbral. Medido el 2026-09-15 sobre 82 cartas y 17 pedidos: 0,26 s, ahorra
+     $32.889 (2,8%) contra el carrito carta por carta moviendo 29 cartas, casi todas cartas
+     sueltas que se juntan en un mismo vendedor del marketplace para pagar su despacho una vez.
+     Decisiones: entra el **precio efectivo** (descuento y comisión) y la entrega una vez por
+     pedido, como en `resumen_carrito`; la **preferencia de compra decide dentro de cada
+     pedido** (el candidato de una carta en un pedido es su mejor oferta ahí, con la tolerancia
+     de siempre) y el total decide entre pedidos; `max_pedidos` acota cuántos se abren, que es
+     el precio de la comodidad (con tope 12: +$6.269; con 8: +$66.132), y un tope infactible
+     devuelve la asignación vacía en vez de inventar una. No reemplaza al ranking: el Dólar
+     Efectivo sigue midiendo cartas sueltas; el optimizador arma la compra.
+   * **La unidad de costo es el PEDIDO, no la tienda, y en el marketplace no son lo mismo.**
+     Cada vendedor de marketplace.scry.cl es un pedido suyo: su despacho, su umbral de envío
+     gratis y su coordinación. Agrupar por dominio le regalaba una ventaja que ninguna tienda
+     real tiene — medido el 2026-08-30, 54 de las 76 cartas ganadoras salían de ahí,
+     repartidas entre **27 vendedores** (16 de ellos vendían una sola carta), y el carrito
+     las mostraba como un pedido con un despacho. Es el mismo sesgo que el viejo
+     `retiro_en_tienda`, multiplicado por 27. Ahora `resumen_carrito()` agrupa por
+     `unidad_de_pedido()` y el carrito pasó de 10 filas a 36, que es la verdad.
+   * **`CANASTA_MARKETPLACE` (1) es distinta de `CANASTA_CARTAS` (6).** Al comparar cartas
+     sueltas, a un vendedor del marketplace no se le puede repartir el despacho entre seis
+     cartas: no tiene catálogo, tiene las que tiene. La mediana medida de cartas por vendedor
+     es 1 y el promedio 2, así que el 1 es a la vez el peor caso y el más común.
+   * El dato ya está cargado: el marketplace declara $4.000 de despacho, aplicado **por
+     vendedor**. Es el peor caso a propósito y no el costo esperado, y se afina **vendedor por
+     vendedor** en `dim_vendedor_entrega` (`src/db/vendedores.py`, grilla *Vendedores del
+     marketplace* en Administración): un vendedor con fila reemplaza la condición de la tienda
+     (`aplicar_entrega_vendedores`, aplicado en el snapshot vigente y en el histórico, porque
+     es configuración y no historial); uno sin fila sigue con el peor caso. El vendedor es el
+     slug de la URL, como lo recupera `vendedor_de_url`; no hay columna nueva en `fact_precios`.
+   * **El snapshot vigente conserva una fila por vendedor en el marketplace.** `OfertaMasBarata`
+     se queda con la oferta más barata por impresión y tienda, y en el marketplace eso dejaba
+     un solo vendedor por impresión: los demás quedaban invisibles para el optimizador y para
+     sus condiciones propias. Por eso la partición agrega la URL solo para el marketplace
+     (2.511 → 2.702 filas, 75 vendedores el 2026-09-15). El ranking no cambia: sigue tomando el
+     mínimo. Lo que sí sigue colapsado es el grano de `fact_precios`: dos vendedores al **mismo
+     precio** de la misma impresión son una fila (el precio está en la clave, la URL no), así
+     que sobrevive la URL de uno solo.
+   * Igual que la tasa de cambio, son **configuración y no historial**: editarlas re-evalúa
+     también las corridas ya cargadas. Por eso el dashboard llama a `refrescar_caches()`
+     después de guardarlas y lo avisa en pantalla.
+   * Los rangos se validan antes de persistir —`CONDICIONES_EDITABLES` en `src/db/tiendas.py`
+     para la comisión y el descuento, `ENTREGA_EDITABLE` en `src/db/entregas.py` para la entrega—: una
+     comisión de 500 o un costo negativo no fallan solos, se propagan callados al ranking de
+     toda la tienda.
+   * Las columnas del snapshot se llaman `Costo_Entrega` / `Entrega_Gratis_Desde` /
+     `Modalidad_Entrega`, no `Costo_Envio`: con el retiro como modalidad de primera clase,
+     "envío" era falso la mitad de las veces.
+
+8. **Toda corrida se registra en `dim_ejecucion`, y `fact_precios` no puede escribir sin ella.**
+   `ejecucion_id` dejó de ser un string suelto: es clave foránea contra `dim_ejecucion`, y las
+   claves foráneas ahora **se aplican de verdad** (ver más abajo). El pipeline abre la corrida
+   después de resolver la configuración —sin tasa no hay corrida que registrar— y antes de
+   salir a la red, porque la fila tiene que existir y estar comprometida antes de la carga.
+
+   * Estados: `en_curso` (abierta; una corrida que muere de un corte se queda así, que es
+     exactamente lo que pasó), `ok`, `parcial`, `fallida` y `historica` (las anteriores a la
+     tabla, backfilleadas con la tasa en NULL porque **no se sabe** con cuál corrieron).
+   * `parcial` es una señal gruesa a propósito: se marca cuando alguna tienda pedida no
+     devolvió una sola fila, sin distinguir un bloqueo de un stock real en cero. Sirve como
+     etiqueta de la corrida completa; **quien decide qué se muestra es la cobertura por
+     tienda** de `fact_corrida_tienda` (Reglas #2), porque el daño es por tienda: una corrida
+     parcial igual trae datos buenos de las tiendas que sí respondieron.
+   * Las corridas `fallida` y `en_curso` nunca son el snapshot vigente de nadie: lo que
+     alcanzó a escribir una corrida que reventó no representa a la tienda.
+   * `modo` distingue una corrida completa de una acotada (`--tienda`, selector del dashboard),
+     porque si no una selección de dos tiendas parece una corrida a la que le faltaron diez.
+   * **El disparo es exclusivo entre procesos, y el cerrojo es esta tabla.** `PipelineEnCurso`
+     del runner solo ve las corridas lanzadas desde ese dashboard; la corrida programada o una
+     segunda consola no lo conocen. Por eso `ejecutar_pipeline` consulta `corrida_en_curso()`
+     antes de abrir la suya: si hay una `en_curso` de menos de `HORAS_CORRIDA_VIVA` (2 h; una
+     corrida completa tarda ~32 min, medido sobre las ocho últimas) aborta con `CorridaEnCurso`
+     y código de salida distinto de cero. Una `en_curso` más vieja es el rastro de una corrida
+     muerta y no bloquea. `--forzar` lo salta para cuando se sabe que murió hace poco.
+
+9. **La corrida diaria es una tarea del Programador de tareas de Windows, no un proceso
+   residente.** `scripts/programar_corrida.py` la registra por PowerShell
+   (`src/programacion.py`) con `-StartWhenAvailable` (si el equipo dormía a esa hora, corre al
+   despertar en vez de perderse hasta mañana), `-WakeToRun`, `-MultipleInstances IgnoreNew` y
+   un tope de `LIMITE_HORAS` (3). La tarea llama `programar_corrida.py --ejecutar`, que fija la
+   raíz como directorio de trabajo, manda la salida a `ultima_corrida_programada.log` (se
+   sobrescribe; el histórico es `tracker.log`) y devuelve el código del pipeline tal cual, así
+   que un abort (sin tasa, otra corrida viva, sin benchmark) queda como fallo en la tarea.
+   Usa `sys.executable` y no `uv run`, como el runner: la tarea corre sin el PATH de la consola.
+   El estado de la tarea se muestra en *Actualizar precios* (`estado_tarea`, cacheado 5 min).
+   **La tarea no renueva el pase de Card Kingdom**: eso abre un navegador y es semiasistido
+   (Reglas #1); la corrida programada sigue con el caché y lo anota como WARNING. El botón
+   del dashboard sí lo renueva, porque ahí hay alguien mirando la pantalla.
+   Detalle de PowerShell que costó encontrar: el script de estado termina con `exit 0` porque,
+   si la tarea no existe, el último comando es el `Get-ScheduledTask` fallido y PowerShell
+   devuelve 1 aunque `-ErrorAction SilentlyContinue` se haya tragado el error.
+
+10. **Al cerrar, la corrida avisa por Telegram** (`src/alertas.py`), y el mensaje tiene dos
+    mitades: **cómo está el mercado hoy** y **qué cambió** contra el snapshot anterior.
+    * **La foto de hoy (`EstadoMercado`) va siempre**, y no es decorativa: sin ella el mensaje
+      era *solo* el diff contra ayer, así que un día quieto —o la segunda y la tercera corrida
+      del mismo día, que vuelven a comparar contra el mismo ayer— llegaba como una cabecera y
+      dos líneas de tiendas. Trae cuántas de las cartas **activas de la wishlist** tienen
+      oferta (el total sale de `dim_wishlist`, no de la serie: las que no aparecieron en
+      ninguna tienda no dejan fila y son justo las que hay que contar), el semáforo, el
+      **lote completo** con su diferencia contra ayer y el **Top `MAXIMO_MEJORES`** por Dólar
+      Efectivo.
+    * **El top se ordena por Dólar Efectivo, no por precio**, y cada fila dice dónde está
+      respecto de su propia historia (`resumen_historico`): `sin cambios en N días` cuando el
+      precio nunca se movió, `mínimo en N días` cuando hoy es su piso, o `+X% sobre su
+      mínimo`. La distinción importa: "mínimo de 16 días" en un precio que jamás cambió no
+      informa nada.
+    * **Lo que cambió**: cartas que **cruzaron** a 🟢 hoy y ayer no lo eran (con el Dólar
+      Efectivo anterior), **bajas** de costo real sobre `UMBRAL_MOVIMIENTO` que siguen caras,
+      cartas que **vuelven a tener oferta** y cartas que **se quedaron sin ella** (se agotaron:
+      si estaban en la lista de compra hay que buscarlas en otra parte), tiendas
+      **caídas / en baja** (`salud.py`) y el **benchmark viejo** de Card Kingdom
+      (`DIAS_BENCHMARK_VIEJO`, en `dolar_efectivo.py` como fuente única para dashboard y
+      alertas) con la orden de renovar el pase.
+    * Compara los **dos últimos snapshots diarios** de `serie_mejor_oferta` con los parámetros
+      por defecto (canasta, tolerancia): es el ranking sin sliders movidos. Una segunda corrida
+      el mismo día compara contra **ayer**, no contra la corrida de la mañana, así que puede
+      repetir avisos; es el precio de que la serie sea diaria. **El mensaje lo dice** en vez de
+      dejar que parezca un aviso nuevo: `ejecucion_anterior()` da la corrida previa y, si es
+      del mismo día local, se anuncia. Lo mismo con una corrida **acotada** (`modo`), donde las
+      tiendas que no se consultaron conservan su snapshot y por definición no aportan cambios.
+    * La cabecera dice además con qué **tasa** midió la corrida y de cuándo es el **benchmark**:
+      sin eso, dos mensajes de días distintos no se pueden comparar entre sí.
+    * Una baja que además cruzó a 🟢 va solo en oportunidades; no se lista dos veces.
+    * Las **etiquetas del semáforo** (`EVAL_CONVENIENTE` y compañía, `EVALUACIONES` para el
+      orden) viven en `dolar_efectivo.py`. Estaban escritas a mano ahí y copiadas en las
+      alertas, que comparan contra "🟢 Conveniente" para saber qué cruzó: dos textos que tenían
+      que coincidir sin que nada lo garantizara.
+    * El envío es **una petición síncrona con `httpx.Client`** al final de la corrida: no es
+      extracción y no aplica la regla de asincronía. Se prueba con `httpx.MockTransport`.
+    * Sin `telegram.env` no manda nada y lo anota como INFO: correr sin Telegram es normal. Un
+      fallo del envío se registra como ERROR y **no** marca la corrida como fallida, igual que
+      el reporte. El pipeline solo lo intenta cuando `generar_reporte_final` es True, así que
+      las pruebas del pipeline no llegan ahí.
+    * El mensaje es HTML de Telegram (`html.escape` en nombres y URLs), con tope de
+      `MAXIMO_POR_SECCION` (8) filas por sección y `LARGO_MAXIMO` (3.900) caracteres, porque
+      Telegram corta en 4.096. **El recorte es por líneas enteras**: cortar por caracteres
+      partía una etiqueta `<a>` al medio y Telegram rechazaba el mensaje completo con 400, o
+      sea que el aviso se perdía entero justo los días con más para contar.
+
 ## Catálogo de cartas y convenciones de nombres
-El catálogo objetivo se define en `main.py` (`cartas_target`: nombre de carta → mazo).
+El catálogo objetivo vive en la tabla **`dim_wishlist`** (`carta_nombre`, `mazo`, `activa`), no
+en el código: el pipeline la lee al arrancar con `obtener_wishlist_activa()` y aborta con
+`WishlistVacia` si no hay ninguna carta activa. Se administra con `src.db.agregar_a_wishlist()`
+y `src.db.desactivar_carta()`; `scripts/sembrar_catalogo.py` deja el catálogo inicial de 117
+cartas y es idempotente.
+
+`dim_wishlist` es configuración, no dimensión de hechos: `fact_precios` sigue apuntando a
+`dim_cartas`, que conserva cartas ya retiradas de la wishlist pero con historial de precios
+(por eso `dim_cartas` tiene más filas que la wishlist). Desactivar una carta la saca de las
+próximas corridas sin tocar su historial.
+
+**Desactivar es también "ya la compré": la carta deja de ofrecerse para comprar al instante.**
+Sacarla de las próximas corridas no alcanzaba, porque el snapshot vigente de cada tienda es
+su última corrida sana y puede ser de antes de desactivarla. La consulta de precios expone
+`Activa` (`COALESCE(w.activa, 0)`: una carta sin fila en la wishlist tampoco se busca) y
+`solo_activas()` filtra con eso. Es configuración y no historial, como la tasa o la entrega.
+* **Filtran:** el Análisis de Mercado entero, **Top 5 incluido** (interruptor *Incluir cartas
+  inactivas* en la barra lateral, apagado por defecto), el carrito, el optimizador, el reporte
+  y las alertas.
+* **En las alertas el filtro va sobre los dos snapshots**, no solo el de hoy: una carta
+  desactivada al comprarla llegaba al día siguiente como "se quedó sin oferta", como si se
+  hubiera agotado, y contaba en "N de M con oferta" contra un M que ya no la incluía.
+* **No filtra la pestaña *Evolución***: la historia de la carta sigue siendo cierta.
+* Activar o desactivar desde la grilla llama a `refrescar_caches()`, porque ahora cambia lo que
+  muestra el snapshot cacheado.
+
+La lista de tiendas sigue en `src/pipeline.py` (`TIENDAS_TARGET`), porque el motor de cada una
+lo decide `ExtractorFactory` por dominio.
 
 * Los nombres se escriben **exactamente como en Scryfall**, que es también como los guardan
   las tiendas.
 * Las cartas dobles, transformables y split usan ` // ` (doble barra con espacios), nunca
   ` / `. Un nombre con una sola barra no calza con ninguna tienda y la carta desaparece del
   seguimiento en silencio.
-* Para dejar una carta fuera temporalmente, comentar la línea; las anotaciones de compra
-  (`GRATIS, VALIDAR RECIBO`) van como comentario al final de esa línea.
+* Para dejar una carta fuera temporalmente (o porque ya se compró), bajar su `activa` a False
+  (`desactivar_carta()`), nunca borrar la fila: el historial de precios sigue colgando de
+  `dim_cartas` y la carta se puede reactivar sin volver a tipear el nombre.
+* **Los tokens y emblemas entran por la misma tabla con `tipo = "token"`.** Para el pipeline
+  son una cosa más que buscar; lo que los distingue es que **no pertenecen a un mazo** —los
+  genera cualquier carta con el efecto— y por eso llevan `generado_por` (texto libre e
+  informativo: "Swan Song"; "Spawnbed Protector, Warping Wail") en vez de `mazo`. Se
+  escriben pelados en el alta (`Bird`, `Elephant // Zombie` para uno de doble cara) y quedan
+  guardados con la marca (`Bird Token`, `Elephant Token // Zombie Token`), que es lo que
+  activa su filtro (ver *Tokens y emblemas*). `dim_cartas.tipo` hereda el tipo al
+  sincronizar, y la analítica lo expone como `Tipo` y `Generado_Por` para que el dashboard
+  los separe (`Qué mostrar`) y el reporte muestre el origen donde iría el mazo.
+  `scripts/sembrar_catalogo.py` siembra seis de ejemplo (`TOKENS_INICIALES`).
+
+### Identidad de un token: qué impresión es la que buscas
+
+El nombre identifica a una **familia**, no a un token. Lo que lo identifica es su impresión,
+y eso las tiendas sí lo publican. `dim_token_impresion` guarda una fila por impresión
+aceptada, con los cuatro nombres con los que la escriben —ninguno alcanza solo—:
+
+| Alias | Quién lo escribe así |
+|---|---|
+| `set_code` (`TXLN`) | marketplace.scry.cl, catlotus, magic4ever |
+| `set_nombre` ("Ixalan Tokens") | oasisgames (Shopify) |
+| `padre_code` (`XLN`) / `padre_nombre` ("Ixalan") | Card Kingdom, que publica el token bajo el set principal |
+
+* **Se siembran desde Scryfall** (`src/identidad_tokens.py`), y el camino ya estaba en la
+  wishlist: `generado_por` → `all_parts` de la carta generadora → el token exacto → su
+  `oracle_id` → todas sus impresiones. El `oracle_id` es lo que agrupa al MISMO token entre
+  sets, así que la lista sale completa y no hay que escribirla a mano. La equivalencia
+  set de tokens ↔ set padre sale de `parent_set_code`, tampoco de una tabla propia.
+* **Un emblema se pide por su `type_line`, no por su componente.** Scryfall lista el emblema
+  de un planeswalker como `combo_piece`, igual que al propio planeswalker, y los dos se
+  llaman casi igual: sin mirar el tipo, `Ral, Crackling Wit Emblem` (US$4) terminaba
+  identificado como el planeswalker `Ral, Crackling Wit` (US$14). Es el mismo error que el
+  filtro de nombres ya evita del lado de las tiendas.
+* **`generado_por` es texto libre y la coma es ambigua**: "Ral, Crackling Wit" es una carta y
+  "Spawnbed Protector, Warping Wail" son dos. Se prueba el texto entero primero y sus partes
+  después; decide Scryfall, no un parser.
+* **`dim_wishlist.ficha`** guarda quién es ("Plant 0/2 · Token Creature — Plant") y el
+  tablero la muestra al lado del nombre: sin eso no hay forma de revisar si la oferta que
+  ganó es la buscada.
+* **Volver a identificar conserva lo que apagaste.** Scryfall vuelve a listar todas las
+  impresiones, pero un "esta no la quiero" es una decisión del usuario y no puede deshacerse
+  sola. Apagarlas **todas** no significa "ninguna oferta sirve": un token sin ninguna
+  aceptada vuelve a competir por precio.
+* **Una oferta que no declara edición no se descarta, pero no gana**
+  (`impresión sin declarar`): no hay cómo saber si es la correcta —tres vendedores del
+  marketplace publican así— y comprar el token equivocado es justo lo que se está evitando.
+  Se muestra en el detalle con el motivo.
+* La identificación **no corre en el pipeline**: se dispara desde *Administración → Tokens*,
+  contra la API pública de Scryfall, con su pausa de cortesía y un mapa de sets pedido una
+  sola vez por tanda. Por eso usa `requests` síncrono y no le aplica la regla de asincronía.
+* **Una fila por set, no por ilustración.** El Hero de Final Fantasy son 16 impresiones,
+  todas en `TFIN`; guardarlas por separado violaba `uq_token_impresion` y la tanda de
+  "Identificar los que faltan" se caía entera con `IntegrityError` (2026-09-26). Las tiendas
+  publican el set y casi nunca el número, así que se juntan y los números van en `numero`.
+* **Un token que se llama igual que una carta** (`dim_wishlist.token_homonimo`): el
+  Offspring de `Coruscation Mage` es un token "Coruscation Mage" de `TBLB`, y su set padre
+  (`BLB`) es justo el de la carta. Como varias tiendas publican los tokens pelados, la carta
+  a $1.800 ganaba como token (2026-09-26). La identificación le pregunta a Scryfall si hay
+  una carta homónima (`!"<nombre>" -t:token -t:emblem`) y, si la hay, fuera de Card Kingdom
+  solo vale el set de tokens (`alias_locales_por_token`), comparado **sin** sacarle la
+  palabra "tokens" ("Bloomburrow Tokens" ≠ "Bloomburrow"). Card Kingdom sigue con el padre
+  porque su índice de tokens exige la palabra "Token". Lo que calzaba solo por el padre
+  queda como `puede ser la carta homónima`. Un token identificado antes de la columna
+  arranca en falso: hay que volver a identificarlo.
+* Límite conocido: un token de **doble cara** se identifica por su primera cara, porque
+  Scryfall no modela como una sola carta el producto que las tiendas sí venden.
+
+### Importar un mazo entero
+
+`src/mazos.py` baja un mazo público de **Archidekt** (`/api/decks/{id}/`, httpx) o de
+**Moxfield** (`api2.moxfield.com/v3/decks/all/{id}`, curl_cffi por Cloudflare) o parsea una
+lista pegada (`1 Sol Ring (CMM) 379`, con encabezados `Commander` / `Sideboard` /
+`Maybeboard` opcionales; sin encabezados todo es mazo principal), y lo separa en cuatro
+secciones: comandante, mazo principal, sideboard y considerando (maybeboard). Por defecto
+se importan las dos primeras (`SECCIONES_POR_DEFECTO`); la sección *Importar un mazo
+completo* de Administración deja elegir. Reglas que conviene no deshacer:
+* **Una carta que ya estaba no se toca**: conserva su mazo y su `activa`. Importar un segundo
+  mazo que comparte cartas con el primero no se las roba.
+* **Las tierras básicas se omiten** (`TIERRAS_BASICAS`): no se rastrean.
+* La wishlist es por nombre: una carta repetida dentro del mazo entra una vez.
+* En Archidekt una carta sin categoría es del mazo principal; `Commander`, `Sideboard` y
+  `Maybeboard` tienen significado propio y cualquier otra categoría con `includedInDeck=False`
+  (Archidekt deja crear categorías fuera del mazo con nombre libre) es "considerando".
+* Los parseos se prueban con fragmentos reales de las dos APIs (`tests/test_mazos.py`); la
+  descarga se verificó a mano el 2026-09-15 (`Fun With Fungus`, `Frodo and Sam`).
 
 ## Base de datos y migraciones
 * Esquema en estrella: `fact_precios` (hechos) + `dim_cartas` / `dim_tiendas` (dimensiones).
+* **El grano de `fact_precios` está declarado y la base lo hace cumplir**: una fila es *una
+  oferta por corrida, tienda, impresión y precio*, con un índice único
+  (`uq_fact_precios_grano`) sobre esas columnas. El precio va **dentro** de la clave a
+  propósito: agregar por impresión y quedarse con el mínimo borraría la dispersión real
+  (catlotus lista 10 copias de la misma impresión entre $750 y $4.150, y en el marketplace
+  cada vendedor pone su precio). La carga colapsa antes de insertar lo que es literalmente
+  indistinguible (`_agregar_al_grano`), sumando las copias en `stock`: un duplicado suelto
+  haría fallar el INSERT masivo y se perdería la corrida entera.
+* `stock` y `url_oferta` son opcionales y **NULL significa "la tienda no lo publica"**, nunca
+  cero ni "sin enlace". No se derivan de un booleano de disponibilidad: una tienda que dice
+  "disponible" no está diciendo que haya una copia. Publican la cantidad exacta Cat Lotus, el
+  marketplace, cartasmagicsur y Card Kingdom; el resto solo trae el enlace.
+* **PRAGMA de SQLite, en `src/db/session.py`** (se aplican por conexión, con un listener sobre
+  `Engine` para que las pruebas corran igual que producción):
+  `foreign_keys=ON` —estaban declaradas desde el esquema inicial y no se aplicaban, así que
+  borrar una tienda dejaba hechos huérfanos sin un solo error—, `journal_mode=WAL` —el
+  dashboard lee mientras el pipeline escribe desde otro proceso, que es el patrón exacto para
+  el que existe WAL— y un `busy_timeout` de 30 s, porque el default de 5 s es corto para el
+  INSERT masivo del final de la corrida.
+* Tablas de **configuración**, fuera de la estrella: `dim_wishlist` (qué cartas se buscan),
+  `dim_tasa_cambio` (historial de la tasa CLP/USD por fecha de vigencia),
+  `dim_tienda_entrega` (cómo llega la carta y cuánto cuesta, una fila por modalidad),
+  `dim_token_impresion` (qué impresiones son el token buscado) y `dim_oferta_excluida`
+  (ofertas rechazadas a mano). Las dos últimas deciden **qué oferta puede ganar**, no qué se
+  busca: el pipeline sigue trayendo todo y el descarte es de la analítica, así que cambiar de
+  opinión no obliga a volver a extraer. Las dos
+  primeras sacaron del código al diccionario `CARTAS_TARGET` y a la constante
+  `TASA_USD_CLP_REFERENCIA`; la tercera sacó de `dim_tiendas` cuatro columnas que no alcanzaban
+  para describir la entrega.
+* Tablas de **operación**: `dim_ejecucion` (una fila por corrida, con su tasa y su estado) y
+  `fact_corrida_tienda` (cómo le fue a cada tienda en cada corrida). La segunda es la que
+  permite descartar un snapshot degradado sin descartar la corrida entera.
+* `dim_tiendas` hace doble papel: es dimensión de `fact_precios` y además configuración, con
+  el flag `activa` y la **comisión** (`comision_pct`) que alimenta el `Precio_Total_CLP`
+  (Reglas de Negocio #7). Son atributos de la tienda, no de la corrida: cambian cuando la
+  tienda cambia su política, así que viven en la dimensión y no en `fact_precios`. Los costos
+  de entrega salieron de acá a `dim_tienda_entrega`, porque no son un dato único por tienda.
 * **Alembic es el dueño del esquema.** Todo cambio de columna o tabla se hace con una
   migración (`uv run alembic revision --autogenerate`), no editando `models.py` a solas.
   `Base.metadata.create_all()` en `main.py` existe solo para inicializar una base nueva.
 * Cada corrida escribe un `ejecucion_id` (`YYYYMMDD_HHMMSS`); su orden lexicográfico es el
   cronológico, y de eso depende el `MAX(ejecucion_id)` de las consultas analíticas.
-  No cambiar el formato.
+  No cambiar el formato. Es además la clave primaria de `dim_ejecucion`, así que tampoco hay
+  un id subrogado que invite a ordenar por otra cosa.
+* Los índices no son decorativos: la consulta analítica arranca con un `MAX(ejecucion_id)`
+  agrupado por tienda sobre la tabla completa, y la tabla crece ~3.200 filas por corrida
+  diaria (`ix_fact_precios_tienda_ejecucion`, `ix_fact_precios_carta`).
 * Las marcas de tiempo se guardan en **UTC con zona horaria explícita**
   (`datetime.now(timezone.utc)`, no el deprecado `utcnow()`), y se convierten a hora local
   solo al presentarlas.
@@ -206,6 +1137,14 @@ El catálogo objetivo se define en `main.py` (`cartas_target`: nombre de carta �
 ## Pruebas
 * `uv run pytest -q` no toca la red: los extractores se prueban por sus funciones puras
   (filtros de nombre, parseo de atributos) y la analítica con DataFrames construidos a mano.
+* El dashboard se prueba con `streamlit.testing.v1.AppTest`, apuntado a una base temporal.
+  **Ningún test puede importar `dashboard` como módulo:** eso ejecuta el script de Streamlit
+  fuera de un runtime y deja contexto de formulario colgando, que después revienta los
+  `AppTest` del mismo archivo con `StreamlitInvalidFormCallbackError`. Por eso la lógica que
+  hay que probar (por ejemplo `aplicar_cambios_activa`) vive en `src/db/`, no en la vista.
+* Las pruebas que cargan hechos **tienen que abrir antes la corrida** (`abrir_ejecucion`): la
+  clave foránea contra `dim_ejecucion` se aplica también sobre las bases temporales. Una
+  prueba que pasara porque las FK no se aplican no probaría nada.
 * Cada bug de datos corregido deja un caso de regresión con el dato real que lo destapó.
 * Las verificaciones contra las tiendas reales se hacen a mano, con delays de cortesía, y
   nunca dentro de la suite.
@@ -219,19 +1158,112 @@ El catálogo objetivo se define en `main.py` (`cartas_target`: nombre de carta �
   estándares técnicos. Los comentarios explican *por qué*, no *qué*: las decisiones
   anti-bloqueo y las reglas de negocio se documentan en el punto donde viven.
 * **Higiene del repositorio:** no versionar artefactos que se regeneran en cada corrida
-  (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `tracker.log`, HTML de depuración).
+  (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `tracker.log`,
+  `ultima_corrida_programada.log`, `ultima_renovacion.log`, HTML de depuración).
   Van en `.gitignore`.
 
 ## Deuda conocida (actualizar al resolverla)
-* El catálogo de cartas vive incrustado en `main.py`; el módulo `src/pipeline.py` existe
-  vacío, reservado para separar orquestación de configuración.
-* La carga a la base hace dos `SELECT` por fila (~19.000 consultas por corrida) en vez de
-  precargar las dimensiones en diccionarios.
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
   a propósito para no tocar el filtro de Shopify ya validado.
 * **huntercardtcg.com responde 200 con lista vacía** para casi toda consulta: su catálogo o
   su buscador están caídos del lado de la tienda. Quedó con 0 filas en la última corrida.
-* Card Kingdom sigue descargando la pricelist cuando el caché supera 12 h, y un índice
-  vacío no aborta la corrida (ver Reglas de Negocio #1).
-* Un run degradado avanza igual el snapshot de esa tienda: falta un chequeo de salud que
-  marque la corrida como parcial en vez de dejar desaparecer cartas del dashboard.
+* El **ganador local se elige por precio y preferencia de compra, no por Dólar Efectivo**
+  (Reglas de Negocio #4). Sigue sin ser el de mejor indicador: una copia LP más barata puede
+  tener peor Dólar Efectivo que la NM de al lado y ganar igual, porque es la que se compra.
+  Es defendible —el carrito totaliza lo que vas a pagar— y ahora además la preferencia
+  corrige el caso más molesto, que era terminar con una copia en español por unos pesos.
+* El usuario dijo que usa **otros criterios de compra que no recordaba** al definir
+  `ORDEN_PREFERENCIA`. Los que los datos ya distinguen y quedaron fuera son el acabado
+  (descartado a propósito, ver #4), la edición, el stock y la tienda. Cuando aparezca alguno,
+  el lugar es `ORDEN_PREFERENCIA` o una clave de desempate en `elegir_mejor_oferta()`.
+* La **edición no se empareja** al buscar el benchmark: Card Kingdom la nombra completa
+  ("2013 Core Set") y las tiendas locales por código ("M13"), así que dentro de un mismo
+  acabado y estado sigue ganando la impresión más barata de cualquier set. Es lo que resuelve
+  `dim_edicion` conformada.
+* El umbral de cobertura (`UMBRAL_COBERTURA = 0.5`) es un número elegido a ojo. Ya hay con
+  qué medirlo: la sección *Salud de las tiendas* de *Evolución* muestra el `Margen` de cada
+  tienda (cobertura actual / mejor histórica). Al 2026-09-15 la más apretada es oasisgames
+  (0,61) por una baja gradual, no por un bloqueo — ver Reglas #2 sobre qué hacer cuando cruce.
+* **El benchmark se reconoce por el dominio** (`'cardkingdom' in Tienda`), en la analítica y en
+  `tiendas_sin_entrega`. Funciona con un solo benchmark; el segundo pide un flag en
+  `dim_tiendas`.
+* **Las impresiones publicadas con el nombre traducido se pierden.** En marketplace.scry.cl
+  algunos vendedores cargan la carta por su nombre localizado (`anillo solar`,
+  `torre de mando`, `befehlsturm`), y el filtro estricto —que compara contra el nombre de
+  Scryfall en inglés— las descarta: ~2 de 49 filas en `Sol Ring`, 2 de 11 en
+  `Akroma, Angel of Fury`. Es el comportamiento correcto según la regla de igualdad exacta
+  (aflojarla traería homónimos), pero deja fuera copias en español que el pipeline sí
+  aceptaría. Resolverlo pide una tabla de nombres impresos por idioma (`printed_name` de
+  Scryfall), no tocar el filtro.
+* Los 403 masivos de las Shopify (paytowin 134, oasisgames 119, reino-eldrazi 101) son
+  **todos del 2026-08-20** y no reaparecieron: los resolvió la configuración anti-Cloudflare
+  (`HTTP2 = False` + headers de Chrome 124 coherentes). Si vuelven a aparecer, el problema
+  es esa configuración, no el backoff. Los 429 de Jumpseller, en cambio, siguieron los tres
+  días, y por eso llevan política de reintentos propia.
+* **El envío gratis se estima, no se calcula, al comparar cartas sueltas** (Reglas de
+  Negocio #7): `calcular_precio_total` decide si el pedido alcanza el umbral multiplicando el
+  precio de *esa* carta por la canasta, porque es el único dato de la fila. Donde sí se
+  calcula es en `resumen_carrito` (subtotal real por pedido) y en el optimizador de pedido,
+  que además elige la asignación con eso en cuenta.
+* **Las once tiendas ya tienen su entrega declarada** (cargada a mano el 2026-08-30), así que
+  `tiendas_sin_entrega()` no reporta ninguna y la deuda de "todas compiten con envío gratis"
+  quedó saldada. Corregirlo reordenó el ranking de arriba abajo: el marketplace pasó de 54 a
+  4 cartas de 76 y cardnexus subió de 3 a 28, porque retira gratis en Providencia. El carrito
+  bajó de 36 pedidos a 14.
+  Falta el `gratis_desde` de las cuatro que cobran despacho: vacío significa **"nunca hay
+  envío gratis"**, así que hoy se las trata como si nunca alcanzaras el umbral y quedan
+  castigadas de más. La comisión sigue igual: solo marketplace.scry.cl tiene su 5%.
+* **El marketplace sigue cargado con el despacho completo ($4.000) como valor por defecto**,
+  no con el esperado (la mezcla declarada es 1/2 despacha, 1/4 entrega en PiedraBruja y 1/4 en
+  persona, ~$2.000). El zoom por vendedor ya existe (`dim_vendedor_entrega`, Reglas #7), pero
+  **está vacío**: al 2026-09-15 hay 75 vendedores vistos y 0 con condición propia. Se llena a
+  medida que se les compra; mientras tanto cada vendedor sin fila carga los $4.000.
+* **Siete tiendas quedaron con retiro gratis a $0, y el carrito muestra hasta ocho retiros
+  distintos como si no costaran nada.** Es la contracara del sesgo que se le corrigió al
+  marketplace: allá se penaliza fragmentar en 27 vendedores, acá ocho viajes salen gratis.
+  Se evaluó agrupar los retiros por comuna en el carrito —los datos lo permiten, la `comuna`
+  está cargada, y serían 3 viajes (Providencia, Las Condes, La Reina) y no 8— y **el usuario
+  lo descartó por no ser relevante para decidir qué carta comprar**. Queda anotado para no
+  volver a proponerlo sin un motivo nuevo. Si algún día se le pone precio al viaje, hay que
+  cobrarlo **una vez por comuna**, no una por tienda.
+* **El pase de Cloudflare de Card Kingdom dura menos de un día.** Ya hay una medición: el
+  pase minteado el 2026-08-29 a las 22:46 dio 403 (`cf-mitigated=challenge`) en la corrida
+  del 2026-08-30 a las 12:46, o sea que no llegó a las 14 h. No alcanza para saber si el
+  vencimiento es de horas o si lo mató un cambio de IP, pero sí para descartar que aguante
+  días. Por eso existe `scripts/renovar_pase.py`, que ahora estampa `emitido_en` en el
+  archivo: con dos o tres renovaciones anotadas se va a poder decir si el pase vence por
+  tiempo o si lo mata un cambio de IP, que es la pregunta que sigue abierta. Mientras tanto
+  el respaldo funciona: la corrida sigue con el caché anterior y un WARNING que dice su
+  antigüedad (Reglas de Negocio #1), así que un pase vencido cuesta frescura del benchmark,
+  no la corrida.
+  El ciclo completo está verificado de punta a punta el 2026-08-30: el asistente minteó el
+  pase y el pipeline bajó el pricelist fresco (72,7 MB) por su camino normal.
+  *Lo que sigue sin saberse* es si el pase muere por tiempo o por cambio de IP, y eso lo va
+  a responder `emitido_en` con un par de renovaciones anotadas.
+  **Desde entonces no se renovó**: las siete corridas entre el 2026-09-01 y el 2026-09-15
+  recibieron 403 y midieron contra el pricelist del 2026-08-30. Por eso ahora la fecha del
+  benchmark se guarda por corrida y el dashboard la muestra (Reglas #1).
+* **Un token de la wishlist ya no es "cualquier Bird"** (resuelto el 2026-09-17): la
+  identidad se declara en `dim_token_impresion`, sembrada desde Scryfall a partir de
+  `generado_por`, y las ofertas de otra impresión quedan fuera del ranking y del benchmark
+  (ver *Identidad de un token* y Reglas #4). Lo que queda pendiente es que **el filtro es por
+  impresión, no por identidad**: dos tokens distintos del mismo set con el mismo nombre
+  (`Plant` #6 y #7 de un mismo set de tokens, si existieran) comparten alias y no se pueden
+  separar con lo que publican las tiendas. Y el problema general de la **edición de las
+  cartas** sigue abierto: `dim_edicion` conformada.
+* **Un token publicado pelado es indistinguible de la carta homónima por el nombre**: el
+  filtro de las tiendas lo deja pasar y la separación es de la analítica, por edición. Con el
+  token identificado y marcado `token_homonimo`, fuera de Card Kingdom solo cuenta el set de
+  tokens (ver *Identidad de un token*; caso real: `Coruscation Mage`, 2026-09-26). Lo que
+  queda abierto: una oferta de la carta publicada con la edición del set de tokens (error
+  del vendedor) seguiría ganando, y un token homónimo con impresión en un set mixto (`PLST`,
+  donde también está la carta) no se puede separar por set. El rechazo a mano cubre eso.
+* `parsear_atributos_carta` solo reconoce español, japonés y chino: una impresión en
+  portugués o italiano cae al idioma por defecto (EN) y pasa el filtro del pipeline como si
+  fuera inglesa. Afecta a todas las tiendas que declaran el idioma, no solo a la nueva.
+  Caso vivo: cardnexus publica un `Demonic Tutor` de Revised **en italiano** a $85.990
+  (`Demonic Tutor [Revised Edition] - Italiano NM`, 2026-09-22) y entra como EN/NM.
+  El error inverso ya está corregido (2026-09-25): el chino se detectaba con la subcadena
+  `CHIN`, que calza con "Ma**chin**e", así que una copia inglesa de `[March of the Machine]`
+  quedaba como CN y la carga la descartaba en silencio. Ahora es `\bCHIN` (palabra que empieza
+  así: Chinese, Chino). Las detecciones de español y japonés siguen siendo por subcadena.

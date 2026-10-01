@@ -2,7 +2,7 @@ import html
 import httpx
 import re
 import urllib.parse
-from typing import List, Dict
+from typing import List, Dict, Optional
 from src.extractors.base import BaseExtractor
 from src.utils.logger import get_logger
 
@@ -35,6 +35,47 @@ class WooCommerceExtractor(BaseExtractor):
         """
         return _SUFIJO_ATRIBUTOS.split(nombre_producto, maxsplit=1)[0].strip()
 
+    @staticmethod
+    def _indexar_fichas(productos: List[Dict]) -> Dict[str, Dict]:
+        """Productos "ficha" de la respuesta, por SKU.
+
+        cardnexus.cl publica cada impresión dos veces: una ficha no comprable
+        (`/product/demonic-tutor-5/`, SKU "STA 27", con la edición en sus
+        atributos) y un hijo comprable por idioma/estado/acabado
+        (`/product/cn-child-<hash>/`, SKU "STA 27 Inglés NM") que trae el precio
+        pero cuyo permalink responde **404** y que no declara la edición. El hijo
+        es la oferta; la ficha, su página pública.
+        """
+        return {
+            sku: prod for prod in productos
+            if not prod.get('is_purchasable', False) and (sku := (prod.get('sku') or '').strip())
+        }
+
+    @staticmethod
+    def _ficha_de(prod: Dict, fichas: Dict[str, Dict]) -> Optional[Dict]:
+        """La ficha cuyo SKU es el prefijo más largo del SKU del hijo, si la hay.
+
+        El más largo y no el primero porque hay SKUs que son prefijo de otros
+        de la misma carta ("SOS 8" / "SOS 80"); por eso además se exige que el
+        prefijo termine donde empieza una palabra.
+        """
+        sku = (prod.get('sku') or '').strip()
+        candidatas = [
+            ficha_sku for ficha_sku in fichas
+            if ficha_sku != sku and sku.startswith(ficha_sku + ' ')
+        ]
+        return fichas[max(candidatas, key=len)] if candidatas else None
+
+    @staticmethod
+    def _edicion_de(prod: Dict) -> str:
+        """El término del atributo de edición/set del producto, o vacío."""
+        for attr in prod.get('attributes', []):
+            nombre_attr = attr.get('name', '').lower()
+            if 'edición' in nombre_attr or 'edicion' in nombre_attr or 'set' in nombre_attr:
+                for term in attr.get('terms', []):
+                    return term.get('name', '')
+        return ''
+
     async def _fetch_single_card(self, client: httpx.AsyncClient, tienda_url: str, carta_nombre: str) -> List[Dict]:
         busqueda_limpia = carta_nombre.split("'")[0] if "'" in carta_nombre else carta_nombre
         query = urllib.parse.quote(busqueda_limpia)
@@ -53,6 +94,8 @@ class WooCommerceExtractor(BaseExtractor):
         except Exception as e:
             logger.error(f"Error decodificando JSON de {api_url}: {e}")
             return resultados
+
+        fichas = self._indexar_fichas(productos)
 
         for prod in productos:
             # WooCommerce devuelve el nombre con entidades HTML ("Inventors&#8217; Fair",
@@ -95,6 +138,15 @@ class WooCommerceExtractor(BaseExtractor):
                     else:
                         otros_atributos.append(term_name)
 
+            # En cardnexus el hijo comprable no tiene página pública ni edición:
+            # ambas salen de su ficha. Sin ficha en la respuesta queda el
+            # permalink propio, que en las demás tiendas es el correcto.
+            ficha = self._ficha_de(prod, fichas)
+            permalink = prod.get('permalink')
+            if ficha is not None:
+                permalink = ficha.get('permalink') or permalink
+                edicion_api = edicion_api or self._edicion_de(ficha)
+
             # Formatear: "NombreCarta [Edición] - Atributos Extra"
             titulo_tienda = nombre_producto
             if edicion_api:
@@ -102,8 +154,13 @@ class WooCommerceExtractor(BaseExtractor):
             if otros_atributos:
                 titulo_tienda += f" - {' '.join(otros_atributos)}"
 
+            # La Store API trae el enlace público del producto; el stock solo
+            # como booleano (`is_in_stock`), así que la cantidad queda en None.
             resultados.append(
-                self._construir_resultado(tienda_url, carta_nombre, titulo_tienda, precio_clp)
+                self._construir_resultado(
+                    tienda_url, carta_nombre, titulo_tienda, precio_clp,
+                    url_oferta=self._url_absoluta(tienda_url, permalink),
+                )
             )
 
         return resultados

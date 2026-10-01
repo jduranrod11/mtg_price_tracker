@@ -1,0 +1,300 @@
+"""
+Importar un mazo entero a la wishlist: Moxfield, Archidekt o una lista pegada.
+
+Tipear cien cartas a mano es la razón por la que una wishlist se queda corta.
+Acá se baja el mazo desde su URL pública (o se parsea la exportación en
+texto) y se separa en secciones —mazo principal, comandante, sideboard,
+considerando— para que quien importa elija cuáles entran. Lo que entra se da
+de alta con `agregar_a_wishlist`, una carta por fila, con el mazo asignado.
+
+Dos fuentes con dos formas de llegar:
+
+* **Archidekt** expone `/api/decks/{id}/` en JSON y responde a `httpx` con los
+  headers de Chrome de siempre.
+* **Moxfield** (`api2.moxfield.com/v3/decks/all/{id}`) está detrás de
+  Cloudflare y responde 403 a httpx con cualquier header (medido el
+  2026-09-15); pasa con `curl_cffi` y su huella de Chrome, la misma que se usa
+  para el pricelist de Card Kingdom. Es la **segunda** excepción a "curl_cffi
+  solo para CK", y con el mismo motivo; sigue sin entrar al backend de
+  extracción.
+
+Los nombres llegan como los escribe Scryfall, con ` // ` en las cartas dobles,
+así que calzan con el filtro estricto sin más. Las tierras básicas se omiten
+por defecto: no se rastrean.
+"""
+import re
+from dataclasses import dataclass, field
+from typing import Dict, Iterable, List, Optional, Tuple
+
+import httpx
+from sqlalchemy.orm import Session
+
+from src.db import agregar_a_wishlist, listar_wishlist
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+MAINBOARD = "mainboard"
+COMANDANTE = "comandante"
+SIDEBOARD = "sideboard"
+CONSIDERANDO = "considerando"
+
+# Orden de presentación y etiqueta de cada sección.
+SECCIONES: Dict[str, str] = {
+    COMANDANTE: "Comandante",
+    MAINBOARD: "Mazo principal",
+    SIDEBOARD: "Sideboard",
+    CONSIDERANDO: "Considerando (maybeboard)",
+}
+# Lo que se importa si nadie elige: el mazo que se juega.
+SECCIONES_POR_DEFECTO = (COMANDANTE, MAINBOARD)
+
+TIERRAS_BASICAS = {
+    "Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes",
+    "Snow-Covered Plains", "Snow-Covered Island", "Snow-Covered Swamp",
+    "Snow-Covered Mountain", "Snow-Covered Forest", "Snow-Covered Wastes",
+}
+
+# Mismos headers de navegador que los extractores: un User-Agent de Chrome sin
+# sus acompañantes es una firma de bot.
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json",
+    "Accept-Language": "es-CL,es;q=0.9,en;q=0.8",
+}
+TIMEOUT = 20
+
+_URL_MOXFIELD = re.compile(r"moxfield\.com/decks/([A-Za-z0-9_-]+)")
+_URL_ARCHIDEKT = re.compile(r"archidekt\.com/(?:api/)?decks/(\d+)")
+
+# "1 Sol Ring (CMM) 379 *F*"  →  cantidad, nombre. El set y el número son
+# opcionales y se descartan: la wishlist es por nombre.
+_LINEA_CARTA = re.compile(r"^\s*(\d+)\s*[xX]?\s+(.+?)\s*$")
+_SUFIJO_EDICION = re.compile(r"\s+\([A-Za-z0-9]{2,6}\)(?:\s+[A-Za-z0-9-]+)?(?:\s+\*\w+\*)?\s*$")
+_ENCABEZADOS = {
+    "commander": COMANDANTE, "commanders": COMANDANTE, "comandante": COMANDANTE,
+    "deck": MAINBOARD, "main": MAINBOARD, "mainboard": MAINBOARD, "main deck": MAINBOARD,
+    "companion": MAINBOARD,
+    "sideboard": SIDEBOARD, "side": SIDEBOARD,
+    "maybeboard": CONSIDERANDO, "maybe": CONSIDERANDO, "considering": CONSIDERANDO,
+    "considerando": CONSIDERANDO,
+}
+
+
+class MazoNoDisponible(RuntimeError):
+    """No se pudo bajar o entender el mazo."""
+
+
+@dataclass(frozen=True)
+class CartaImportada:
+    nombre: str
+    cantidad: int
+    seccion: str
+
+
+@dataclass
+class MazoImportado:
+    nombre: str
+    fuente: str          # moxfield | archidekt | texto
+    cartas: List[CartaImportada] = field(default_factory=list)
+    url: Optional[str] = None
+
+    def por_seccion(self) -> Dict[str, List[CartaImportada]]:
+        grupos: Dict[str, List[CartaImportada]] = {s: [] for s in SECCIONES}
+        for carta in self.cartas:
+            grupos.setdefault(carta.seccion, []).append(carta)
+        return grupos
+
+
+@dataclass
+class ResultadoImportacion:
+    agregadas: List[str] = field(default_factory=list)
+    ya_estaban: List[str] = field(default_factory=list)
+    omitidas: List[str] = field(default_factory=list)   # tierras básicas
+
+
+# --- Detección y descarga ---------------------------------------------------
+
+def detectar_fuente(url: str) -> Optional[Tuple[str, str]]:
+    """('moxfield', id) | ('archidekt', id) | None."""
+    url = url.strip()
+    if m := _URL_MOXFIELD.search(url):
+        return "moxfield", m.group(1)
+    if m := _URL_ARCHIDEKT.search(url):
+        return "archidekt", m.group(1)
+    return None
+
+
+def _descargar_archidekt(deck_id: str) -> dict:
+    respuesta = httpx.get(
+        f"https://archidekt.com/api/decks/{deck_id}/", headers=HEADERS,
+        timeout=TIMEOUT, follow_redirects=True,
+    )
+    if respuesta.status_code != 200:
+        raise MazoNoDisponible(f"Archidekt respondió {respuesta.status_code} para el mazo {deck_id}.")
+    return respuesta.json()
+
+
+def _descargar_moxfield(deck_id: str) -> dict:
+    # Import diferido: curl_cffi es pesado y solo hace falta acá y en CK.
+    from curl_cffi import requests as cf_requests
+
+    respuesta = cf_requests.get(
+        f"https://api2.moxfield.com/v3/decks/all/{deck_id}", impersonate="chrome",
+        timeout=TIMEOUT, headers={"Accept-Language": HEADERS["Accept-Language"]},
+    )
+    if respuesta.status_code != 200:
+        raise MazoNoDisponible(f"Moxfield respondió {respuesta.status_code} para el mazo {deck_id}.")
+    return respuesta.json()
+
+
+def descargar_mazo(url: str) -> MazoImportado:
+    """Baja y parsea el mazo de su URL pública. Levanta `MazoNoDisponible`."""
+    fuente = detectar_fuente(url)
+    if fuente is None:
+        raise MazoNoDisponible(
+            "No reconozco la URL: se esperan enlaces de moxfield.com/decks/... o archidekt.com/decks/..."
+        )
+    origen, deck_id = fuente
+    try:
+        if origen == "archidekt":
+            mazo = parsear_archidekt(_descargar_archidekt(deck_id))
+        else:
+            mazo = parsear_moxfield(_descargar_moxfield(deck_id))
+    except MazoNoDisponible:
+        raise
+    except Exception as e:
+        raise MazoNoDisponible(f"No se pudo bajar el mazo desde {origen}: {e}") from e
+    mazo.url = url.strip()
+    logger.info(f"Mazo '{mazo.nombre}' bajado de {origen}: {len(mazo.cartas)} carta(s).")
+    return mazo
+
+
+# --- Parseo -----------------------------------------------------------------
+
+def _agregar(cartas: List[CartaImportada], nombre: str, cantidad: int, seccion: str) -> None:
+    nombre = " ".join(str(nombre).split())
+    if not nombre:
+        return
+    cartas.append(CartaImportada(nombre, max(int(cantidad or 1), 1), seccion))
+
+
+def parsear_moxfield(datos: dict) -> MazoImportado:
+    """`boards` de la API v3: commanders, mainboard, companions, sideboard, maybeboard."""
+    boards = datos.get("boards") or {}
+    mapa = {
+        "commanders": COMANDANTE, "mainboard": MAINBOARD, "companions": MAINBOARD,
+        "sideboard": SIDEBOARD, "maybeboard": CONSIDERANDO,
+    }
+    cartas: List[CartaImportada] = []
+    for board, seccion in mapa.items():
+        for entrada in (boards.get(board) or {}).get("cards", {}).values():
+            _agregar(cartas, (entrada.get("card") or {}).get("name", ""), entrada.get("quantity", 1), seccion)
+    if not cartas:
+        raise MazoNoDisponible("El mazo de Moxfield no trae cartas (¿es privado?).")
+    return MazoImportado(nombre=datos.get("name") or "Mazo de Moxfield", fuente="moxfield", cartas=cartas)
+
+
+def parsear_archidekt(datos: dict) -> MazoImportado:
+    """`cards[].categories` contra las `categories` del mazo.
+
+    Una carta sin categoría es del mazo principal. `Commander`, `Sideboard` y
+    `Maybeboard` son las categorías con significado propio; cualquier otra
+    categoría con `includedInDeck=False` también se trata como "considerando",
+    porque Archidekt deja crear categorías fuera del mazo con nombre libre.
+    """
+    fuera_del_mazo = {
+        c.get("name") for c in (datos.get("categories") or []) if c.get("includedInDeck") is False
+    }
+    cartas: List[CartaImportada] = []
+    for entrada in datos.get("cards") or []:
+        categorias = [c for c in (entrada.get("categories") or []) if c]
+        nombre = ((entrada.get("card") or {}).get("oracleCard") or {}).get("name", "")
+        if "Commander" in categorias:
+            seccion = COMANDANTE
+        elif "Sideboard" in categorias:
+            seccion = SIDEBOARD
+        elif "Maybeboard" in categorias or any(c in fuera_del_mazo for c in categorias):
+            seccion = CONSIDERANDO
+        else:
+            seccion = MAINBOARD
+        _agregar(cartas, nombre, entrada.get("quantity", 1), seccion)
+    if not cartas:
+        raise MazoNoDisponible("El mazo de Archidekt no trae cartas (¿es privado?).")
+    return MazoImportado(nombre=datos.get("name") or "Mazo de Archidekt", fuente="archidekt", cartas=cartas)
+
+
+def parsear_texto(texto: str, nombre: str = "Mazo pegado") -> MazoImportado:
+    """Una lista pegada: `1 Sol Ring`, `4 Lightning Bolt (M10) 146`, con
+    encabezados opcionales (`Commander`, `Sideboard`, `Maybeboard`, `// Sideboard`).
+
+    Sin encabezados todo es mazo principal. Las líneas que no se entienden se
+    ignoran, no tumban la importación.
+    """
+    cartas: List[CartaImportada] = []
+    seccion = MAINBOARD
+    for linea in texto.splitlines():
+        limpia = linea.strip().lstrip("/#").strip().rstrip(":").strip()
+        if not limpia:
+            continue
+        if limpia.lower() in _ENCABEZADOS:
+            seccion = _ENCABEZADOS[limpia.lower()]
+            continue
+        m = _LINEA_CARTA.match(limpia)
+        if not m:
+            continue
+        cantidad, resto = int(m.group(1)), m.group(2)
+        resto = _SUFIJO_EDICION.sub("", resto)
+        _agregar(cartas, resto, cantidad, seccion)
+    if not cartas:
+        raise MazoNoDisponible("No encontré ninguna línea con la forma `cantidad nombre`.")
+    return MazoImportado(nombre=nombre, fuente="texto", cartas=cartas)
+
+
+# --- Alta en la wishlist ----------------------------------------------------
+
+def es_tierra_basica(nombre: str) -> bool:
+    return nombre in TIERRAS_BASICAS
+
+
+def importar_a_wishlist(
+    session: Session,
+    mazo: MazoImportado,
+    secciones: Iterable[str] = SECCIONES_POR_DEFECTO,
+    nombre_mazo: Optional[str] = None,
+    omitir_basicas: bool = True,
+) -> ResultadoImportacion:
+    """Da de alta en la wishlist las cartas de las secciones elegidas.
+
+    Una carta que ya estaba **no se toca**: conserva su mazo y su estado. Es a
+    propósito: importar un segundo mazo que comparte cartas con el primero no
+    debe robárselas. Una carta repetida dentro del mazo entra una vez (la
+    wishlist es por nombre, no por cantidad).
+    """
+    secciones = set(secciones)
+    nombre_mazo = (nombre_mazo or mazo.nombre).strip() or mazo.nombre
+    existentes = {w.carta_nombre for w in listar_wishlist(session)}
+    resultado = ResultadoImportacion()
+    vistas = set()
+
+    for carta in mazo.cartas:
+        if carta.seccion not in secciones or carta.nombre in vistas:
+            continue
+        vistas.add(carta.nombre)
+        if omitir_basicas and es_tierra_basica(carta.nombre):
+            resultado.omitidas.append(carta.nombre)
+            continue
+        if carta.nombre in existentes:
+            resultado.ya_estaban.append(carta.nombre)
+            continue
+        agregar_a_wishlist(session, carta.nombre, mazo=nombre_mazo)
+        resultado.agregadas.append(carta.nombre)
+
+    logger.info(
+        f"Mazo '{nombre_mazo}' importado: {len(resultado.agregadas)} agregada(s), "
+        f"{len(resultado.ya_estaban)} ya estaba(n), {len(resultado.omitidas)} básica(s) omitida(s)."
+    )
+    return resultado

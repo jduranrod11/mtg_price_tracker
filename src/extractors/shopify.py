@@ -6,6 +6,7 @@ import urllib.parse
 from typing import List, Dict
 from src.extractors.base import BaseExtractor
 from src.utils.logger import get_logger
+from src.utils.tokens import es_token, token_coincide
 
 logger = get_logger(__name__)
 
@@ -23,6 +24,12 @@ _SUFIJO_ADORNOS = re.compile(
 )
 
 _ESPACIOS = re.compile(r"\s+")
+
+# Para tokens el corte del título es más suave que `_SEPARADORES_TITULO`: se
+# conserva el " - " (Card Kingdom y algunas Shopify separan así las dos caras)
+# y los paréntesis (el filtro de tokens los saca solo). Se corta en la edición
+# entre corchetes/llaves, en el pipe y en el número de coleccionista.
+_CORTE_TITULO_TOKEN = re.compile(r"[\[\]{}|]|\s#")
 
 
 class ShopifyExtractor(BaseExtractor):
@@ -53,7 +60,10 @@ class ShopifyExtractor(BaseExtractor):
         carta ("Fire // Ice [Apocalypse]" no debe validar la carta 'Apocalypse').
 
         "Defiled Crypt // Cadaver Lab (DSK-091) - Duskmourn: House of Horror Foil"
-        -> ['defiled crypt // cadaver lab', 'defiled crypt', 'cadaver lab']
+        -> ['defiled crypt // cadaver lab', 'defiled crypt']
+
+        La segunda cara no es candidata: puede llamarse igual que otra carta
+        ("Emeritus of Woe // Demonic Tutor"), ver `BaseExtractor._nombre_coincide`.
         """
         for bruto in _SEPARADORES_TITULO.split(titulo):
             nombre = _SUFIJO_ADORNOS.sub("", cls._normalizar(bruto)).strip()
@@ -62,9 +72,11 @@ class ShopifyExtractor(BaseExtractor):
 
             candidatos = [nombre]
 
-            # Cartas dobles/split ("Fire // Ice"): cada cara es un nombre válido.
+            # Cartas dobles/split ("Fire // Ice"): la primera cara es la forma corta.
             if "//" in nombre:
-                candidatos.extend(cara.strip() for cara in nombre.split("//") if cara.strip())
+                primera = nombre.split("//")[0].strip()
+                if primera:
+                    candidatos.append(primera)
 
             return candidatos
 
@@ -85,11 +97,45 @@ class ShopifyExtractor(BaseExtractor):
         if not carta_nombre or not titulo:
             return False
 
+        # Tokens: "Emblem - Ral, Izzet Viceroy [Guilds of Ravnica Tokens]" o
+        # "Bird (003) // Serra the Benevolent Emblem Double-Sided Token [...]".
+        # Con los separadores de cartas el primer segmento quedaría en "Emblem"
+        # o en "Bird" a secas y se perdería la otra cara.
+        if es_token(carta_nombre):
+            cabecera = _CORTE_TITULO_TOKEN.split(titulo, maxsplit=1)[0]
+            return token_coincide(carta_nombre, cabecera, cls._normalizar)
+
         carta = cls._normalizar(carta_nombre)
         if not carta:
             return False
 
         return carta in cls._nombres_candidatos(titulo)
+
+    @classmethod
+    def _vale_la_ficha(cls, carta_nombre: str, producto: Dict) -> bool:
+        """Decide, con lo que ya trae `suggest.json`, si vale pedir la ficha `.js`.
+
+        La sugerencia devuelve el `title` y el `available` del producto, que
+        son los mismos datos con los que después se descartaba la ficha: el
+        título es el mismo campo y `available` es True si alguna variante lo
+        está. Filtrar antes no pierde ofertas y ahorra la petición con su pausa.
+        Medido el 2026-09-29 sobre las 157 cartas de la wishlist: oasisgames
+        pedía 1.318 fichas para usar 63, y paytowin 1.346 para usar 341
+        (~46 min por tienda → ~7 y ~15 min), sin perder ninguna de las ofertas
+        de la corrida anterior. El ritmo por petición no cambia: acelerar
+        subiendo la tasa es lo que causó la tormenta de 429 del 2026-08-15.
+
+        Si el tema de la tienda no publica alguno de los dos campos, se pide la
+        ficha igual, como antes: la duda no descarta.
+        """
+        titulo = producto.get('title')
+        if titulo is not None and not cls._titulo_coincide(carta_nombre, titulo):
+            logger.debug(f"Descartado por filtro estricto (sugerencia): '{titulo}' no es '{carta_nombre}'")
+            return False
+        if producto.get('available') is False:
+            logger.debug(f"Descartado sin stock (sugerencia): '{titulo}'")
+            return False
+        return True
 
     async def _fetch_single_card(self, client: httpx.AsyncClient, tienda_url: str, carta_nombre: str) -> List[Dict]:
         """Busca el identificador de la carta y luego extrae sus variantes exactas."""
@@ -105,7 +151,7 @@ class ShopifyExtractor(BaseExtractor):
 
         data = response.json()
         products = data.get('resources', {}).get('results', {}).get('products', [])
-        handles = [p.get('handle') for p in products if p.get('handle')]
+        handles = [p['handle'] for p in products if p.get('handle') and self._vale_la_ficha(carta_nombre, p)]
 
         # 2. Consultar el JSON detallado de cada producto encontrado
         for handle in handles:
@@ -143,8 +189,21 @@ class ShopifyExtractor(BaseExtractor):
                 # Ej: 39500 pesos los devuelve como 3950000. Siempre, sin excepción.
                 precio_clp = self._normalizar_precio_clp(variant.get('price', 0), unidad_menor=2)
 
+                # El enlace apunta a la variante exacta, no al producto: una
+                # carta Shopify tiene una variante por idioma/estado y abrir el
+                # producto pelado obliga a volver a elegirla.
+                url_variante = f"{tienda_url.rstrip('/')}/products/{handle}"
+                if variant.get('id'):
+                    url_variante += f"?variant={variant['id']}"
+
+                # `available` es un booleano, no una cantidad: la API `.js` no
+                # publica el inventario, así que el stock queda en None (=no lo
+                # sabemos) en vez de inventar un 1.
                 resultados.append(
-                    self._construir_resultado(tienda_url, carta_nombre, titulo_completo, precio_clp)
+                    self._construir_resultado(
+                        tienda_url, carta_nombre, titulo_completo, precio_clp,
+                        url_oferta=url_variante,
+                    )
                 )
 
         return resultados

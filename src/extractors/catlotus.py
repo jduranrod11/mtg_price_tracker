@@ -96,8 +96,12 @@ class CatLotusExtractor(BaseExtractor):
                     if numero_coleccionista:
                          titulo_armado += f" #{numero_coleccionista}"
 
+                    # Cat Lotus es de las pocas que publica la cantidad exacta
+                    # por item, así que el stock viaja como número real.
                     resultados.append(
-                        self._construir_resultado(tienda_url, carta_nombre, titulo_armado, precio)
+                        self._construir_resultado(
+                            tienda_url, carta_nombre, titulo_armado, precio, stock=cantidad
+                        )
                     )
 
             pagina_actual += 1

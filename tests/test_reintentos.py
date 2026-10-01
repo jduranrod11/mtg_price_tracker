@@ -1,0 +1,399 @@
+"""Política de reintentos ante bloqueos (429/403).
+
+Los casos vienen del log real de las dos últimas corridas completas: gamequest y
+magic4ever devolvían 429 en racimos separados ~60 s y el backoff de entonces
+—1 s, 2 s, 4 s— se gastaba entero dentro de la misma ventana, así que 10 y 11
+búsquedas por corrida se perdían sin dejar rastro.
+
+Nada de esto toca la red: el cliente es un doble que devuelve la secuencia de
+respuestas que se le pida, y `asyncio.sleep` queda registrado en vez de dormir.
+"""
+import asyncio
+import logging
+
+import httpx
+import pytest
+
+from src.extractors.base import BaseExtractor
+from src.extractors.jumpseller import JumpsellerExtractor
+
+
+class ExtractorDePrueba(BaseExtractor):
+    """Extractor mínimo: solo existe para ejercitar `_get_with_retry`."""
+
+    async def _fetch_single_card(self, client, tienda_url, carta_nombre):
+        return []
+
+
+class ClienteFalso:
+    """Devuelve los códigos que se le pasan, en orden, y anota las URLs pedidas."""
+
+    def __init__(self, *codigos: int, headers: dict | None = None, cuerpo: str = ""):
+        self.codigos = list(codigos)
+        self.headers = headers or {}
+        self.cuerpo = cuerpo
+        self.pedidos = []
+
+    async def get(self, url, follow_redirects=False):
+        self.pedidos.append(url)
+        codigo = self.codigos.pop(0) if self.codigos else 200
+        return httpx.Response(
+            status_code=codigo,
+            headers=self.headers,
+            text=self.cuerpo if codigo == 200 else "",
+            request=httpx.Request("GET", url),
+        )
+
+
+@pytest.fixture
+def dormidas(monkeypatch):
+    """Registra cada `asyncio.sleep` sin esperar de verdad."""
+    registradas = []
+
+    async def falsa(segundos):
+        registradas.append(segundos)
+
+    monkeypatch.setattr(asyncio, "sleep", falsa)
+    return registradas
+
+
+@pytest.fixture
+def sin_jitter(monkeypatch):
+    """Fija el desfase aleatorio en 0 para poder afirmar valores exactos."""
+    monkeypatch.setattr("src.extractors.base.random.uniform", lambda a, b: 0.0)
+
+
+def _correr(corutina):
+    return asyncio.run(corutina)
+
+
+# --- Cálculo de la espera ---------------------------------------------------
+
+def test_el_backoff_nunca_reintenta_mas_rapido_que_la_pausa_de_cortesia(sin_jitter):
+    """Regresión: el primer reintento esperaba 1 s con un delay de cortesía de 2 s.
+
+    Si la tienda tolera una petición cada 2 s, volver a los 1 s de un bloqueo es
+    pedir el siguiente.
+    """
+    extractor = ExtractorDePrueba(delay_entre_peticiones=2.0)
+    assert extractor._calcular_espera(0) >= 2.0
+
+
+def test_la_espera_crece_de_forma_exponencial_y_topa_en_el_maximo(sin_jitter):
+    extractor = ExtractorDePrueba(delay_entre_peticiones=1.0)
+    extractor.BACKOFF_BASE, extractor.BACKOFF_MAX = 4.0, 20.0
+    assert [extractor._calcular_espera(i) for i in range(5)] == [4.0, 8.0, 16.0, 20.0, 20.0]
+
+
+def test_respeta_el_retry_after_que_declara_el_servidor(sin_jitter):
+    extractor = ExtractorDePrueba(delay_entre_peticiones=2.0)
+    assert extractor._calcular_espera(0, "17") == 17.0
+    # Nunca por debajo de nuestro propio backoff, aunque el servidor pida menos.
+    assert extractor._calcular_espera(2, "1") == 8.0
+
+
+@pytest.mark.parametrize("valor", [None, "", "Wed, 21 Oct 2026 07:28:00 GMT", "cero"])
+def test_ignora_un_retry_after_que_no_sea_numerico(valor):
+    """La variante con fecha HTTP depende del reloj del servidor: se descarta."""
+    assert BaseExtractor._leer_retry_after(valor) is None
+
+
+def test_el_jitter_desfasa_las_esperas_sin_desbordar():
+    """Dos tiendas bloqueadas a la vez no deben reintentar en lockstep."""
+    extractor = ExtractorDePrueba(delay_entre_peticiones=2.0)
+    esperas = {extractor._calcular_espera(1) for _ in range(20)}
+    assert len(esperas) > 1
+    assert all(4.0 <= e <= 4.0 * (1 + extractor.BACKOFF_JITTER) for e in esperas)
+
+
+# --- Ciclo de reintentos ----------------------------------------------------
+
+def test_devuelve_la_respuesta_cuando_el_bloqueo_cede(dormidas):
+    extractor = ExtractorDePrueba(delay_entre_peticiones=2.0)
+    cliente = ClienteFalso(429, 429, 200)
+
+    respuesta = _correr(extractor._get_with_retry(cliente, "https://x.cl/a"))
+
+    assert respuesta is not None and respuesta.status_code == 200
+    assert len(cliente.pedidos) == 3
+    assert len(dormidas) == 2
+
+
+def test_agota_los_intentos_y_lo_deja_escrito_como_error(dormidas, caplog):
+    """Regresión: antes devolvía None en silencio y la carta desaparecía."""
+    extractor = ExtractorDePrueba(delay_entre_peticiones=2.0)
+    cliente = ClienteFalso(429, 429, 429)
+
+    with caplog.at_level(logging.ERROR):
+        respuesta = _correr(extractor._get_with_retry(cliente, "https://x.cl/a"))
+
+    assert respuesta is None
+    assert "tras 3 intentos" in caplog.text
+    assert "se pierde" in caplog.text
+
+
+def test_no_duerme_despues_del_ultimo_intento(dormidas):
+    """Regresión: el tercer 429 dormía 4 s y recién ahí se rendía."""
+    extractor = ExtractorDePrueba(delay_entre_peticiones=2.0)
+    _correr(extractor._get_with_retry(ClienteFalso(429, 429, 429), "https://x.cl/a"))
+    assert len(dormidas) == 2  # tres intentos, dos esperas
+
+
+def test_tambien_pausa_entre_reintentos_por_excepcion(dormidas, monkeypatch):
+    """Regresión: un timeout reintentaba al instante, tres golpes seguidos."""
+    extractor = ExtractorDePrueba(delay_entre_peticiones=2.0)
+
+    class ClienteQueFalla:
+        async def get(self, url, follow_redirects=False):
+            raise httpx.ConnectTimeout("timeout")
+
+    assert _correr(extractor._get_with_retry(ClienteQueFalla(), "https://x.cl/a")) is None
+    assert len(dormidas) == 2
+    assert all(d >= 2.0 for d in dormidas)
+
+
+def test_un_403_se_reintenta_igual_que_un_429(dormidas):
+    """Las tiendas Shopify bloquean con 403, no con 429."""
+    cliente = ClienteFalso(403, 200)
+    respuesta = _correr(
+        ExtractorDePrueba(delay_entre_peticiones=1.5)._get_with_retry(cliente, "https://x.cl/a")
+    )
+    assert respuesta.status_code == 200
+    assert len(cliente.pedidos) == 2
+
+
+def test_un_404_no_se_reintenta(dormidas):
+    """Un recurso ausente no mejora insistiendo, y el reintento le come cupo
+    a la carta siguiente en una tienda que limita por tasa."""
+    cliente = ClienteFalso(404, 200)
+    assert _correr(
+        ExtractorDePrueba(delay_entre_peticiones=2.0)._get_with_retry(cliente, "https://x.cl/a")
+    ) is None
+    assert len(cliente.pedidos) == 1
+    assert dormidas == []
+
+
+def test_un_500_si_se_reintenta(dormidas):
+    """Un error del servidor sí es transitorio."""
+    cliente = ClienteFalso(500, 200)
+    respuesta = _correr(
+        ExtractorDePrueba(delay_entre_peticiones=2.0)._get_with_retry(cliente, "https://x.cl/a")
+    )
+    assert respuesta.status_code == 200
+    assert len(cliente.pedidos) == 2
+    assert dormidas and dormidas[0] >= 2.0
+
+
+# --- Jumpseller: límite compartido por la plataforma ------------------------
+
+def test_las_esperas_de_jumpseller_cubren_la_ventana_de_un_minuto(sin_jitter):
+    """Los 429 vienen en racimos separados ~60 s: el backoff tiene que alcanzarla."""
+    extractor = JumpsellerExtractor(delay_entre_peticiones=2.0)
+    esperas = [extractor._calcular_espera(i) for i in range(extractor.MAX_REINTENTOS - 1)]
+    assert esperas == [4.0, 8.0, 16.0, 32.0]
+    assert sum(esperas) >= 60
+
+
+def test_un_bloqueo_en_una_tienda_frena_tambien_a_la_otra(dormidas):
+    """El límite es de la plataforma: gamequest y magic4ever se bloquean juntas."""
+    extractor = JumpsellerExtractor(delay_entre_peticiones=2.0)
+
+    async def escenario():
+        await extractor._al_bloquearse("https://gamequest.cl/search?q=x", 30.0)
+        await extractor._antes_de_pedir("https://www.magic4ever.cl/search?q=y")
+
+    _correr(escenario())
+
+    assert len(dormidas) == 1
+    assert 29.0 < dormidas[0] <= 30.0
+
+
+def test_sin_bloqueo_las_tiendas_no_se_esperan_entre_si(dormidas):
+    """Fuera de un bloqueo ambas siguen en paralelo, sin cerrojo permanente."""
+    extractor = JumpsellerExtractor(delay_entre_peticiones=2.0)
+    _correr(extractor._antes_de_pedir("https://gamequest.cl/search?q=x"))
+    assert dormidas == []
+
+
+def test_la_carta_sobrevive_a_un_bloqueo_y_no_desaparece_de_la_tienda(dormidas):
+    """La regresión completa, de punta a punta.
+
+    Con el backoff viejo estos dos 429 agotaban los tres intentos dentro de la
+    misma ventana y `Sol Ring` se perdía de gamequest sin dejar rastro. Ahora el
+    tercer intento la recupera y la oferta llega igual.
+    """
+    # Título con atributos, como los publica gamequest: sin ellos el extractor
+    # pediría además la ficha del producto (magic4ever) y serían cuatro pedidos.
+    html = """
+    <article class="theme-block product-block">
+      <span class="product-block__sku">C19221NENNM</span>
+      <h2 class="product-block__title">
+        <a href="/sol-ring-25" class="product-block__name">Sol Ring | Inglés | NM | C19</a>
+      </h2>
+      <div class="product-block__pricing"><div class="product-block__price">$2.000</div></div>
+    </article>
+    """
+    extractor = JumpsellerExtractor(delay_entre_peticiones=2.0)
+    cliente = ClienteFalso(429, 429, 200, cuerpo=html)
+
+    ofertas = _correr(
+        extractor._fetch_single_card(cliente, "https://gamequest.cl", "Sol Ring")
+    )
+
+    assert len(cliente.pedidos) == 3  # dos bloqueos y la buena
+    assert ofertas == [{
+        "tienda_url": "https://gamequest.cl",
+        "carta_nombre": "Sol Ring",
+        "titulo_tienda": "Sol Ring [C19] - Inglés NM No Foil",
+        "precio_clp": 2000.0,
+        # Jumpseller no publica cantidades: el stock queda en None ("no lo
+        # sabemos"), nunca en 0, que significaría agotado.
+        "stock": None,
+        "url_oferta": "https://gamequest.cl/sol-ring-25",
+    }]
+
+
+def test_la_pausa_compartida_se_queda_con_la_mas_larga(dormidas):
+    """Dos bloqueos encadenados no acortan la espera ya acordada."""
+    extractor = JumpsellerExtractor(delay_entre_peticiones=2.0)
+
+    async def escenario():
+        await extractor._al_bloquearse("https://gamequest.cl/a", 40.0)
+        await extractor._al_bloquearse("https://www.magic4ever.cl/b", 5.0)
+        await extractor._antes_de_pedir("https://www.magic4ever.cl/c")
+
+    _correr(escenario())
+
+    assert 39.0 < dormidas[0] <= 40.0
+
+
+# --------------------------------------------------------------------------
+# Cortacircuitos: abandonar una tienda caída sin frenar la corrida
+# --------------------------------------------------------------------------
+#
+# Del 2026-08-30: cardnexus devolvía ReadTimeout en TODAS las cartas (44 fallos
+# definitivos seguidos, cero ofertas) y agotaba la escalera de reintentos por
+# cada una, a 1m25s la carta. Las otras diez tiendas ya habían terminado y la
+# corrida no podía cargar nada hasta que esa terminara de fallar.
+
+
+class ExtractorQueCuenta(BaseExtractor):
+    """Pide una URL por carta y devuelve una oferta si la respuesta llegó."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.cartas_pedidas = []
+
+    async def _fetch_single_card(self, client, tienda_url, carta_nombre):
+        self.cartas_pedidas.append(carta_nombre)
+        r = await self._get_with_retry(client, f"{tienda_url}/buscar?q={carta_nombre}")
+        return [] if r is None else [{"carta": carta_nombre}]
+
+
+class ClienteCaido:
+    """Siempre falla, como una tienda que dejó de responder."""
+
+    def __init__(self, excepcion=None):
+        self.excepcion = excepcion or httpx.ReadTimeout("")
+        self.pedidos = []
+
+    async def get(self, url, follow_redirects=False):
+        self.pedidos.append(url)
+        raise self.excepcion
+
+
+def test_una_tienda_caida_se_abandona_y_no_se_recorre_entera(dormidas, caplog):
+    ext = ExtractorQueCuenta(delay_entre_peticiones=0)
+    cliente = ClienteCaido()
+    cartas = [f"Carta {n}" for n in range(40)]
+
+    with caplog.at_level(logging.ERROR):
+        resultados = asyncio.run(
+            ext._procesar_tienda(cliente, "https://cardnexus.cl", cartas)
+        )
+
+    assert resultados == []
+    # Se corta en el umbral en vez de recorrer las 40.
+    assert len(ext.cartas_pedidas) == BaseExtractor.FALLOS_PARA_ABANDONAR
+    assert any("Tienda abandonada" in r.getMessage() for r in caplog.records)
+
+
+def test_al_abandonar_se_dice_cuantas_cartas_quedaron_sin_buscar(dormidas, caplog):
+    ext = ExtractorQueCuenta(delay_entre_peticiones=0)
+    cartas = [f"Carta {n}" for n in range(40)]
+
+    with caplog.at_level(logging.ERROR):
+        asyncio.run(ext._procesar_tienda(ClienteCaido(), "https://cardnexus.cl", cartas))
+
+    restantes = 40 - BaseExtractor.FALLOS_PARA_ABANDONAR
+    assert any(f"se saltan las {restantes} cartas" in r.getMessage() for r in caplog.records)
+
+
+def test_la_tienda_abandonada_igual_cierra_su_linea_para_el_tablero(dormidas, caplog):
+    """Si no, la tarjeta del dashboard se queda girando para siempre."""
+    ext = ExtractorQueCuenta(delay_entre_peticiones=0)
+
+    with caplog.at_level(logging.INFO):
+        asyncio.run(
+            ext._procesar_tienda(ClienteCaido(), "https://cardnexus.cl", [f"C{n}" for n in range(40)])
+        )
+
+    assert any("[cardnexus.cl] Tienda terminada:" in r.getMessage() for r in caplog.records)
+
+
+def test_una_respuesta_buena_reinicia_la_racha(dormidas):
+    """Fallos salteados no son una tienda caída: solo cuentan los SEGUIDOS."""
+    ext = ExtractorQueCuenta(delay_entre_peticiones=0)
+
+    class ClienteIntermitente:
+        """Falla varias veces, responde bien, y vuelve a fallar."""
+
+        def __init__(self):
+            self.n = 0
+
+        async def get(self, url, follow_redirects=False):
+            self.n += 1
+            # Una de cada cuatro peticiones sale bien.
+            if self.n % 4 == 0:
+                return httpx.Response(200, text="{}", request=httpx.Request("GET", url))
+            raise httpx.ReadTimeout("")
+
+    cartas = [f"Carta {n}" for n in range(20)]
+    asyncio.run(ext._procesar_tienda(ClienteIntermitente(), "https://cardnexus.cl", cartas))
+
+    # Nunca se abandona: la tienda responde de a ratos.
+    assert len(ext.cartas_pedidas) == 20
+
+
+def test_que_una_tienda_se_caiga_no_abandona_a_la_otra_del_mismo_motor(dormidas):
+    """Un mismo extractor atiende varias tiendas (Shopify tres, Jumpseller dos):
+    el contador va por host y no por instancia."""
+    ext = ExtractorQueCuenta(delay_entre_peticiones=0)
+
+    class ClienteSelectivo:
+        async def get(self, url, follow_redirects=False):
+            if "cardnexus" in url:
+                raise httpx.ReadTimeout("")
+            return httpx.Response(200, text="{}", request=httpx.Request("GET", url))
+
+    cartas = [f"Carta {n}" for n in range(20)]
+    cliente = ClienteSelectivo()
+
+    caidos = asyncio.run(ext._procesar_tienda(cliente, "https://cardnexus.cl", cartas))
+    sanos = asyncio.run(ext._procesar_tienda(cliente, "https://catlotus.cl", cartas))
+
+    assert caidos == []
+    assert len(sanos) == 20  # la sana se recorre entera
+
+
+def test_un_404_no_cuenta_como_tienda_caida(dormidas):
+    """Un 404 es una respuesta legítima de una tienda viva: la carta no está."""
+    ext = ExtractorQueCuenta(delay_entre_peticiones=0)
+    cliente = ClienteFalso(*([404] * 20))
+
+    resultados = asyncio.run(
+        ext._procesar_tienda(cliente, "https://cardnexus.cl", [f"C{n}" for n in range(20)])
+    )
+
+    assert resultados == []
+    assert len(ext.cartas_pedidas) == 20  # se recorre entera, no se abandona

@@ -1,5 +1,6 @@
 import re
 import html # <-- IMPORTANTE: Agregamos esta librería nativa
+import unicodedata
 
 def parsear_atributos_carta(titulo_tienda: str) -> dict:
     # Decodificar entidades HTML (Convierte '&#8211;' en '-')
@@ -16,7 +17,10 @@ def parsear_atributos_carta(titulo_tienda: str) -> dict:
         idioma = "ES"
     elif "JAPANESE" in titulo_upper or "JAPON" in titulo_upper or "/ JP " in titulo_upper:
         idioma = "JP"
-    elif "CHINESE" in titulo_upper or "CHIN" in titulo_upper or "/ CN " in titulo_upper:
+    # Palabra que EMPIEZA con "CHIN" (Chinese, Chino), no la subcadena: "CHIN" a
+    # secas calzaba con "Machine" y un `[March of the Machine]` en inglés quedaba
+    # como CN, que la carga descarta en silencio.
+    elif re.search(r"\bCHIN", titulo_upper) or "/ CN " in titulo_upper:
         idioma = "CN"
         
     # 3. Identificar Acabado (El orden importa: Primero descartar 'No Foil')
@@ -61,3 +65,35 @@ def parsear_atributos_carta(titulo_tienda: str) -> dict:
         "estado": estado,
         "variantes": ", ".join(variantes) if variantes else "Normal"
     }
+
+# Palabras que las tiendas agregan al nombre de un set de tokens y que no
+# forman parte de su identidad: Scryfall lo llama "Ixalan Tokens", Card Kingdom
+# "Ixalan" y las dos cosas son el mismo set a estos efectos.
+_RUIDO_EDICION = re.compile(r"\b(tokens?|emblems?)\b")
+_NO_ALFANUMERICO = re.compile(r"[^a-z0-9]+")
+
+
+def normalizar_edicion(texto, estricta: bool = False) -> str:
+    """Forma canónica de una edición, para comparar entre tiendas.
+
+    Cada tienda escribe la misma impresión distinto: `TXLN` (marketplace,
+    catlotus, magic4ever), "Ixalan Tokens" (oasisgames), "Ixalan" (Card
+    Kingdom). Se baja todo a minúsculas sin acentos, se saca la palabra
+    "tokens" y se quitan los separadores, así los tres primeros quedan
+    comparables contra los alias que declara Scryfall.
+
+    No intenta resolver el problema general de `dim_edicion` conformada: acá
+    solo se comparan candidatos contra una lista corta y conocida de alias de
+    un token, no dos catálogos enteros.
+
+    `estricta` conserva la palabra "tokens": "Bloomburrow Tokens" y "Bloomburrow"
+    dejan de ser iguales. Hace falta para un token que se llama igual que una
+    carta, donde "Bloomburrow" puede ser la carta (ver `alias_locales_por_token`).
+    """
+    if texto is None:
+        return ""
+    plano = unicodedata.normalize("NFKD", str(texto))
+    plano = "".join(c for c in plano if not unicodedata.combining(c)).lower()
+    if not estricta:
+        plano = _RUIDO_EDICION.sub(" ", plano)
+    return _NO_ALFANUMERICO.sub("", plano)

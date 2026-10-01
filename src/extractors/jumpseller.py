@@ -1,6 +1,8 @@
 import asyncio
 import httpx
+import json
 import re
+import time
 import urllib.parse
 from typing import Dict, List, Optional
 
@@ -8,6 +10,7 @@ from bs4 import BeautifulSoup
 
 from src.extractors.base import BaseExtractor
 from src.utils.logger import get_logger
+from src.utils.tokens import consulta_token, es_token
 
 logger = get_logger(__name__)
 
@@ -46,6 +49,9 @@ _ESTADOS = {
 
 _SIN_STOCK = ("agotado", "sin stock", "no disponible")
 
+# Valores de la opción "Acabado" en la ficha de magic4ever.
+_ACABADOS_FICHA = {"foil": "Foil", "no foil": "No Foil", "non foil": "No Foil", "non-foil": "No Foil"}
+
 
 class JumpsellerExtractor(BaseExtractor):
     """
@@ -65,7 +71,23 @@ class JumpsellerExtractor(BaseExtractor):
     RESULTADOS_POR_PAGINA = 40
     MAX_PAGINAS = 4
 
+    # Jumpseller limita por **ventanas de aproximadamente un minuto**: en el log
+    # los 429 aparecen en racimos separados ~60 s (10:57:38, 10:58:41, 10:59:37,
+    # 11:00:42, 11:01:47...). Contra eso el backoff por defecto —hasta 4 s— nunca
+    # alcanzaba a que la ventana venciera, así que los tres intentos se gastaban
+    # dentro del mismo bloqueo y la búsqueda se perdía: 10 y 11 búsquedas caídas
+    # en las dos últimas corridas completas. Con estos valores las esperas son
+    # 4, 8, 16 y 32 s, o sea 60 s acumulados, que sí cubren la ventana.
+    MAX_REINTENTOS = 5
+    BACKOFF_BASE = 4.0
+    BACKOFF_MAX = 45.0
+
     def __init__(self, delay_entre_peticiones: float = 2.0):
+        # Pausa compartida por TODAS las tiendas Jumpseller de esta instancia
+        # (el pipeline crea una sola por motor y le pasa las dos URLs).
+        self._pausa_hasta = 0.0
+        self._cerrojo = asyncio.Lock()
+
         super().__init__(
             delay_entre_peticiones=delay_entre_peticiones,
             # Pedimos HTML, no JSON: los sec-fetch-* deben describir una navegación
@@ -78,6 +100,32 @@ class JumpsellerExtractor(BaseExtractor):
                 'Upgrade-Insecure-Requests': '1',
             },
         )
+
+    # ---------- Ritmo compartido entre las tiendas de la plataforma ----------
+
+    async def _antes_de_pedir(self, url: str) -> None:
+        """Respeta la pausa que haya dejado un bloqueo, sea de la tienda que sea."""
+        async with self._cerrojo:
+            restante = self._pausa_hasta - time.monotonic()
+
+        if restante > 0:
+            logger.debug(f"En pausa por bloqueo de la plataforma: {restante:.1f}s antes de pedir {url}")
+            await asyncio.sleep(restante)
+
+    async def _al_bloquearse(self, url: str, espera: float) -> None:
+        """Un 429 en una tienda frena también a la otra.
+
+        El límite es de la plataforma, no del sitio: en el log los 429 de
+        gamequest y magic4ever caen juntos (13 de 23 a menos de 10 s uno del
+        otro, y los racimos grandes son mitad y mitad), cosa que dos servidores
+        independientes no harían por casualidad. Mientras una tienda espera, la
+        otra seguía pidiendo y sostenía el bloqueo de las dos.
+
+        No es un cerrojo permanente: fuera de un bloqueo ambas siguen corriendo
+        en paralelo al ritmo de siempre.
+        """
+        async with self._cerrojo:
+            self._pausa_hasta = max(self._pausa_hasta, time.monotonic() + espera)
 
     # ---------- Parseo del HTML ----------
 
@@ -118,8 +166,11 @@ class JumpsellerExtractor(BaseExtractor):
             estado_el = articulo.select_one(".product-block__label--status")
             sku_el = articulo.select_one(".product-block__sku")
 
+            enlace = articulo.select_one('a[href]')
+
             bloques.append({
                 "titulo": nombre_el.get_text(strip=True),
+                "href": enlace.get("href") if enlace else None,
                 "precio": cls._parsear_precio(precios[0]) if precios else None,
                 "sku": sku_el.get_text(strip=True) if sku_el else "",
                 "etiqueta_estado": estado_el.get_text(strip=True) if estado_el else "",
@@ -138,6 +189,9 @@ class JumpsellerExtractor(BaseExtractor):
         nombre_bruto = segmentos[0] if segmentos else titulo.strip()
 
         idioma, estado, edicion = "Inglés", "NM", ""
+        # Si el título no declara idioma ni estado, los de arriba son un
+        # supuesto: la ficha del producto es la que sabe (ver `_fetch_single_card`).
+        atributos_declarados = len(segmentos) > 1
         for segmento in segmentos[1:]:
             clave = segmento.lower()
             if clave in _IDIOMAS:
@@ -173,7 +227,79 @@ class JumpsellerExtractor(BaseExtractor):
             "edicion": edicion,
             "acabado": "Foil" if es_foil else "No Foil",
             "variante": variante,
+            "atributos_declarados": atributos_declarados,
         }
+
+    # ---------- Variantes de la ficha (magic4ever) ----------
+
+    @staticmethod
+    def _extraer_variantes(html: str) -> List[Dict]:
+        """Las variantes de un producto, desde el JSON que la ficha trae embebido.
+
+        magic4ever publica cada carta como UN producto con variantes por
+        Lenguaje / Acabado / Condición, cada una con su precio y su stock, en
+        `<script type="application/json" class="product-json">`. El listado
+        solo muestra el mínimo ("desde $60.000") y el título no dice de qué
+        variante es: así "Rhystic Study" se cargaba como Inglés NM a $60.000
+        cuando esa era la copia en español MP, y la inglesa LP valía $67.500.
+
+        Una variante con `stock: 0` sigue diciendo `status: available` —la
+        etiqueta "Agotado" del listado es del producto entero—, así que el
+        stock se mira acá, variante por variante. gamequest no usa variantes
+        (la lista viene vacía) y sigue por el listado.
+        """
+        sopa = BeautifulSoup(html, "html.parser")
+        script = sopa.select_one("script.product-json")
+        if script is None:
+            return []
+        try:
+            datos = json.loads(script.get_text())
+        except json.JSONDecodeError as e:
+            logger.warning(f"No se pudo leer el JSON de variantes de la ficha: {e}")
+            return []
+
+        variantes = []
+        for entrada in datos or []:
+            variante = entrada.get("variant") or {}
+            try:
+                precio = float(entrada.get("price") or variante.get("price") or 0)
+            except (TypeError, ValueError):
+                precio = 0.0
+            stock = variante.get("stock")
+            variantes.append({
+                "precio": precio,
+                "stock": int(stock) if stock is not None else None,
+                "ilimitado": bool(variante.get("stock_unlimited")),
+                "disponible": entrada.get("status") == "available",
+                "sku": variante.get("sku") or "",
+                "valores": [
+                    (v.get("value") or {}).get("name", "") for v in entrada.get("values") or []
+                ],
+            })
+        return variantes
+
+    @staticmethod
+    def _aplicar_variante(info: Dict[str, str], variante: Dict) -> Dict[str, str]:
+        """El `info` del título con el idioma, estado y acabado que declara la variante.
+
+        Los valores vienen sin orden fijo (["MP", "Español", "No Foil"] o
+        ["Inglés", "No Foil", "LP"]), así que se reconocen por su texto y no por
+        posición. Lo que la variante no declara se hereda del título.
+        """
+        resultado = dict(info)
+        for valor in variante["valores"]:
+            clave = valor.strip().lower()
+            if clave in _IDIOMAS:
+                resultado["idioma"] = _IDIOMAS[clave]
+            elif clave in _ESTADOS:
+                resultado["estado"] = _ESTADOS[clave]
+            elif clave in _ACABADOS_FICHA:
+                resultado["acabado"] = _ACABADOS_FICHA[clave]
+        return resultado
+
+    @staticmethod
+    def _variante_en_stock(variante: Dict) -> bool:
+        return variante["disponible"] and (variante["ilimitado"] or (variante["stock"] or 0) > 0)
 
     @staticmethod
     def _armar_titulo(info: Dict[str, str]) -> str:
@@ -186,10 +312,22 @@ class JumpsellerExtractor(BaseExtractor):
 
     # ---------- Extracción ----------
 
+    async def _variantes_de_ficha(self, client: httpx.AsyncClient, url_ficha: str) -> List[Dict]:
+        """Baja la ficha del producto y devuelve sus variantes ([] si no tiene o falló)."""
+        await asyncio.sleep(self.delay)  # Pausa de cortesía: es una petición más
+        response = await self._get_with_retry(client, url_ficha)
+        if not response:
+            return []
+        return self._extraer_variantes(response.text)
+
     async def _fetch_single_card(self, client: httpx.AsyncClient, tienda_url: str, carta_nombre: str) -> List[Dict]:
         # Búsqueda Amplia (CLAUDE.md #6): la raíz del nombre evita que el apóstrofe
         # o la coma rompan el buscador interno.
-        raiz = re.split(r"[',\/]", carta_nombre)[0].strip() or carta_nombre
+        # Un token se busca pelado ("Bird", no "Bird Token"): el buscador hace
+        # OR entre palabras y "token" solo agrega páginas de ruido; magic4ever
+        # además los publica sin esa palabra.
+        nombre_busqueda = consulta_token(carta_nombre) if es_token(carta_nombre) else carta_nombre
+        raiz = re.split(r"[',\/]", nombre_busqueda)[0].strip() or nombre_busqueda
         base = tienda_url.rstrip('/')
         resultados: List[Dict] = []
 
@@ -220,12 +358,39 @@ class JumpsellerExtractor(BaseExtractor):
                 if any(marca in bloque['etiqueta_estado'].lower() for marca in _SIN_STOCK):
                     continue
 
+                url_oferta = self._url_absoluta(tienda_url, bloque.get('href'))
+
+                # Título sin atributos (magic4ever): el idioma, el estado, el
+                # precio y el stock reales están en las variantes de la ficha.
+                # Cuesta una petición más por producto que calza, con su pausa.
+                if not info['atributos_declarados'] and url_oferta:
+                    variantes = await self._variantes_de_ficha(client, url_oferta)
+                    if variantes:
+                        for variante in variantes:
+                            if not self._variante_en_stock(variante) or variante['precio'] <= 0:
+                                continue
+                            resultados.append(
+                                self._construir_resultado(
+                                    tienda_url, carta_nombre,
+                                    self._armar_titulo(self._aplicar_variante(info, variante)),
+                                    variante['precio'],
+                                    stock=None if variante['ilimitado'] else variante['stock'],
+                                    url_oferta=url_oferta,
+                                )
+                            )
+                        continue
+
                 if not bloque['precio'] or bloque['precio'] <= 0:
                     logger.debug(f"Sin precio publicado: '{bloque['titulo']}' en {base}")
                     continue
 
                 resultados.append(
-                    self._construir_resultado(tienda_url, carta_nombre, self._armar_titulo(info), bloque['precio'])
+                    self._construir_resultado(
+                        tienda_url, carta_nombre, self._armar_titulo(info), bloque['precio'],
+                        # El listado no publica cantidades, solo la etiqueta de
+                        # "agotado" que ya se filtró más arriba.
+                        url_oferta=url_oferta,
+                    )
                 )
 
             # Los resultados vienen por relevancia: si una página completa no trae

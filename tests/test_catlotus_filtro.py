@@ -19,12 +19,11 @@ coincide = CatLotusExtractor._nombre_coincide
     ("Inventors' Fair", "Inventors’ Fair"),
     ("Lim-Dul's Vault", "Lim-Dûl’s Vault"),
     ("Lim-Dûl's Vault", "Lim-Dul's Vault"),
-    # Cartas split / doble cara: cualquiera de las dos caras valida
+    # Cartas split / doble cara: el nombre completo o la primera cara
     ("Delver of Secrets", "Delver of Secrets // Insectile Aberration"),
-    ("Insectile Aberration", "Delver of Secrets // Insectile Aberration"),
     ("Wear // Tear", "Wear // Tear"),
     ("Wear", "Wear // Tear"),
-    ("Burglar's Plot", "Bilbo, Luckwearer // Burglar’s Plot"),
+    ("Bilbo, Luckwearer", "Bilbo, Luckwearer // Burglar’s Plot"),
 ])
 def test_acepta_la_carta_correcta(carta, nombre_db):
     assert coincide(carta, nombre_db) is True
@@ -46,6 +45,10 @@ def test_acepta_la_carta_correcta(carta, nombre_db):
     ("Wear", "Pre-War Formalwear"),
     ("Assault", "Aggravated Assault"),
     ("Cadaver Lab", "Cadaverous Knight"),
+    # La segunda cara no valida: puede llamarse igual que otra carta
+    ("Insectile Aberration", "Delver of Secrets // Insectile Aberration"),
+    ("Burglar's Plot", "Bilbo, Luckwearer // Burglar’s Plot"),
+    ("Tear", "Wear // Tear"),
     # No basta con ser una subcadena de una cara del split
     ("Delver", "Delver of Secrets // Insectile Aberration"),
     # Nombre más largo que el de la tienda
