@@ -166,12 +166,13 @@ def app(tmp_path, monkeypatch):
     return AppTest.from_file(str(ruta_dashboard), default_timeout=120).run(), Sesion
 
 
-def test_el_dashboard_renderiza_las_cuatro_pestanas_sin_errores(app):
+def test_el_dashboard_renderiza_las_cinco_pestanas_sin_errores(app):
     at, _ = app
 
     assert not at.exception
     assert [t.label for t in at.tabs] == [
         "📈 Análisis de Mercado",
+        "🔎 Buscar carta",
         "📉 Evolución",
         "🔄 Actualizar precios",
         "⚙️ Administración",

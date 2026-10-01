@@ -43,7 +43,7 @@ exactamente el mismo `main.py` como subproceso.
 | `src/extractors/scry_marketplace.py` | Marketplace scry.cl: tabla server-side, decenas de vendedores |
 | `ck_clearance.txt` | Pase de Cloudflare para bajar el pricelist de CK (fuera de git, por máquina) |
 | `src/db/models.py` | Modelos SQLAlchemy: estrella + tablas de configuración |
-| `dashboard.py` | Streamlit: Análisis de Mercado, Evolución, Actualizar precios y Administración |
+| `dashboard.py` | Streamlit: Análisis de Mercado, Buscar carta, Evolución, Actualizar precios y Administración |
 | `src/runner.py` | Dispara y vigila el pipeline y el asistente del pase como subprocesos (para el dashboard) |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |
 | `src/db/wishlist.py` | Catálogo objetivo: lectura y administración de `dim_wishlist` |
@@ -1121,6 +1121,22 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
   porque la edición sola no distingue la #214 de la #2165. Volver a "automático" borra la
   fila. Primer caso real (2026-09-30): paytowin `heliod-sun-crowned-secret-lair-drop-series`
   es la #214 y cardnexus `heliod-sun-crowned-5` es la #2165.
+* **En el dashboard es la pestaña *Buscar carta*** (`render_busqueda_carta`). La búsqueda se
+  separa en `extraer` (red, ~10-60 s) y `medir` (local): la extracción se guarda en la
+  sesión y la medición se rehace en cada rerun, así que un veredicto o los sliders de la
+  barra lateral (canasta, tolerancia) se ven al instante sin volver a las tiendas.
+  * `extraer` corre su propio `asyncio.run`, así que el dashboard la llama **en otro hilo**
+    (`ThreadPoolExecutor`): el hilo del script de Streamlit no garantiza estar libre de un
+    bucle de eventos. No es un subproceso como el pipeline porque no escribe y tarda
+    segundos, no minutos.
+  * La llave del editor lleva una versión que sube con cada búsqueda y cada veredicto:
+    `edited_rows` es acumulativo y va por posición, y un veredicto reordena la tabla (la
+    oferta confirmada sube a competir). Sin llave nueva, la edición siguiente caería en la
+    fila que quedó en esa posición.
+  * El dashboard importa el módulo como `busqueda_puntual` (no `busqueda`, que es una
+    variable local del gestor de la wishlist) y lo llama por atributo, que es lo que permite
+    a `tests/test_dashboard_busqueda.py` reemplazar Scryfall y las tiendas.
+
 ## Base de datos y migraciones
 * Esquema en estrella: `fact_precios` (hechos) + `dim_cartas` / `dim_tiendas` (dimensiones).
 * **El grano de `fact_precios` está declarado y la base lo hace cumplir**: una fila es *una

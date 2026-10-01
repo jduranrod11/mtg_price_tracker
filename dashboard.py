@@ -1,9 +1,11 @@
 """
 Dashboard del MTG Price Tracker.
 
-Cuatro pestañas:
+Cinco pestañas:
 
 * "Análisis de Mercado": lo que muestra el pipeline.
+* "Buscar carta": una carta suelta en todas las tiendas, sin la wishlist
+  (ver `src/busqueda.py`).
 * "Evolución": lo mismo, pero en el tiempo (ver `src/analytics/historico.py`).
 * "Actualizar precios": lo dispara, como subproceso (ver `src/runner.py`).
 * "Administración": lo que lo alimenta —wishlist y tasa de cambio—, escrito
@@ -14,6 +16,7 @@ consola.
 """
 import re
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -35,6 +38,7 @@ from src.db import (
     clave_oferta,
     excluir_oferta,
     fichas_de_tokens,
+    aplicar_cambios_veredictos,
     guardar_identidad,
     listar_exclusiones,
     listar_impresiones,
@@ -88,6 +92,7 @@ from src.mazos import (
 )
 from src.identidad_tokens import TokenNoIdentificado, identificar, identificar_varios
 from src.analytics.optimizador import optimizar_pedido
+import src.busqueda as busqueda_puntual
 from src.analytics import (
     CANASTA_CARTAS,
     MOTIVO_IMPRESION,
@@ -3180,12 +3185,251 @@ def render_actualizacion_precios() -> None:
 
 
 # ---------------------------------------------------------------------------
+# PESTAÑA DE BÚSQUEDA PUNTUAL
+# ---------------------------------------------------------------------------
+# Una carta en todas las tiendas, sin pasar por la wishlist (`src/busqueda.py`).
+# La extracción es la parte cara (red, ~10-60 s) y se guarda en la sesión; la
+# medición es local y se rehace en cada rerun, así un veredicto o un slider se
+# reflejan al instante sin volver a salir a las tiendas.
+
+CLAVE_BUSQUEDA = "busqueda_puntual"
+# Sube con cada búsqueda y con cada veredicto guardado: es parte de la llave del
+# editor. `edited_rows` es acumulativo y va por POSICIÓN, y un veredicto reordena
+# la tabla (la oferta confirmada sube a competir): sin llave nueva, la próxima
+# edición se aplicaría a la fila que quedó en esa posición.
+CLAVE_VERSION_BUSQUEDA = "busqueda_puntual_version"
+
+VEREDICTO_AUTOMATICO = "automático"
+VEREDICTO_SI = "✅ es esta"
+VEREDICTO_NO = "🚫 no es esta"
+_VEREDICTO_A_VALOR = {VEREDICTO_AUTOMATICO: None, VEREDICTO_SI: True, VEREDICTO_NO: False}
+
+SITUACION_LEGIBLE = {
+    busqueda_puntual.MOTIVO_SIN_NUMERO: "❔ sin confirmar: abre el enlace",
+    busqueda_puntual.MOTIVO_NO_ES_SEGUN_TU: "🚫 otra impresión (según tú)",
+    MOTIVO_IMPRESION: "🚫 otra impresión",
+    MOTIVO_SIN_EDICION: "❔ impresión sin declarar",
+    MOTIVO_RECHAZADA: "🚫 rechazada por ti",
+}
+
+
+def _situacion(fila: pd.Series) -> str:
+    if fila["Elegible"]:
+        return "✅ es esta (según tú)" if fila.get("Veredicto") is True else "✅ compite"
+    return SITUACION_LEGIBLE.get(fila["Motivo_Descarte"], fila["Motivo_Descarte"])
+
+
+def _ejecutar_busqueda(nombre: str, urls: List[str], tasa_referencia: float) -> None:
+    """Resuelve el nombre en Scryfall y sale a las tiendas."""
+    try:
+        carta = busqueda_puntual.resolver_carta(nombre)
+    except busqueda_puntual.CartaNoEncontrada as e:
+        _flash("busqueda", "error", str(e))
+        return
+    except requests.RequestException as e:
+        _flash("busqueda", "error", f"No se pudo consultar Scryfall: {e}")
+        return
+
+    # En otro hilo: `extraer` corre su propio `asyncio.run`, y el hilo del script
+    # de Streamlit no garantiza estar libre de un bucle de eventos.
+    with st.spinner(f"Buscando {' / '.join(carta.consultas)} en {len(urls)} tienda(s)…"):
+        with ThreadPoolExecutor(max_workers=1) as hilo:
+            extraccion = hilo.submit(busqueda_puntual.extraer, carta, urls, tasa_referencia).result()
+
+    st.session_state[CLAVE_BUSQUEDA] = {"carta": carta, "extraccion": extraccion, "tiendas": len(urls)}
+    st.session_state[CLAVE_VERSION_BUSQUEDA] = st.session_state.get(CLAVE_VERSION_BUSQUEDA, 0) + 1
+
+
+def _guardar_veredictos(clave_editor: str, filas_visibles: pd.DataFrame, carta) -> None:
+    """Persiste lo elegido en la columna «¿Es esta impresión?»."""
+    cambios = st.session_state.get(clave_editor, {}).get("edited_rows", {})
+    valores = {
+        posicion: _VEREDICTO_A_VALOR[cambio["Veredicto_Texto"]]
+        for posicion, cambio in cambios.items()
+        if cambio.get("Veredicto_Texto") in _VEREDICTO_A_VALOR
+    }
+    if valores:
+        with SessionLocal() as session:
+            anotadas = aplicar_cambios_veredictos(
+                session, carta.nombre, carta.impresion.set_code, carta.impresion.numero,
+                valores, filas_visibles.to_dict("records"),
+            )
+        _flash(
+            "busqueda", "success",
+            f"Anotado ({', '.join(anotadas)}). Vale para las próximas búsquedas de esta impresión.",
+        )
+    st.session_state[CLAVE_VERSION_BUSQUEDA] = st.session_state.get(CLAVE_VERSION_BUSQUEDA, 0) + 1
+
+
+def _imagen_impresion(carta) -> str:
+    if carta.impresion:
+        i = carta.impresion
+        return (f"https://api.scryfall.com/cards/{urllib.parse.quote(i.set_code)}/"
+                f"{urllib.parse.quote(i.numero)}?format=image&version=normal")
+    return get_scryfall_image_url(carta.nombre)
+
+
+def _render_resultado_busqueda(guardada: dict, tasa_referencia: float) -> None:
+    carta = guardada["carta"]
+    canasta, tolerancia = _parametros_ranking()
+    resultado = busqueda_puntual.medir(
+        carta, guardada["extraccion"], tasa_referencia, engine, canasta=canasta, tolerancia=tolerancia
+    )
+
+    col_imagen, col_datos = st.columns([1, 3])
+    with col_imagen:
+        st.image(_imagen_impresion(carta), width="stretch")
+    with col_datos:
+        if carta.impresion:
+            i = carta.impresion
+            st.markdown(f"### {i.nombre_alterno}\n**{carta.nombre}** · {i.set_nombre} "
+                        f"({i.set_code.upper()}) #{i.numero}")
+            st.caption("Pediste esta impresión: las demás se muestran, pero no compiten.")
+        else:
+            st.markdown(f"### {carta.nombre}")
+            st.caption("Cualquier impresión: compiten todas, como en el ranking.")
+        st.caption(
+            f"Se buscó como: {' · '.join(carta.consultas)} — en {guardada['tiendas']} tienda(s). "
+            f"Canasta {canasta}, tolerancia {tolerancia:.0%} (los sliders de la barra lateral)."
+        )
+
+        for error in resultado.errores:
+            st.warning(f"Un motor falló y la búsqueda siguió sin él: {error}")
+        if resultado.benchmark_fecha is None:
+            st.warning("Sin pricelist de Card Kingdom: no hay Dólar Efectivo.")
+        elif (date.today() - resultado.benchmark_fecha).days > DIAS_BENCHMARK_VIEJO:
+            st.warning(f"El pricelist de Card Kingdom es del {resultado.benchmark_fecha:%d-%m-%Y}: "
+                       "renueva el pase en **Actualizar precios**.")
+
+        mejor = resultado.mejor
+        if mejor is None:
+            st.info("Ninguna oferta de esta impresión en stock (EN/ES, NM/LP)."
+                    if carta.impresion else "Ninguna tienda la tiene en stock (EN/ES, NM/LP).")
+        else:
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Mejor compra", _clp(mejor["Precio_Total_CLP"]), help="Precio + comisión + entrega prorrateada.")
+            m2.metric("Dónde", mejor["Tienda"], f"{mejor['Idioma']}/{mejor['Estado']} {mejor['Acabado']}",
+                      delta_color="off")
+            de = mejor["Dolar_Efectivo"]
+            m3.metric("Dólar Efectivo", "—" if pd.isna(de) else f"{de:,.0f}".replace(",", "."),
+                      mejor["Evaluación"], delta_color="off")
+
+    _mostrar_flash("busqueda")
+    df = resultado.ofertas
+    if df.empty:
+        return
+
+    es_ck = df["Tienda"].str.contains("cardkingdom", case=False)
+    locales = df[~es_ck].copy()
+    locales["Situacion"] = locales.apply(_situacion, axis=1)
+    locales["_orden"] = locales["Motivo_Descarte"].map(
+        lambda m: 0 if not m else (1 if m == busqueda_puntual.MOTIVO_SIN_NUMERO else 2)
+    )
+    locales = locales.sort_values(["_orden", "Precio_Total_CLP", "Precio_CLP"])
+
+    otras = int((locales["_orden"] == 2).sum())
+    if otras and not st.toggle(f"Mostrar las {otras} oferta(s) de otras impresiones", key="busqueda_ver_otras"):
+        locales = locales[locales["_orden"] < 2]
+
+    locales["Veredicto_Texto"] = locales["Veredicto"].map(
+        lambda v: VEREDICTO_SI if v is True else (VEREDICTO_NO if v is False else VEREDICTO_AUTOMATICO)
+    )
+    columnas = ["Tienda", "Edicion", "Idioma", "Estado", "Acabado", "Precio_CLP", "Precio_Total_CLP",
+                "Dolar_Efectivo", "Evaluación", "Stock", "Situacion", "Veredicto_Texto", "URL_Oferta",
+                "Clave", "Titulo"]
+    visibles = locales[columnas].reset_index(drop=True)
+    editable = carta.impresion is not None
+
+    clave_editor = f"editor_busqueda_{st.session_state.get(CLAVE_VERSION_BUSQUEDA, 0)}"
+    st.data_editor(
+        visibles,
+        key=clave_editor, hide_index=True, width="stretch", num_rows="fixed",
+        disabled=[c for c in visibles.columns if not (editable and c == "Veredicto_Texto")],
+        column_config={
+            "Edicion": "Edición",
+            "Precio_CLP": st.column_config.NumberColumn("Precio", format="$%d"),
+            "Precio_Total_CLP": st.column_config.NumberColumn(
+                "Total", format="$%d", help="Precio + comisión + entrega prorrateada."),
+            "Dolar_Efectivo": st.column_config.NumberColumn("Dólar Efectivo", format="%d"),
+            "Situacion": st.column_config.TextColumn(
+                "Situación", help="Solo las ✅ compiten por la mejor compra y entran al Dólar Efectivo."),
+            "Veredicto_Texto": st.column_config.SelectboxColumn(
+                "¿Es esta impresión?", options=list(_VEREDICTO_A_VALOR),
+                help="Abre el enlace y dilo: manda sobre la clasificación automática y se "
+                     "recuerda para las próximas búsquedas.",
+            ) if editable else None,
+            "URL_Oferta": st.column_config.LinkColumn("Ver", display_text="Abrir"),
+            "Clave": None,
+            "Titulo": st.column_config.TextColumn("Título en la tienda"),
+        },
+        on_change=_guardar_veredictos if editable else None,
+        args=(clave_editor, visibles, carta) if editable else None,
+    )
+
+    ck = df[es_ck & df["Elegible"].astype(bool)].sort_values("Precio_CLP").drop_duplicates(["Acabado", "Estado"])
+    with st.expander(f"Referencia Card Kingdom ({len(ck)})"):
+        if ck.empty:
+            st.caption("Card Kingdom no tiene precio para esta impresión.")
+        else:
+            ck = ck.assign(USD=ck["Precio_CLP"] / tasa_referencia).sort_values(["Acabado", "Estado"])
+            st.dataframe(
+                ck[["Acabado", "Estado", "USD", "Precio_CLP", "Stock", "URL_Oferta"]],
+                hide_index=True, width="stretch",
+                column_config={
+                    "USD": st.column_config.NumberColumn("USD", format="$%.2f"),
+                    "Precio_CLP": st.column_config.NumberColumn("CLP", format="$%d"),
+                    "URL_Oferta": st.column_config.LinkColumn("Ver", display_text="Abrir"),
+                },
+            )
+            st.caption("La más barata por acabado y estado: es contra la que se mide el Dólar Efectivo.")
+
+    if resultado.descartadas_idioma_estado:
+        st.caption(f"{resultado.descartadas_idioma_estado} oferta(s) descartadas por idioma o estado "
+                   "(solo EN/ES, NM/LP, como en la carga).")
+
+
+def render_busqueda_carta(tasa_referencia: float) -> None:
+    st.subheader("🔎 Buscar una carta")
+    st.caption(
+        "Su precio hoy en todas las tiendas, sin agregarla a la wishlist ni escribir nada en la base. "
+        "Acepta el nombre de Oracle (cualquier impresión) o el alternativo de una impresión "
+        "(\"Dwight Schrute, Hay King\" es la Secret Lair #2165 de Heliod, Sun-Crowned)."
+    )
+    with SessionLocal() as session:
+        activas = {t.nombre: normalizar_url(t.url_base) for t in listar_tiendas(session, solo_activas=True)}
+
+    with st.form("form_busqueda"):
+        nombre = st.text_input(
+            "Carta", placeholder="Heliod, Sun-Crowned · Dwight Schrute, Hay King", key="busqueda_nombre"
+        )
+        elegidas = st.multiselect(
+            "Tiendas", options=list(activas), default=list(activas), key="busqueda_tiendas"
+        )
+        buscar = st.form_submit_button("Buscar", type="primary", key="busqueda_buscar")
+
+    if buscar:
+        if not nombre.strip():
+            _flash("busqueda", "warning", "Escribe el nombre de una carta.")
+        elif not elegidas:
+            _flash("busqueda", "warning", "Elige al menos una tienda.")
+        else:
+            _ejecutar_busqueda(nombre.strip(), [activas[t] for t in elegidas], tasa_referencia)
+
+    guardada = st.session_state.get(CLAVE_BUSQUEDA)
+    if guardada is None:
+        _mostrar_flash("busqueda")
+        return
+    _render_resultado_busqueda(guardada, tasa_referencia)
+
+
+# ---------------------------------------------------------------------------
 # LAYOUT PRINCIPAL
 # ---------------------------------------------------------------------------
 _mostrar_flash("global")
 
-tab_analisis, tab_evolucion, tab_actualizar, tab_admin = st.tabs(
-    ["📈 Análisis de Mercado", "📉 Evolución", "🔄 Actualizar precios", "⚙️ Administración"]
+tab_analisis, tab_busqueda, tab_evolucion, tab_actualizar, tab_admin = st.tabs(
+    ["📈 Análisis de Mercado", "🔎 Buscar carta", "📉 Evolución", "🔄 Actualizar precios",
+     "⚙️ Administración"]
 )
 
 with tab_analisis:
@@ -3199,6 +3443,12 @@ with tab_analisis:
         st.warning("La base de datos está vacía o no existe. Ejecuta el pipeline (`uv run main.py`) primero.")
     else:
         render_analisis_mercado(df, TASA_REFERENCIA)
+
+with tab_busqueda:
+    if TASA_REFERENCIA is None:
+        st.info("La búsqueda necesita una tasa CLP/USD: regístrala en **Administración**.")
+    else:
+        render_busqueda_carta(TASA_REFERENCIA)
 
 with tab_evolucion:
     if TASA_REFERENCIA is None or df.empty:
