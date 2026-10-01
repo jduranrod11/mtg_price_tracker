@@ -10,6 +10,7 @@ from .models import (
     Ejecucion,
     HistorialPrecio,
     OfertaExcluida,
+    OfertaImpresion,
     TasaCambio,
     TokenImpresion,
     Tienda,
@@ -47,6 +48,13 @@ from .exclusiones import (
     claves_excluidas,
     excluir_oferta,
     listar_exclusiones,
+)
+from .veredictos import (
+    aplicar_cambios_veredictos,
+    clave_publicacion,
+    guardar_veredicto,
+    listar_veredictos,
+    veredictos_de,
 )
 from .entregas import (
     ENTREGA_EDITABLE,

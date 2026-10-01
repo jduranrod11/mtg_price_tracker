@@ -301,6 +301,45 @@ class OfertaExcluida(Base):
     )
 
 
+class OfertaImpresion(Base):
+    """Tu veredicto sobre si una publicación es una impresión concreta.
+
+    Lo usa la búsqueda puntual (`src/busqueda.py`) cuando se pide una impresión
+    por su nombre alternativo ("Dwight Schrute, Hay King" = Heliod SLD #2165).
+    La clasificación automática no puede decidir cuando la tienda publica la
+    edición sin el número: paytowin y cardnexus venden "Heliod [Secret Lair
+    Drop]" y Heliod tiene dos Secret Lair, la #214 y la #2165. Abrir el enlace
+    lo resuelve, y esta tabla guarda la respuesta para la próxima búsqueda.
+
+    No es `dim_oferta_excluida` porque esa es por carta: rechazar el SLD #214 de
+    paytowin ahí lo sacaría también buscando "cualquier Heliod", donde sí vale.
+    Y porque acá hace falta decir también que **sí** es (`es_la_impresion`).
+
+    La **clave** es la URL sin query: en Shopify cada variante (NM, foil) es un
+    `?variant=` del mismo producto, que es una sola impresión. Sin URL, el
+    título (catlotus): la edición sola no alcanza, que es justo el problema.
+    """
+    __tablename__ = 'dim_oferta_impresion'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    carta_nombre = Column(String, nullable=False)
+    set_code = Column(String, nullable=False)
+    numero = Column(String, nullable=False)
+    tienda = Column(String, nullable=False)
+    clave = Column(String, nullable=False)
+    es_la_impresion = Column(Boolean, nullable=False)
+    # Cómo se veía la oferta, para revisar la lista sin abrir la URL.
+    etiqueta = Column(String, nullable=True)
+    creada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        Index(
+            'uq_oferta_impresion',
+            'carta_nombre', 'set_code', 'numero', 'tienda', 'clave', unique=True,
+        ),
+    )
+
+
 class TasaCambio(Base):
     """Historial de la tasa CLP/USD de referencia (SCD por fecha de vigencia).
 

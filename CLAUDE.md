@@ -26,6 +26,7 @@ uv run scripts/renovar_pase.py        # Renueva el pase de Cloudflare de Card Ki
 uv run scripts/programar_corrida.py   # Corrida diaria en el Programador de tareas (--estado, --quitar)
 uv run scripts/enviar_alertas.py      # Alertas por Telegram de la última corrida (--prueba, --ver)
 uv run main.py --forzar               # Corre aunque haya una corrida `en_curso` (si se sabe que murió)
+uv run scripts/buscar_carta.py "Dwight Schrute, Hay King"  # Una carta en todas las tiendas, sin wishlist ni base
 ```
 
 El pipeline también se dispara desde el dashboard (pestaña *Actualizar precios*), que corre
@@ -57,6 +58,9 @@ exactamente el mismo `main.py` como subproceso.
 | `scripts/programar_corrida.py` | Consola de la corrida diaria; la lógica está en `src/programacion.py` |
 | `src/programacion.py` | Tarea diaria del Programador de tareas (PowerShell) y su ejecutor con log propio |
 | `src/alertas.py` | Alertas por Telegram al cerrar la corrida: qué cambió contra el snapshot anterior |
+| `src/busqueda.py` | Búsqueda puntual de una carta en todas las tiendas, sin wishlist y sin escribir en la base |
+| `scripts/buscar_carta.py` | Consola de la búsqueda puntual (`--tienda`, `--todas`, `--canasta`) |
+| `src/db/veredictos.py` | Si una publicación es o no una impresión concreta, según el usuario (`dim_oferta_impresion`) |
 | `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones |
 | `src/identidad_tokens.py` | Quién es cada token según Scryfall y en qué impresiones existe |
 | `src/db/impresiones.py` | Impresiones que **sí** son el token buscado (`dim_token_impresion`) |
@@ -1078,6 +1082,45 @@ completo* de Administración deja elegir. Reglas que conviene no deshacer:
 * Los parseos se prueban con fragmentos reales de las dos APIs (`tests/test_mazos.py`); la
   descarga se verificó a mano el 2026-09-15 (`Fun With Fungus`, `Frodo and Sam`).
 
+### Buscar una sola carta sin agregarla a la wishlist
+
+`scripts/buscar_carta.py` (lógica en `src/busqueda.py`) responde "¿cuánto sale esta carta
+hoy?" con los mismos extractores, el mismo filtro estricto y la misma analítica que el
+pipeline, pero **no escribe nada**: no abre corrida, no toca `dim_cartas` ni `fact_precios`,
+y por eso tampoco toma el cerrojo de `dim_ejecucion`. Sí lee configuración (tiendas activas,
+tasa, comisión, entrega, rechazos a mano) porque el número que importa es el total.
+
+* **El nombre se resuelve en Scryfall** (`/cards/named?fuzzy=`), que acepta errores de
+  tipeo y también el **nombre alternativo** de una impresión (`flavor_name`): "Dwight
+  Schrute, Hay King" es la Secret Lair #2165 de `Heliod, Sun-Crowned`, no una carta propia.
+* **Se consulta con todos los nombres de la carta** —el de Oracle y los alternos de sus
+  impresiones—, y hace falta: medido el 2026-09-30, casi todas las tiendas la publican como
+  `Heliod, Sun-Crowned [Secret Lair] ... #2165`, pero paytowin la titula `Dwight Schrute,
+  Hay King - Heliod, Sun-Crowned [Secret Lair Drop Series]`, y el filtro de Shopify se queda
+  con el primer segmento: buscando solo "Heliod" no aparece nunca. Card Kingdom lo pone en
+  `variation`, que el extractor no lleva al título; sobrevive en la URL.
+* **Pedir el nombre alterno es pedir esa impresión.** Cada oferta se clasifica con lo que
+  publica la tienda (`clasificar_impresion`): el nombre alterno en título o URL, o código de
+  set + número (`SLD-2165`, `#2165` con la edición correcta) la confirman; otro número de la
+  carta en el mismo set (`sld-214`) u otro set la descartan; la edición correcta **sin
+  número** queda como `impresión sin confirmar` y se muestra aparte, sin competir (mismo
+  criterio que un token sin edición declarada). El benchmark se filtra igual, así que el
+  Dólar Efectivo se mide contra la #2165 de Card Kingdom y no contra la #214, más barata.
+* Pedir el nombre de Oracle es "cualquier impresión": compiten todas, como en el ranking.
+* El Dólar Efectivo de **cada** oferta sale de `calcular_benchmark_dolar_efectivo` llamado
+  oferta por oferta, no de una copia de la fórmula (Reglas #4).
+* Un motor que revienta (Card Kingdom sin pricelist) deja la búsqueda sin benchmark, no sin
+  precios: a diferencia del pipeline, acá no se aborta.
+* **Tus veredictos mandan sobre la clasificación** (`dim_oferta_impresion`, `src/db/veredictos.py`).
+  La edición sin número no se resuelve leyendo: hay que abrir el enlace. Lo que respondes
+  ("es esta" / "no es esta") se guarda por **carta + impresión + tienda + publicación** y
+  manda en las dos direcciones. No va en `dim_oferta_excluida` porque esa es por carta:
+  rechazar el SLD #214 de paytowin ahí lo sacaría también buscando "cualquier Heliod", donde
+  sí vale. La publicación se identifica por la URL **sin query** (en Shopify NM y foil son
+  `?variant=` del mismo producto, una sola impresión) y, sin URL, por el título (catlotus),
+  porque la edición sola no distingue la #214 de la #2165. Volver a "automático" borra la
+  fila. Primer caso real (2026-09-30): paytowin `heliod-sun-crowned-secret-lair-drop-series`
+  es la #214 y cardnexus `heliod-sun-crowned-5` es la #2165.
 ## Base de datos y migraciones
 * Esquema en estrella: `fact_precios` (hechos) + `dim_cartas` / `dim_tiendas` (dimensiones).
 * **El grano de `fact_precios` está declarado y la base lo hace cumplir**: una fila es *una
@@ -1102,8 +1145,9 @@ completo* de Administración deja elegir. Reglas que conviene no deshacer:
 * Tablas de **configuración**, fuera de la estrella: `dim_wishlist` (qué cartas se buscan),
   `dim_tasa_cambio` (historial de la tasa CLP/USD por fecha de vigencia),
   `dim_tienda_entrega` (cómo llega la carta y cuánto cuesta, una fila por modalidad),
-  `dim_token_impresion` (qué impresiones son el token buscado) y `dim_oferta_excluida`
-  (ofertas rechazadas a mano). Las dos últimas deciden **qué oferta puede ganar**, no qué se
+  `dim_token_impresion` (qué impresiones son el token buscado), `dim_oferta_excluida`
+  (ofertas rechazadas a mano) y `dim_oferta_impresion` (si una publicación es la impresión
+  pedida en la búsqueda puntual). Las dos últimas deciden **qué oferta puede ganar**, no qué se
   busca: el pipeline sigue trayendo todo y el descarte es de la analítica, así que cambiar de
   opinión no obliga a volver a extraer. Las dos
   primeras sacaron del código al diccionario `CARTAS_TARGET` y a la constante
