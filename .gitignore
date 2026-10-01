@@ -19,7 +19,29 @@ ck_pricelist_cache.json
 mtg_tracker.db
 
 tracker.log
+
+# Salida de la corrida lanzada desde el dashboard (solo ventana de avance)
+ultima_ejecucion.log
+# Salida de la última corrida programada (se sobrescribe)
+ultima_corrida_programada.log
+# Salida del asistente del pase lanzado desde el dashboard
+ultima_renovacion.log
+# Configuración del bot de Telegram (secreto, por máquina)
+telegram.env
 debug_search.html
 
 # Caché de pytest
 .pytest_cache/
+
+# Pase de Cloudflare para bajar el pricelist de Card Kingdom (secreto, por maquina)
+ck_clearance.txt
+
+# Archivos del modo WAL de SQLite (ver src/db/session.py): acompañan a mtg_tracker.db
+mtg_tracker.db-shm
+mtg_tracker.db-wal
+
+# Reportes diarios: los regenera cada corrida (`reporte_oportunidades.py`)
+reportes/
+
+# HTML de depuración guardado a mano en la raíz (páginas de tiendas)
+/*.html
