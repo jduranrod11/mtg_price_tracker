@@ -49,6 +49,17 @@ _ESTADOS = {
 
 _SIN_STOCK = ("agotado", "sin stock", "no disponible")
 
+# Palabras que se sacan de la consulta. El buscador de Jumpseller tarda en
+# proporción a cuántos productos calzan con cada palabra, y estas calzan con casi
+# todo el catálogo. Medido en magic4ever el 2026-10-02 (`x-runtime` del servidor):
+# "in" 33 s (33.016 productos), "of" 11 s, "the" 10 s, "to" 9 s, "on" 6 s, "a" 5 s,
+# "and" 4 s, contra 0,7 s de "Opal". "Sign in Blood" tardaba 32 s y "Sign Blood"
+# 0,7 s, con las mismas coincidencias arriba: como la búsqueda hace OR entre
+# palabras, quitar una que está en todos lados no pierde nada y sí ordena mejor.
+_PALABRAS_VACIAS = frozenset({
+    "a", "an", "the", "of", "in", "and", "to", "on", "for", "from", "with", "at", "by", "into",
+})
+
 # Valores de la opción "Acabado" en la ficha de magic4ever.
 _ACABADOS_FICHA = {"foil": "Foil", "no foil": "No Foil", "non foil": "No Foil", "non-foil": "No Foil"}
 
@@ -64,12 +75,22 @@ class JumpsellerExtractor(BaseExtractor):
     El buscador de Jumpseller hace OR entre las palabras de la consulta, así que
     "Sol Ring" devuelve 120+ páginas de cualquier cosa con "sol" o "ring". Los
     resultados vienen ordenados por relevancia y las coincidencias exactas se
-    agrupan al principio, de modo que paginamos mientras la página siga trayendo
-    coincidencias y cortamos apenas una no aporte ninguna.
+    agrupan al principio, de modo que solo pasamos a la página siguiente si el
+    grupo de coincidencias llega hasta la cola de la actual (`COLA_PARA_SEGUIR`).
     """
 
     RESULTADOS_POR_PAGINA = 40
     MAX_PAGINAS = 4
+
+    # Se pide la página siguiente solo si hubo una coincidencia entre los últimos
+    # `COLA_PARA_SEGUIR` bloques: ahí el grupo podría seguir de largo. Antes
+    # bastaba con cualquier coincidencia, y medido el 2026-10-02 sobre las 157
+    # cartas de la wishlist (con las consultas viejas y las nuevas) eso pedía 76
+    # páginas extra en magic4ever y 15 en gamequest sin que NINGUNA trajera una
+    # coincidencia. Las coincidencias no son siempre contiguas —"Spirit Token"
+    # las tiene salteadas hasta la posición 24 de 40—, por eso se mira una cola
+    # y no solo el último bloque. La más tardía vista fue la 24: 10 deja margen.
+    COLA_PARA_SEGUIR = 10
 
     # Jumpseller limita por **ventanas de aproximadamente un minuto**: en el log
     # los 429 aparecen en racimos separados ~60 s (10:57:38, 10:58:41, 10:59:37,
@@ -320,14 +341,24 @@ class JumpsellerExtractor(BaseExtractor):
             return []
         return self._extraer_variantes(response.text)
 
-    async def _fetch_single_card(self, client: httpx.AsyncClient, tienda_url: str, carta_nombre: str) -> List[Dict]:
-        # Búsqueda Amplia (CLAUDE.md #6): la raíz del nombre evita que el apóstrofe
-        # o la coma rompan el buscador interno.
-        # Un token se busca pelado ("Bird", no "Bird Token"): el buscador hace
-        # OR entre palabras y "token" solo agrega páginas de ruido; magic4ever
-        # además los publica sin esa palabra.
+    @staticmethod
+    def _consulta_busqueda(carta_nombre: str) -> str:
+        """Lo que se manda a `/search?q=` para buscar la carta.
+
+        Búsqueda Amplia (CLAUDE.md #6): la raíz del nombre evita que el apóstrofe
+        o la coma rompan el buscador interno. Un token se busca pelado ("Bird", no
+        "Bird Token"): "token" solo agrega páginas de ruido y magic4ever además los
+        publica sin esa palabra. Y sin palabras vacías (`_PALABRAS_VACIAS`), que
+        son lo que hacía lenta la búsqueda; si el nombre no tiene otra cosa, se
+        conserva tal cual.
+        """
         nombre_busqueda = consulta_token(carta_nombre) if es_token(carta_nombre) else carta_nombre
         raiz = re.split(r"[',\/]", nombre_busqueda)[0].strip() or nombre_busqueda
+        palabras = [p for p in raiz.split() if p.lower() not in _PALABRAS_VACIAS]
+        return " ".join(palabras) or raiz
+
+    async def _fetch_single_card(self, client: httpx.AsyncClient, tienda_url: str, carta_nombre: str) -> List[Dict]:
+        raiz = self._consulta_busqueda(carta_nombre)
         base = tienda_url.rstrip('/')
         resultados: List[Dict] = []
 
@@ -345,15 +376,15 @@ class JumpsellerExtractor(BaseExtractor):
             if not bloques:
                 break
 
-            coincidencias = 0
-            for bloque in bloques:
+            ultima_coincidencia = -1
+            for posicion, bloque in enumerate(bloques):
                 info = self._descomponer_titulo(bloque['titulo'], bloque['sku'])
 
                 # Filtro estricto local: igualdad exacta contra el nombre de la carta.
                 if not self._nombre_coincide(carta_nombre, info['nombre']):
                     continue
 
-                coincidencias += 1
+                ultima_coincidencia = posicion
 
                 if any(marca in bloque['etiqueta_estado'].lower() for marca in _SIN_STOCK):
                     continue
@@ -393,12 +424,12 @@ class JumpsellerExtractor(BaseExtractor):
                     )
                 )
 
-            # Los resultados vienen por relevancia: si una página completa no trae
-            # ninguna coincidencia, las siguientes tampoco lo harán.
-            if coincidencias == 0:
-                break
-
             if len(bloques) < self.RESULTADOS_POR_PAGINA:
                 break  # Última página del listado
+
+            # Los resultados vienen por relevancia: si las coincidencias se
+            # acabaron antes de la cola de esta página, la siguiente no trae más.
+            if ultima_coincidencia < len(bloques) - self.COLA_PARA_SEGUIR:
+                break
 
         return resultados

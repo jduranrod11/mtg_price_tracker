@@ -264,3 +264,73 @@ def test_magic4ever_carga_una_oferta_por_variante_con_stock(monkeypatch):
         ("Rhystic Study [PCY] - Español MP No Foil Retro Frame", 60000.0, 1),
     ]
     assert all(f["url_oferta"] == "https://www.magic4ever.cl/rhystic-study-retro-frame" for f in filas)
+
+
+# ---------- Consulta al buscador ----------
+
+@pytest.mark.parametrize("carta, consulta", [
+    # Medido el 2026-10-02 en magic4ever: "Sign in Blood" 32 s de servidor,
+    # "Sign Blood" 0,7 s, con las mismas coincidencias arriba.
+    ("Sign in Blood", "Sign Blood"),
+    ("Sword of Hearth and Home", "Sword Hearth Home"),
+    ("The One Ring", "One Ring"),
+    ("Mox Opal", "Mox Opal"),
+    # La raíz se corta antes de quitar palabras (Búsqueda Amplia, CLAUDE.md #6).
+    ("Akroma's Memorial", "Akroma"),
+    ("Teferi, Hero of Dominaria", "Teferi"),
+    # Un token va pelado y también sin palabras vacías.
+    ("On an Adventure Token", "Adventure"),
+    ("Bird Token", "Bird"),
+])
+def test_la_consulta_saca_las_palabras_que_calzan_con_todo_el_catalogo(carta, consulta):
+    assert JumpsellerExtractor._consulta_busqueda(carta) == consulta
+
+
+def test_un_nombre_hecho_solo_de_palabras_vacias_se_busca_tal_cual():
+    assert JumpsellerExtractor._consulta_busqueda("The") == "The"
+
+
+# ---------- Paginación ----------
+
+def _listado(nombres):
+    """Una página del listado de gamequest (títulos con atributos: sin ficha)."""
+    return "".join(
+        f'<article><a href="/p{i}"></a><div class="product-block__name">{n}</div>'
+        f'<div class="product-block__price">$1.000</div></article>'
+        for i, n in enumerate(nombres)
+    )
+
+
+def _paginas_pedidas(monkeypatch, pagina_1):
+    import asyncio
+
+    pedidas = []
+
+    class Respuesta:
+        def __init__(self, text):
+            self.text = text
+
+    async def _get_falso(self, client, url, max_retries=None):
+        pedidas.append(url)
+        return Respuesta(pagina_1 if url.endswith("page=1") else _listado(["Otra Cosa"] * 40))
+
+    async def _sin_pausa(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(JumpsellerExtractor, "_get_with_retry", _get_falso)
+    monkeypatch.setattr(asyncio, "sleep", _sin_pausa)
+    asyncio.run(JumpsellerExtractor(delay_entre_peticiones=0)._fetch_single_card(None, "https://gamequest.cl", "Sol Ring"))
+    return len(pedidas)
+
+
+def test_no_pide_la_pagina_siguiente_si_las_coincidencias_terminan_antes_de_la_cola(monkeypatch):
+    # Como "Spirit Token" en magic4ever: salteadas, pero la última en la 24 de 40.
+    nombres = ["Otra Cosa"] * 40
+    nombres[1] = nombres[24] = "Sol Ring | Inglés | NM | PIP"
+    assert _paginas_pedidas(monkeypatch, _listado(nombres)) == 1
+
+
+def test_pide_la_pagina_siguiente_si_hay_coincidencias_en_la_cola(monkeypatch):
+    nombres = ["Otra Cosa"] * 40
+    nombres[35] = "Sol Ring | Inglés | NM | PIP"
+    assert _paginas_pedidas(monkeypatch, _listado(nombres)) == 2

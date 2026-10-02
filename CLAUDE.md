@@ -316,9 +316,9 @@ Jumpseller no tiene API pública de storefront: `/api/products` exige credencial
 administrador y no existe `/products.json`, así que se parsea el HTML del listado con
 BeautifulSoup. Su buscador hace **OR** entre las palabras ("Sol Ring" devuelve 120 páginas
 de cualquier cosa con "sol" o "ring"), pero ordena por relevancia y agrupa las coincidencias
-exactas al principio: por eso se pagina mientras la página aporte coincidencias y se corta
-en la primera que no aporte ninguna. Los precios vienen ya formateados en pesos
-(`$2.000`), nunca en centésimas.
+exactas al principio: por eso solo se pide la página siguiente si hubo una coincidencia en
+los últimos `COLA_PARA_SEGUIR` (10) bloques de la actual. Los precios vienen ya formateados
+en pesos (`$2.000`), nunca en centésimas.
 
 **magic4ever publica cada carta como UN producto con variantes** (Lenguaje / Acabado /
 Condición), cada una con su precio y su stock, y el listado solo muestra el mínimo
@@ -354,6 +354,27 @@ De ahí salen las dos decisiones del extractor:
 Ojo al medir: el buscador cachea la consulta repetida, así que golpear mil veces el mismo
 `q=Sol+Ring` no reproduce nada. Con consultas distintas el `x-runtime` del servidor llega a
 15-18 s en magic4ever. No manda `Retry-After` (es OpenResty con `limit_req`).
+
+**Jumpseller se aceleró igual que Shopify: pidiendo menos.** magic4ever tardaba el doble que
+cualquier otra tienda (31,7 min el 2026-10-01, contra 15,6 de gamequest), y no por las
+fichas (~1 s cada una) sino por el **buscador**, que tarda en proporción a cuántos productos
+calzan con cada palabra de la consulta. Medido el 2026-10-02 (`x-runtime`): `in` 33 s
+(33.016 productos), `of` 11 s, `the` 10 s, contra 0,7 s de `Opal`; `Sign in Blood` tardaba
+32 s y `Sign Blood` 0,7 s. Las comillas no ayudan (`"Sign in Blood"`: 32 s). De ahí dos
+cambios en `JumpsellerExtractor`:
+* **La consulta va sin palabras vacías** (`_PALABRAS_VACIAS`, en `_consulta_busqueda`), una
+  vez cortada la raíz. Como la búsqueda hace OR, quitar una palabra que está en todo el
+  catálogo no pierde nada: sobre las 157 cartas de la wishlist, en las dos tiendas, la
+  consulta nueva encontró **exactamente** los mismos productos que la vieja.
+* **La página siguiente se pide solo si el grupo de coincidencias llega a la cola**
+  (`COLA_PARA_SEGUIR` = 10 bloques). Antes bastaba con una coincidencia en cualquier lugar, y
+  en esa misma medición eso pidió 76 páginas extra en magic4ever y 15 en gamequest sin que
+  ninguna trajera una coincidencia. No se mira solo el último bloque porque las coincidencias
+  no son contiguas: `Spirit Token` las tiene salteadas hasta la posición 24 de 40.
+Con los dos cambios, el extractor real recorrió la wishlist completa de magic4ever en
+**14,7 min** (31,7 el 2026-10-01; 43,8 en la corrida del 2026-10-02, con 21 `ReadTimeout`
+de búsquedas que el servidor no alcanzaba a responder en 25 s). Comparado contra esa corrida:
+ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por timeout).
 
 ### Regla crítica del filtro local: igualdad exacta, jamás subcadena
 
