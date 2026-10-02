@@ -105,3 +105,40 @@ def test_ejecutar_corrida_escribe_el_log_y_devuelve_el_codigo(tmp_path):
     assert "Corrida programada lanzada" in contenido
     assert f"cwd {tmp_path}" in contenido
     assert "Terminó con código 3" in contenido
+
+
+# --- Bot de Telegram --------------------------------------------------------
+
+def test_el_bot_corre_sin_ventana_y_con_guardian_que_no_despierta_el_equipo(tmp_path):
+    venv = tmp_path / "venv"
+    venv.mkdir()
+    (venv / "python.exe").touch()
+    (venv / "pythonw.exe").touch()
+
+    script = programacion.script_registrar_bot(python=str(venv / "python.exe"), raiz=tmp_path)
+
+    # pythonw: con python.exe quedaría una consola abierta todo el día.
+    assert f"-Execute '{venv / 'pythonw.exe'}'" in script
+    assert f"-Argument '\"{tmp_path / 'scripts' / 'bot_telegram.py'}\" --servicio'" in script
+    assert f"-WorkingDirectory '{tmp_path}'" in script
+    # El guardián: un disparo repetido que no hace nada si el bot ya corre.
+    assert f"-RepetitionInterval (New-TimeSpan -Minutes {programacion.MINUTOS_GUARDIAN_BOT})" in script
+    assert "-MultipleInstances IgnoreNew" in script
+    assert "-ExecutionTimeLimit ([TimeSpan]::Zero)" in script
+    assert "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries" in script
+    # Despertar el equipo cada cinco minutos sería tenerlo despierto siempre.
+    assert "WakeToRun" not in script
+    # Reinstalar reemplaza la instancia vieja, que seguiría con el código anterior.
+    assert script.index("Stop-ScheduledTask") < script.index("Start-ScheduledTask")
+
+
+def test_sin_pythonw_usa_el_python_normal(tmp_path):
+    script = programacion.script_registrar_bot(python=str(tmp_path / "python.exe"), raiz=tmp_path)
+    assert f"-Execute '{tmp_path / 'python.exe'}'" in script
+
+
+def test_quitar_detiene_antes_de_eliminar():
+    """Eliminar la tarea no mata el proceso: el bot seguiría escuchando huérfano."""
+    script = programacion.script_quitar(programacion.NOMBRE_TAREA_BOT)
+    assert script.index("Stop-ScheduledTask") < script.index("Unregister-ScheduledTask")
+    assert f"'{programacion.NOMBRE_TAREA_BOT}'" in script

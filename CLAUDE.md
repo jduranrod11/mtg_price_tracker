@@ -27,6 +27,7 @@ uv run scripts/programar_corrida.py   # Corrida diaria en el Programador de tare
 uv run scripts/enviar_alertas.py      # Alertas por Telegram de la última corrida (--prueba, --ver)
 uv run main.py --forzar               # Corre aunque haya una corrida `en_curso` (si se sabe que murió)
 uv run scripts/buscar_carta.py "Dwight Schrute, Hay King"  # Una carta en todas las tiendas, sin wishlist ni base
+uv run scripts/bot_telegram.py --instalar  # Bot que busca la carta que se le escribe (--estado, --quitar)
 ```
 
 El pipeline también se dispara desde el dashboard (pestaña *Actualizar precios*), que corre
@@ -60,6 +61,8 @@ exactamente el mismo `main.py` como subproceso.
 | `src/alertas.py` | Alertas por Telegram al cerrar la corrida: qué cambió contra el snapshot anterior |
 | `src/busqueda.py` | Búsqueda puntual de una carta en todas las tiendas, sin wishlist y sin escribir en la base |
 | `scripts/buscar_carta.py` | Consola de la búsqueda puntual (`--tienda`, `--todas`, `--canasta`) |
+| `src/bot_telegram.py` | Bot de Telegram: recibe el nombre de una carta y responde con la búsqueda puntual |
+| `scripts/bot_telegram.py` | Consola del bot: instalarlo como tarea, su estado, o escuchar en primer plano |
 | `src/db/veredictos.py` | Si una publicación es o no una impresión concreta, según el usuario (`dim_oferta_impresion`) |
 | `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones |
 | `src/identidad_tokens.py` | Quién es cada token según Scryfall y en qué impresiones existe |
@@ -1142,6 +1145,8 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
   porque la edición sola no distingue la #214 de la #2165. Volver a "automático" borra la
   fila. Primer caso real (2026-09-30): paytowin `heliod-sun-crowned-secret-lair-drop-series`
   es la #214 y cardnexus `heliod-sun-crowned-5` es la #2165.
+* **Por Telegram, escribiéndole el nombre al bot** (`src/bot_telegram.py`, ver *Bot de
+  Telegram* más abajo): la misma `buscar_carta`, respondida en un mensaje.
 * **En el dashboard es la pestaña *Buscar carta*** (`render_busqueda_carta`). La búsqueda se
   separa en `extraer` (red, ~10-60 s) y `medir` (local): la extracción se guarda en la
   sesión y la medición se rehace en cada rerun, así que un veredicto o los sliders de la
@@ -1157,6 +1162,45 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
   * El dashboard importa el módulo como `busqueda_puntual` (no `busqueda`, que es una
     variable local del gestor de la wishlist) y lo llama por atributo, que es lo que permite
     a `tests/test_dashboard_busqueda.py` reemplazar Scryfall y las tiendas.
+
+### Bot de Telegram: buscar una carta desde el teléfono
+
+`src/bot_telegram.py` escucha al mismo bot de las alertas: se le escribe el nombre de una
+carta ("Sol Ring", o el alterno "Dwight Schrute, Hay King") y responde con la mejor compra,
+las ofertas por costo real, las de impresión dudosa y la referencia de Card Kingdom. Es
+`buscar_carta` tal cual (Scryfall, extractores, Dólar Efectivo), así que **no escribe en
+la base** y convive con una corrida en curso. Decisiones que conviene no deshacer:
+* **Long polling (`getUpdates`), no webhook.** El webhook pide una URL pública con HTTPS
+  apuntando a este equipo; el long polling solo sale hacia Telegram, como las alertas.
+* **Responde solo mientras el equipo está despierto.** Suspendido, el proceso está
+  congelado; Telegram retiene los mensajes (hasta 24 h) y el bot los responde al
+  despertar, avisando hace cuánto se pidió. No se despierta el equipo para escuchar.
+* **Solo atiende al `chat_id` de `telegram.env`.** Cualquiera puede encontrar un bot, y
+  cada búsqueda sale a once tiendas: un desconocido no puede usar este equipo contra
+  ellas. Los mensajes ajenos se ignoran sin respuesta y quedan como WARNING.
+* **Una búsqueda a la vez.** Dos en paralelo duplican la carga sobre las mismas tiendas
+  (Arquitectura #5); lo que llega mientras tanto espera en la cola de Telegram.
+* **El mensaje se confirma después de responderlo** (el `offset` va en el pedido
+  siguiente): si el proceso muere a mitad de una búsqueda, al volver la repite.
+* Una búsqueda que revienta se contesta con el tipo del error y el bot sigue; un 401
+  (token inválido) sí lo detiene, porque reintentar no lo arregla. Un 409 es otra
+  instancia escuchando con el mismo token (la tarea y una consola a la vez).
+* **Lo mantiene vivo una tarea del Programador** (`MTG Price Tracker - Bot`,
+  `script_registrar_bot` en `src/programacion.py`), separada de la corrida diaria:
+  - Disparo **cada 5 minutos** con `-MultipleInstances IgnoreNew` como guardián: si el
+    bot corre, el disparo no hace nada; si murió, vuelve. Un disparo `-AtLogOn` no
+    relanzaría tras una caída y además exige administrador.
+  - **Sin `-WakeToRun`** (sería tener el equipo siempre despierto), sin tope de duración
+    y con `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`: por defecto el
+    Programador no lanza tareas con batería y mata las que corren al desenchufar.
+  - Corre con **`pythonw.exe`**, sin consola, y la salida va a `bot_telegram.log` (se
+    acumula entre reinicios, con tope de 5 MB). La redirección se hace **antes** de
+    importar `src`, porque el logger toma `sys.stdout` al crearse y con `pythonw` es None.
+  - Reinstalar (`--instalar`) detiene la instancia vieja y lanza la nueva: después de
+    cambiar el código hay que hacerlo, o sigue corriendo el código anterior.
+* `escuchar()` baja a WARNING los loggers de los extractores (el avance por carta es ruido
+  acá), y eso vale para todo el proceso: las pruebas lo neutralizan para no romper las que
+  leen el avance del log.
 
 ## Base de datos y migraciones
 * Esquema en estrella: `fact_precios` (hechos) + `dim_cartas` / `dim_tiendas` (dimensiones).

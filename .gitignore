@@ -26,6 +26,8 @@ ultima_ejecucion.log
 ultima_corrida_programada.log
 # Salida del asistente del pase lanzado desde el dashboard
 ultima_renovacion.log
+# Salida del bot de Telegram corriendo como tarea (sin consola)
+bot_telegram.log
 # Configuración del bot de Telegram (secreto, por máquina)
 telegram.env
 debug_search.html

@@ -126,17 +126,20 @@ def script_registrar(hora: str, python: Optional[str] = None, raiz: Optional[Pat
     ])
 
 
-def script_quitar() -> str:
-    return (
-        f"Unregister-ScheduledTask -TaskName {_entre_comillas(NOMBRE_TAREA)} "
-        "-Confirm:$false -ErrorAction SilentlyContinue"
-    )
+def script_quitar(nombre: str = NOMBRE_TAREA) -> str:
+    # Stop antes de Unregister: quitar la tarea no mata el proceso que lanzó,
+    # y el bot quedaría escuchando sin nada que lo administre.
+    return "\n".join([
+        f"Stop-ScheduledTask -TaskName {_entre_comillas(nombre)} -ErrorAction SilentlyContinue",
+        f"Unregister-ScheduledTask -TaskName {_entre_comillas(nombre)} "
+        "-Confirm:$false -ErrorAction SilentlyContinue",
+    ])
 
 
-def script_estado() -> str:
+def script_estado(nombre: str = NOMBRE_TAREA) -> str:
     """Devuelve un JSON con el estado de la tarea, o nada si no existe."""
     return "\n".join([
-        f"$t = Get-ScheduledTask -TaskName {_entre_comillas(NOMBRE_TAREA)} -ErrorAction SilentlyContinue",
+        f"$t = Get-ScheduledTask -TaskName {_entre_comillas(nombre)} -ErrorAction SilentlyContinue",
         "if ($t) {",
         "  $i = $t | Get-ScheduledTaskInfo",
         "  [pscustomobject]@{",
@@ -209,12 +212,12 @@ def quitar() -> None:
     logger.info(f"Tarea '{NOMBRE_TAREA}' eliminada.")
 
 
-def estado_tarea() -> EstadoTarea:
+def estado_tarea(nombre: str = NOMBRE_TAREA) -> EstadoTarea:
     """Estado de la tarea; `existe=False` si no está registrada o no es Windows."""
     if not _es_windows():
         return EstadoTarea(existe=False)
     try:
-        return interpretar_estado(_powershell(script_estado()))
+        return interpretar_estado(_powershell(script_estado(nombre)))
     except (RuntimeError, ValueError) as e:
         logger.warning(f"No se pudo consultar la tarea programada: {e}")
         return EstadoTarea(existe=False)
@@ -241,3 +244,85 @@ def ejecutar_corrida(
         proceso = subprocess.run(comando, cwd=str(cwd), stdout=log, stderr=subprocess.STDOUT)
         log.write(f"=== Terminó con código {proceso.returncode} ===\n")
     return proceso.returncode
+
+
+# --- Bot de Telegram --------------------------------------------------------
+#
+# El bot (`src/bot_telegram.py`) sí es un proceso residente: tiene que estar
+# escuchando para responder. Lo administra una segunda tarea, distinta de la
+# corrida diaria, porque su ciclo de vida no se parece en nada.
+
+NOMBRE_TAREA_BOT = "MTG Price Tracker - Bot"
+
+# Cada cuánto el Programador de tareas intenta lanzarlo. Con
+# `-MultipleInstances IgnoreNew` el disparo no hace nada si el bot ya corre, así
+# que funciona como guardián: arranca solo al iniciar sesión y, si el proceso
+# muere, vuelve en a lo sumo estos minutos. Un disparo `-AtLogOn` haría lo
+# primero pero no lo segundo, y además exige permisos de administrador.
+MINUTOS_GUARDIAN_BOT = 5
+
+# Salida del bot: en el modo de la tarea no hay consola (`pythonw.exe`), así
+# que stdout y stderr van acá. Se acumula entre reinicios para no perder la
+# traza de una caída, con tope de tamaño (`scripts/bot_telegram.py`).
+LOG_BOT = RAIZ_PROYECTO / "bot_telegram.log"
+
+
+def _pythonw(python: Optional[str] = None) -> str:
+    """El intérprete sin ventana junto al de la venv; si no está, el normal.
+
+    Con `python.exe` la tarea abriría una consola que queda a la vista todo
+    el día mientras el bot escucha.
+    """
+    ruta = Path(python or sys.executable)
+    sin_ventana = ruta.with_name("pythonw.exe")
+    return str(sin_ventana if sin_ventana.exists() else ruta)
+
+
+def script_registrar_bot(python: Optional[str] = None, raiz: Optional[Path] = None) -> str:
+    """El script de PowerShell que crea (o reemplaza) la tarea del bot y la lanza.
+
+    * Disparo cada `MINUTOS_GUARDIAN_BOT` minutos con `-MultipleInstances
+      IgnoreNew`: el guardián (ver arriba).
+    * **Sin `-WakeToRun`**: despertar el equipo cada cinco minutos para
+      escuchar sería tenerlo despierto siempre. Dormido, Telegram guarda los
+      mensajes y el bot los responde al despertar.
+    * `-ExecutionTimeLimit` en cero: sin tope. La corrida diaria tiene tres
+      horas; el bot no termina nunca.
+    * `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`: por defecto el
+      Programador no lanza tareas con batería y mata las que corren al
+      desenchufar, y en un notebook eso apagaría el bot sin aviso.
+    """
+    python = _pythonw(python)
+    raiz = raiz or RAIZ_PROYECTO
+    argumento = f'"{raiz / "scripts" / "bot_telegram.py"}" --servicio'
+    return "\n".join([
+        f"$accion = New-ScheduledTaskAction -Execute {_entre_comillas(python)} "
+        f"-Argument {_entre_comillas(argumento)} "
+        f"-WorkingDirectory {_entre_comillas(str(raiz))}",
+        "$disparo = New-ScheduledTaskTrigger -Once -At (Get-Date) "
+        f"-RepetitionInterval (New-TimeSpan -Minutes {MINUTOS_GUARDIAN_BOT})",
+        "$ajustes = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew "
+        "-ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries",
+        f"Register-ScheduledTask -TaskName {_entre_comillas(NOMBRE_TAREA_BOT)} -Action $accion "
+        "-Trigger $disparo -Settings $ajustes -Force "
+        f"-Description {_entre_comillas('Bot de Telegram del MTG Price Tracker: busca una carta cuando se la escriben.')} "
+        "| Out-Null",
+        # Reemplazar la tarea no mata la instancia anterior, que seguiría con el
+        # código viejo: se la detiene y se lanza la nueva de inmediato.
+        f"Stop-ScheduledTask -TaskName {_entre_comillas(NOMBRE_TAREA_BOT)} -ErrorAction SilentlyContinue",
+        f"Start-ScheduledTask -TaskName {_entre_comillas(NOMBRE_TAREA_BOT)}",
+    ])
+
+
+def registrar_bot() -> None:
+    """Crea o reemplaza la tarea del bot y lo deja corriendo."""
+    _exigir_windows()
+    _powershell(script_registrar_bot())
+    logger.info(f"Tarea '{NOMBRE_TAREA_BOT}' registrada y lanzada.")
+
+
+def quitar_bot() -> None:
+    """Detiene el bot y elimina su tarea."""
+    _exigir_windows()
+    _powershell(script_quitar(NOMBRE_TAREA_BOT))
+    logger.info(f"Tarea '{NOMBRE_TAREA_BOT}' eliminada.")
