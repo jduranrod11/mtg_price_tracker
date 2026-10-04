@@ -28,6 +28,7 @@ from src.db import corrida_en_curso, listar_tiendas, normalizar_url
 from src.extractors.cardkingdom import ARCHIVO_CLEARANCE, HORAS_VIDA_PASE, leer_pase
 from src.programacion import LOG_CORRIDA_PROGRAMADA, NOMBRE_TAREA, estado_tarea
 from src.progreso import analizar_log, marcar_pendientes
+import src.runner as runner
 from src.runner import (
     HORAS_FRESCURA_CK,
     EstadoEjecucion,
@@ -294,7 +295,7 @@ def avance_corrida(cache: CacheDatos = Depends(obtener_cache)) -> dict:
     externa = _corrida_externa(cache)
 
     if externa is not None:
-        lineas = _leer_lineas(LOG_CORRIDA_PROGRAMADA)
+        lineas = _leer_lineas(_log_de_corrida_externa())
         nombres = [t["nombre"] for t in _tiendas(cache) if t["activa"]]
         origen = "externa"
     else:
@@ -329,6 +330,19 @@ def avance_corrida(cache: CacheDatos = Depends(obtener_cache)) -> dict:
         "log": lineas[-LINEAS_LOG:],
         "lineas_log": len(lineas),
     }
+
+
+def _log_de_corrida_externa():
+    """El log que está escribiendo la corrida viva que esta API no lanzó.
+
+    Suele ser la programada, pero también puede ser una que lanzó esta misma
+    API antes de reiniciarse (sigue viva: es otro proceso) y que escribe en el
+    log de la interfaz. Manda el que se modificó más recientemente.
+    """
+    candidatos = [r for r in (LOG_CORRIDA_PROGRAMADA, runner.LOG_ULTIMA_EJECUCION) if r.exists()]
+    if not candidatos:
+        return LOG_CORRIDA_PROGRAMADA
+    return max(candidatos, key=lambda r: r.stat().st_mtime)
 
 
 def _leer_lineas(ruta) -> List[str]:

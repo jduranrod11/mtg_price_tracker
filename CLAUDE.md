@@ -8,8 +8,9 @@ cuántos pesos se están pagando por cada dólar de valor de mercado de la carta
 
 Flujo completo: `dim_wishlist` + `dim_tasa_cambio` (configuración en la base) → `src/pipeline.py`
 (extracción → carga) → `fact_precios` → `src/analytics/dolar_efectivo.py` (única fuente de la
-lógica de negocio) → `dashboard.py` y `reporte_oportunidades.py`. `main.py` solo dispara el
-pipeline: ya no contiene configuración.
+lógica de negocio) → la **app web** (`src/api/` + `web/`) y `reporte_oportunidades.py`.
+`main.py` solo dispara el pipeline: ya no contiene configuración. `dashboard.py` (Streamlit) es
+el front anterior y convive con la app web hasta que se retire (ver *App web*).
 
 ## Comandos
 Todo se ejecuta con `uv` (nunca `python` ni `pip` directo):
@@ -17,7 +18,9 @@ Todo se ejecuta con `uv` (nunca `python` ni `pip` directo):
 ```bash
 uv run main.py                        # Pipeline completo: extracción, carga y reporte del día
 uv run main.py --tienda https://x.cl  # Acota la corrida a esa tienda (se puede repetir)
-uv run streamlit run dashboard.py     # Dashboard
+uv run scripts/servidor.py --abrir    # App web: API + front compilado en http://127.0.0.1:8000
+uv run scripts/servidor.py --compilar # Compila el front (npm ci + build) y arranca
+uv run streamlit run dashboard.py     # Dashboard viejo (Streamlit), mientras dure la migración
 uv run reporte_oportunidades.py       # Solo el reporte Markdown, sobre los datos ya cargados
 uv run pytest -q                      # Suite completa (rápida, sin red)
 uv run alembic upgrade head           # Migraciones de esquema
@@ -30,8 +33,17 @@ uv run scripts/buscar_carta.py "Dwight Schrute, Hay King"  # Una carta en todas 
 uv run scripts/bot_telegram.py --instalar  # Bot que busca la carta que se le escribe (--estado, --quitar)
 ```
 
-El pipeline también se dispara desde el dashboard (pestaña *Actualizar precios*), que corre
-exactamente el mismo `main.py` como subproceso.
+El front vive en `web/` y se maneja con Node (`npm`, desde esa carpeta):
+
+```bash
+npm run dev        # Front en :5173 con recarga en caliente; pasa /api a scripts/servidor.py (:8000)
+npm run build      # Compila a web/dist, que es lo que sirve scripts/servidor.py
+npm test           # Vitest (sin red)
+npx tsc -b         # Chequeo de tipos
+```
+
+El pipeline también se dispara desde la app web (portada y *Actualizar*) y desde el dashboard
+viejo, que corren exactamente el mismo `main.py` como subproceso.
 
 ## Mapa del repositorio
 | Ruta | Rol |
@@ -44,7 +56,14 @@ exactamente el mismo `main.py` como subproceso.
 | `src/extractors/scry_marketplace.py` | Marketplace scry.cl: tabla server-side, decenas de vendedores |
 | `ck_clearance.txt` | Pase de Cloudflare para bajar el pricelist de CK (fuera de git, por máquina) |
 | `src/db/models.py` | Modelos SQLAlchemy: estrella + tablas de configuración |
-| `dashboard.py` | Streamlit: Análisis de Mercado, Buscar carta, Evolución, Actualizar precios y Administración |
+| `src/api/app.py` | App web (FastAPI): arma la API y sirve el front compilado (`web/dist`) |
+| `src/api/cache.py` | Caché de lo que la API lee, invalidado por `PRAGMA data_version` y precalentado |
+| `src/api/rutas/*.py` | Una ruta por área: `operacion` (estado, corrida, pase), `mercado` (carrito, ofertas, optimizador), `evolucion`, `busqueda`, `ajustes`, `imagenes` |
+| `src/api/serializar.py` | De DataFrame a JSON (NaN, numpy, marcas de tiempo) |
+| `scripts/servidor.py` | Levanta la app web en 127.0.0.1 (`--abrir`, `--compilar`, `--puerto`) |
+| `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Evolución, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
+| `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
+| `dashboard.py` | Front anterior (Streamlit), en retiro: mismas cinco áreas que la app web |
 | `src/runner.py` | Dispara y vigila el pipeline y el asistente del pase como subprocesos (para el dashboard) |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |
 | `src/db/wishlist.py` | Catálogo objetivo: lectura y administración de `dim_wishlist` |
@@ -90,7 +109,12 @@ exactamente el mismo `main.py` como subproceso.
   precios ni corre en el pipeline
 * **Base de Datos:** SQLite vía `SQLAlchemy`, esquema en estrella (`fact_precios`, `dim_cartas`, `dim_tiendas`)
 * **Migraciones:** `Alembic`
-* **Frontend / Dashboard:** `Streamlit` (`pandas`, `numpy`)
+* **App web:** `FastAPI` + `uvicorn` (API JSON sobre `src/analytics`) y un front en `web/` con
+  **React + TypeScript + Vite**, `@tanstack/react-query` (caché y sondeo), `react-router-dom`,
+  **Tailwind CSS v4** (tokens de color en `web/src/index.css`, tema claro y oscuro) y
+  `lucide-react` (íconos). Los gráficos son SVG propios (`GraficoLineas.tsx`), sin librería.
+  Compilar el front pide Node.js; servirlo no (lo sirve la misma app de Python).
+* **Dashboard viejo:** `Streamlit` (`pandas`, `numpy`), mientras convivan
 * **Optimización:** `scipy` solo por `scipy.optimize.milp` (HiGHS), para el optimizador de pedido
 * **Pruebas:** `pytest`
 * **Navegador:** `playwright` **solo** en `scripts/renovar_pase.py`, para mintear el pase de
@@ -744,8 +768,12 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
      consulta y ~0,3 s la serie; el dashboard cachea ambas (`load_historial`, `load_serie`) y
      `refrescar_caches()` las invalida.
 
-5. **Imágenes:** las imágenes de las cartas en el dashboard se obtienen en tiempo real desde
-   la API pública de Scryfall, cacheadas 24 h con `st.cache_data`.
+5. **Imágenes:** las imágenes de las cartas se obtienen desde la API pública de Scryfall. En la
+   app web las resuelve el **servidor** (`/api/imagen`, que redirige al CDN `cards.scryfall.io`):
+   los tokens y la impresión exacta necesitan una búsqueda, y la API de Scryfall pide no pasar de
+   ~10 pedidos/s, que una tabla de 150 cartas pidiendo desde el navegador superaría. Van en fila
+   con `PAUSA_ENTRE_PEDIDOS` (0,1 s) y quedan en `cache_imagenes.json` 30 días; una respuesta de
+   respaldo por falla de red no se guarda. En el dashboard viejo, `st.cache_data` de 24 h.
 
 6. **Escrituras desde el dashboard:** la pestaña *Administración* es la única parte de la app
    que escribe, y lo hace **solo** a través de los helpers de `src/db/` (`agregar_a_wishlist`,
@@ -981,6 +1009,60 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
       Telegram corta en 4.096. **El recorte es por líneas enteras**: cortar por caracteres
       partía una etiqueta `<a>` al medio y Telegram rechazaba el mensaje completo con 400, o
       sea que el aviso se perdía entero justo los días con más para contar.
+
+## App web (`src/api/` + `web/`)
+
+Reemplaza al dashboard de Streamlit (migración del 2026-10-04, rama `front-web`). No fue por
+estética solamente: medido sobre la base real, Streamlit tardaba **16 s** en frío y lo volvía a
+pagar cada 60 s (TTL de `st.cache_data`) o tras cualquier guardado en Administración, porque
+`st.tabs` ejecuta las cinco pestañas en cada clic y el historial de 30 días tardaba 13 s solo en
+`marcar_elegibilidad` (asignación fila por fila con `.loc`; vectorizada, 5,5 s → 0,4 s con el
+mismo resultado sobre 162.893 filas). El modelo de datos **no** era el problema: la consulta del
+historial tarda ~2 s.
+
+* **La API no tiene lógica de negocio.** Compone `src/analytics` con los parámetros del front
+  (canasta, tolerancia, filtros), igual que hacía la vista. El semáforo viaja como código
+  (`conveniente`, `mercado`, `sobreprecio`, `sin_referencia`, mapeado desde `EVAL_*`) y no como la
+  etiqueta con emoji: la presentación la decide el front.
+* **Caché sin TTL, invalidado por la base** (`src/api/cache.py`). `PRAGMA data_version` cambia cada
+  vez que **otra** conexión confirma una escritura; una conexión vigía dedicada lo consulta en cada
+  pedido (microsegundos) y, si cambió, se descarta todo. Cubre al pipeline, a la tarea programada,
+  al dashboard viejo y a las escrituras de la propia API (van por otras conexiones del pool). Un
+  hilo vigía mira el número cada 5 s y **precalienta** el snapshot y el resumen de 30 días con los
+  parámetros por defecto: la primera visita tras una corrida encuentra todo listo (el carrito
+  responde en ~0,04 s; en frío, ~4 s). Los resultados parametrizados (serie por canasta y
+  tolerancia, optimizador) se guardan con tope (`MAXIMO_ENTRADAS`).
+* **La portada es el flujo diario**: el carrito ordenado por Dólar Efectivo y, arriba, si los
+  datos están viejos, el paso que toca. `/api/estado` lo decide en `flujo`: el pase hace falta
+  solo si el pricelist en caché pasó las 12 h y el pase no sirve; correr se propone si los precios
+  locales pasan `HORAS_DATOS_VIEJOS` (20 h), si el benchmark pasa `DIAS_BENCHMARK_VIEJO` o si el
+  caché de CK está vencido.
+* **"Renovar pase y actualizar todo" se encadena en el servidor.** `POST /api/pase/renovacion`
+  con `luego_correr` deja un hilo esperando al asistente y lanza la corrida de todas las tiendas
+  activas apenas termina **bien**; si falla o se cancela, no corre. No depende de que el navegador
+  siga abierto, y el sondeo de `/api/estado` repite el chequeo por si el servidor se reinició.
+* **Los subprocesos son los de `src/runner.py`** (un ejecutor por proceso, disparo exclusivo, Reglas
+  #6 y #8). Una corrida viva que esta API no lanzó (la programada, otra consola, o una suya de antes
+  de reiniciarse) se detecta por `corrida_en_curso()` y su avance se lee del log modificado más
+  recientemente entre `ultima_corrida_programada.log` y `ultima_ejecucion.log`: el formato de las
+  líneas es el mismo contrato de `src/progreso.py`.
+* **Buscar carta** guarda la extracción en memoria bajo un id (`/api/busquedas/{id}`) y rehace la
+  medición en cada consulta, como hacía la pestaña vieja: un veredicto o mover la canasta no vuelve
+  a las tiendas. Una extracción a la vez, como el bot. El id va en la URL del front.
+* **Ajustes escribe solo por los helpers de `src/db/`** (Reglas #6). Los `aplicar_cambios_*`
+  nacieron para la grilla de Streamlit (`{posición: cambios}` + filas dibujadas); la API los llama
+  con una sola fila (posición 0), así la validación de rangos sigue en un único lugar. Cada
+  escritura invalida el caché.
+* **Escucha solo en 127.0.0.1**: lanza corridas y abre Chrome en este equipo y no tiene usuarios.
+* **Los parámetros de la vista** (canasta, tolerancia, filtros) se recuerdan en `localStorage`
+  del navegador, no en la base: no son configuración del sistema.
+* **Rutas del front con comodín (`ajustes/*`) usan enlaces absolutos.** En React Router 7 un enlace
+  relativo dentro de una ruta comodín se resuelve contra la URL completa: `tokens` desde
+  `/ajustes/wishlist` llevaba a `/ajustes/wishlist/tokens`. Hay una prueba que lo fija.
+* **Gráficos:** un solo eje Y siempre (dos medidas, dos gráficos), cruz guía con tooltip de todas
+  las series, leyenda y rótulos directos hasta 4 series, y paleta categórica de **orden fijo**
+  (`--serie-1..8`) validada para daltonismo en claro y oscuro. Tres colores del modo claro quedan
+  bajo 3:1 de contraste, por eso los gráficos nunca van sin leyenda ni tabla.
 
 ## Catálogo de cartas y convenciones de nombres
 El catálogo objetivo vive en la tabla **`dim_wishlist`** (`carta_nombre`, `mazo`, `activa`), no
@@ -1262,7 +1344,12 @@ la base** y convive con una corrida en curso. Decisiones que conviene no deshace
 ## Pruebas
 * `uv run pytest -q` no toca la red: los extractores se prueban por sus funciones puras
   (filtros de nombre, parseo de atributos) y la analítica con DataFrames construidos a mano.
-* El dashboard se prueba con `streamlit.testing.v1.AppTest`, apuntado a una base temporal.
+* La API se prueba con `fastapi.testclient.TestClient` sobre una base temporal sembrada por el
+  propio pipeline (`tests/test_api*.py`), con `crear_app(engine=..., vigilar=False, web_dist=None)`
+  y los subprocesos, el pase y el Programador de tareas reemplazados como en las pruebas del
+  dashboard. El front, con Vitest + Testing Library (`npm test` en `web/`, sin red: `fetch` se
+  reemplaza).
+* El dashboard viejo se prueba con `streamlit.testing.v1.AppTest`, apuntado a una base temporal.
   **Ningún test puede importar `dashboard` como módulo:** eso ejecuta el script de Streamlit
   fuera de un runtime y deja contexto de formulario colgando, que después revienta los
   `AppTest` del mismo archivo con `StreamlitInvalidFormCallbackError`. Por eso la lógica que
@@ -1284,10 +1371,21 @@ la base** y convive con una corrida en curso. Decisiones que conviene no deshace
   anti-bloqueo y las reglas de negocio se documentan en el punto donde viven.
 * **Higiene del repositorio:** no versionar artefactos que se regeneran en cada corrida
   (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `tracker.log`,
-  `ultima_corrida_programada.log`, `ultima_renovacion.log`, HTML de depuración).
-  Van en `.gitignore`.
+  `ultima_corrida_programada.log`, `ultima_renovacion.log`, `cache_imagenes.json`, HTML de
+  depuración, y en `web/` el build `dist/` y `node_modules/`). Van en `.gitignore`.
 
 ## Deuda conocida (actualizar al resolverla)
+* **El dashboard de Streamlit sigue en el repo** mientras se valida la app web, que ya cubre todo
+  lo que él hacía. Al retirarlo se van `dashboard.py`, sus tres archivos de prueba
+  (`test_dashboard_*.py`), la dependencia `streamlit` y las menciones a "pestaña" de este archivo.
+  Mientras convivan, cada uno tiene su propio ejecutor de subprocesos: la exclusividad de la
+  corrida la garantiza `dim_ejecucion` (Reglas #8), pero dos renovaciones del pase lanzadas desde
+  los dos fronts a la vez no se verían entre sí.
+* **Una tienda desactivada sigue compitiendo con su último snapshot.** `activa=False` la saca de las
+  corridas, pero la consulta vigente toma la última corrida sana de cada tienda sin mirar el flag:
+  el 2026-10-04 huntercardtcg (desactivada, datos de hace 45 días) todavía ganaba cartas en el
+  carrito y en el optimizador (`Fog`). Decidir si el ranking debe ignorar las tiendas inactivas es
+  una regla de negocio y queda para el usuario.
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
   a propósito para no tocar el filtro de Shopify ya validado.
 * **huntercardtcg.com responde 200 con lista vacía** para casi toda consulta: su catálogo o

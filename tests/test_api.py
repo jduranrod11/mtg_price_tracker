@@ -9,7 +9,7 @@ no depender de la máquina donde corre la suite.
 import sqlite3
 import sys
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -448,3 +448,32 @@ def test_la_salud_diagnostica_cada_tienda(base, entorno):
 
     assert {t["tienda"] for t in salud["tiendas"]} == {"catlotus.cl", "paytowin.cl", "cardkingdom.com"}
     assert salud["por_dia"][0]["catlotus.cl"] == pytest.approx(0.5)
+
+
+def test_una_corrida_viva_que_la_api_no_conoce_se_sigue_por_su_log(base, entorno, monkeypatch):
+    """La API se reinició con una corrida suya en marcha: la ve por `dim_ejecucion`."""
+    import os
+
+    from src.db.ejecuciones import abrir_ejecucion
+    import src.api.rutas.operacion as operacion
+
+    _, runner = entorno
+    engine, Sesion, tmp_path = base
+    programada = tmp_path / "programada.log"
+    programada.write_text("vieja\n", encoding="utf-8")
+    monkeypatch.setattr(operacion, "LOG_CORRIDA_PROGRAMADA", programada)
+    runner.LOG_ULTIMA_EJECUCION.write_text(
+        "2026-10-04 10:00:00 | INFO | [catlotus.cl] Buscando (1/2): 'Defile'\n", encoding="utf-8"
+    )
+    os.utime(programada, (1, 1))
+    with _cliente(base, entorno) as cliente:
+        with Sesion() as sesion:
+            abrir_ejecucion(sesion, datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S"),
+                            tasa_usd_clp=1000.0, tiendas_pedidas=3)
+        avance = cliente.get("/api/corridas/actual").json()
+        relanzar = cliente.post("/api/corridas", json={"tiendas": None})
+
+    assert avance["corriendo"] is True and avance["origen"] == "externa"
+    catlotus = next(t for t in avance["tiendas"] if t["nombre"] == "catlotus.cl")
+    assert catlotus["estado"] == "buscando"
+    assert relanzar.status_code == 409
