@@ -195,3 +195,22 @@ export function Segmentado<T extends string>({ opciones, valor, alCambiar, etiqu
     </div>
   )
 }
+
+/** Interruptor encendido/apagado. */
+export function Interruptor({ activo, alCambiar, etiqueta, deshabilitado }: {
+  activo: boolean; alCambiar: (v: boolean) => void; etiqueta: string; deshabilitado?: boolean
+}) {
+  return (
+    <button
+      type="button" role="switch" aria-checked={activo} aria-label={etiqueta} title={etiqueta}
+      disabled={deshabilitado}
+      onClick={() => alCambiar(!activo)}
+      className={clsx(
+        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition disabled:opacity-50',
+        activo ? 'bg-acento' : 'bg-borde',
+      )}
+    >
+      <span className={clsx('inline-block size-4 rounded-full bg-white shadow transition', activo ? 'translate-x-4.5' : 'translate-x-0.5')} />
+    </button>
+  )
+}

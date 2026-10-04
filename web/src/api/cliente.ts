@@ -46,6 +46,8 @@ export const api = {
   post: <T>(ruta: string, cuerpo?: unknown) =>
     pedir<T>(ruta, { method: 'POST', body: JSON.stringify(cuerpo ?? {}) }),
   delete: <T>(ruta: string) => pedir<T>(ruta, { method: 'DELETE' }),
+  enviar: <T>(metodo: string, ruta: string, cuerpo?: unknown) =>
+    pedir<T>(ruta, { method: metodo, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) }),
 }
 
 export function urlImagen(carta: string, edicion?: string | null, version: 'small' | 'normal' = 'normal'): string {

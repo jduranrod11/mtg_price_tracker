@@ -1,0 +1,205 @@
+"""Ajustes desde la API web (`src/api/rutas/ajustes.py`).
+
+Cada escritura pasa por los helpers de `src/db/` (Reglas #6); acá se fija que
+la API los use con la fila correcta y que el carrito vea el cambio al instante.
+"""
+
+from datetime import datetime, timezone
+
+import pytest
+
+from src.db import MODALIDADES, listar_entregas, listar_wishlist
+from src.db.models import OfertaExcluida, Tienda, TokenImpresion, VendedorEntrega
+from tests.test_api import _cliente, base, entorno  # noqa: F401  (fixtures)
+
+
+def test_agregar_una_carta_y_un_token(base, entorno):
+    with _cliente(base, entorno) as cliente:
+        carta = cliente.post("/api/ajustes/wishlist", json={"nombre": "Swords to Plowshares", "mazo": "Nuevo"})
+        token = cliente.post("/api/ajustes/wishlist", json={"nombre": "Bird", "tipo": "token", "generado_por": "Swan Song"})
+        repetida = cliente.post("/api/ajustes/wishlist", json={"nombre": "Defile", "mazo": "Otro"})
+        lista = cliente.get("/api/ajustes/wishlist").json()
+
+    assert carta.status_code == 201 and carta.json() == {"nombre": "Swords to Plowshares", "ya_estaba": False}
+    # El token queda canonizado con la marca, que es lo que activa su filtro.
+    assert token.json()["nombre"] == "Bird Token"
+    assert repetida.json()["ya_estaba"] is True
+    assert "Nuevo" in lista["mazos"]
+    assert lista["activas"] == 4
+
+
+def test_una_barra_simple_se_rechaza(base, entorno):
+    with _cliente(base, entorno) as cliente:
+        respuesta = cliente.post("/api/ajustes/wishlist", json={"nombre": "Fire / Ice"})
+    assert respuesta.status_code == 422
+    assert "//" in respuesta.json()["detail"]
+
+
+def test_desactivar_una_carta_la_saca_del_carrito(base, entorno):
+    engine, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        assert len(cliente.get("/api/carrito").json()["cartas"]) == 2
+        cartas = cliente.get("/api/ajustes/wishlist").json()["cartas"]
+        defile = next(c for c in cartas if c["carta_nombre"] == "Defile")
+        cliente.patch(f"/api/ajustes/wishlist/{defile['id']}", json={"activa": False})
+        carrito = cliente.get("/api/carrito").json()
+        cliente.patch(f"/api/ajustes/wishlist/{defile['id']}", json={"activa": True})
+        de_vuelta = cliente.get("/api/carrito").json()
+
+    assert [c["carta"] for c in carrito["cartas"]] == ["Sol Ring"]
+    assert len(de_vuelta["cartas"]) == 2
+    with Sesion() as sesion:
+        # Reactivarla le devuelve su mazo.
+        fila = next(w for w in listar_wishlist(sesion) if w.carta_nombre == "Defile")
+        assert fila.mazo == "Sheoldred, the Apocalypse"
+
+
+def test_importar_un_mazo_pegado(base, entorno):
+    texto = "Commander\n1 Frodo, Adventurous Hobbit\nDeck\n1 Sol Ring\n1 Forest\nSideboard\n1 Naturalize"
+    with _cliente(base, entorno) as cliente:
+        vista = cliente.post("/api/ajustes/mazos", json={"texto": texto, "nombre": "Frodo"}).json()
+        secciones = {s["clave"]: s for s in vista["secciones"]}
+        resultado = cliente.post(
+            f"/api/ajustes/mazos/{vista['id']}/importar",
+            json={"secciones": ["comandante", "mainboard"], "nombre_mazo": "Frodo"},
+        ).json()
+        de_nuevo = cliente.post(
+            f"/api/ajustes/mazos/{vista['id']}/importar", json={"secciones": ["mainboard"], "nombre_mazo": "Frodo"},
+        )
+
+    assert secciones["comandante"]["por_defecto"] and not secciones["sideboard"]["por_defecto"]
+    assert resultado["agregadas"] == ["Frodo, Adventurous Hobbit"]
+    assert resultado["ya_estaban"] == ["Sol Ring"]
+    assert resultado["omitidas"] == ["Forest"]
+    assert de_nuevo.status_code == 404
+
+
+def test_un_enlace_que_no_es_de_moxfield_ni_archidekt(base, entorno):
+    with _cliente(base, entorno) as cliente:
+        respuesta = cliente.post("/api/ajustes/mazos", json={"url": "https://example.com/mazo"})
+    assert respuesta.status_code == 422
+
+
+def test_las_condiciones_de_una_tienda_se_validan_y_mueven_el_costo(base, entorno):
+    with _cliente(base, entorno) as cliente:
+        tiendas = {t["nombre"]: t for t in cliente.get("/api/ajustes/tiendas").json()}
+        paytowin = tiendas["paytowin.cl"]["id"]
+        mala = cliente.patch(f"/api/ajustes/tiendas/{paytowin}", json={"comision_pct": 500})
+        buena = cliente.patch(f"/api/ajustes/tiendas/{paytowin}", json={"descuento_pct": 10, "descuento_nota": "CODIGO"})
+        sol_ring = next(c for c in cliente.get("/api/carrito").json()["cartas"] if c["carta"] == "Sol Ring")
+        estado = cliente.get("/api/estado").json()
+
+    assert mala.status_code == 422
+    assert buena.json()["descuento_pct"] == 10
+    assert sol_ring["precio_total"] == pytest.approx(1350)
+    assert estado["promociones"] == [{"tienda": "paytowin.cl", "pct": 10.0, "nota": "CODIGO"}]
+
+
+def test_desactivar_una_tienda(base, entorno):
+    engine, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        catlotus = next(t for t in cliente.get("/api/ajustes/tiendas").json() if t["nombre"] == "catlotus.cl")
+        cliente.patch(f"/api/ajustes/tiendas/{catlotus['id']}", json={"activa": False})
+    with Sesion() as sesion:
+        assert sesion.get(Tienda, catlotus["id"]).activa is False
+
+
+def test_alta_edicion_y_baja_de_una_entrega(base, entorno):
+    engine, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        tiendas = {t["nombre"]: t["id"] for t in cliente.get("/api/ajustes/tiendas").json()}
+        cliente.post("/api/ajustes/entregas", json={
+            "tienda_id": tiendas["paytowin.cl"], "modalidad": "envio_domicilio", "costo": 3000, "preferida": True,
+        })
+        listado = cliente.get("/api/ajustes/entregas").json()
+        entrega = listado["entregas"][0]
+        sol_ring = next(c for c in cliente.get("/api/carrito").json()["cartas"] if c["carta"] == "Sol Ring")
+        negativo = cliente.patch(f"/api/ajustes/entregas/{entrega['id']}", json={"costo": -1})
+        cliente.patch(f"/api/ajustes/entregas/{entrega['id']}", json={"gratis_desde": 1000})
+        gratis = next(c for c in cliente.get("/api/carrito").json()["cartas"] if c["carta"] == "Sol Ring")
+        cliente.delete(f"/api/ajustes/entregas/{entrega['id']}")
+
+    assert listado["modalidades"] == MODALIDADES
+    assert "paytowin.cl" not in listado["sin_entrega"]
+    # $3.000 por pedido repartidos entre 6 cartas.
+    assert sol_ring["precio_total"] == pytest.approx(1500 + 500)
+    assert negativo.status_code == 422
+    assert gratis["precio_total"] == pytest.approx(1500)
+    with Sesion() as sesion:
+        assert listar_entregas(sesion) == []
+
+
+def test_un_vendedor_con_condicion_propia_y_de_vuelta_al_peor_caso(base, entorno):
+    engine, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        tienda_id = cliente.get("/api/ajustes/tiendas").json()[0]["id"]
+        guardado = cliente.put("/api/ajustes/vendedores", json={
+            "tienda_id": tienda_id, "vendedor": "Stubi-Store", "modalidad": "Retiro en tienda", "costo": 0,
+            "nota": "PiedraBruja los sábados",
+        })
+        mala = cliente.put("/api/ajustes/vendedores", json={
+            "tienda_id": tienda_id, "vendedor": "otro", "modalidad": "teletransporte",
+        })
+        listado = cliente.get("/api/ajustes/vendedores").json()
+        quitado = cliente.delete(f"/api/ajustes/vendedores/{tienda_id}/stubi-store")
+
+    assert guardado.status_code == 200
+    assert mala.status_code == 422
+    assert listado[0]["vendedor"] == "stubi-store" and listado[0]["propia"] is True
+    assert quitado.status_code == 200
+    with Sesion() as sesion:
+        assert sesion.query(VendedorEntrega).count() == 0
+
+
+def test_deshacer_un_rechazo(base, entorno):
+    engine, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        cliente.post("/api/rechazos", json={
+            "carta": "Defile", "tienda": "catlotus.cl",
+            "url": "https://www.catlotus.cl/defile-dmu", "edicion": "Dominaria United",
+        })
+        rechazo = cliente.get("/api/ajustes/rechazos").json()[0]
+        sin_defile = [c["carta"] for c in cliente.get("/api/carrito").json()["cartas"]]
+        cliente.patch(f"/api/ajustes/rechazos/{rechazo['id']}", json={"activa": False})
+        con_defile = [c["carta"] for c in cliente.get("/api/carrito").json()["cartas"]]
+
+    assert "Defile" not in sin_defile and "Defile" in con_defile
+    with Sesion() as sesion:
+        assert sesion.get(OfertaExcluida, rechazo["id"]).activa is False
+
+
+def test_apagar_una_impresion_de_token(base, entorno):
+    engine, Sesion, _ = base
+    with Sesion() as sesion:
+        sesion.add(TokenImpresion(carta_nombre="Plant Token", set_code="txln", set_nombre="Ixalan Tokens",
+                                  padre_code="xln", padre_nombre="Ixalan", aceptada=True))
+        sesion.commit()
+        impresion_id = sesion.query(TokenImpresion).one().id
+    with _cliente(base, entorno) as cliente:
+        listado = cliente.get("/api/ajustes/tokens").json()
+        cliente.patch(f"/api/ajustes/tokens/impresiones/{impresion_id}", json={"aceptada": False})
+        identificar_nada = cliente.post("/api/ajustes/tokens/identificar", json={"nombres": []}).json()
+
+    assert listado["impresiones"][0]["set_code"] == "txln"
+    assert identificar_nada == {"identificados": [], "fallidos": []}
+    with Sesion() as sesion:
+        assert sesion.get(TokenImpresion, impresion_id).aceptada is False
+
+
+def test_registrar_la_tasa_de_hoy(base, entorno):
+    with _cliente(base, entorno) as cliente:
+        antes = cliente.get("/api/ajustes/tasa").json()
+        guardada = cliente.post("/api/ajustes/tasa", json={"valor": 950})
+        corregida = cliente.post("/api/ajustes/tasa", json={"valor": 960})
+        despues = cliente.get("/api/ajustes/tasa").json()
+        absurda = cliente.post("/api/ajustes/tasa", json={"valor": 0})
+        carrito = cliente.get("/api/carrito").json()
+
+    hoy = datetime.now(timezone.utc).date().isoformat()
+    assert antes["vigente"] == 1000.0 and not antes["hay_de_hoy"]
+    assert guardada.json()["fecha"] == hoy and corregida.status_code == 201
+    assert despues["vigente"] == 960.0 and despues["hay_de_hoy"]
+    # Corregir el mismo día no duplica la fila.
+    assert len(despues["historial"]) == 2
+    assert absurda.status_code == 422
+    assert carrito["tasa"] == 960.0

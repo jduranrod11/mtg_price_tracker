@@ -4,10 +4,10 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from './componentes/Layout'
 import { ProveedorParametros } from './lib/parametros'
 import { Actualizar } from './paginas/Actualizar'
+import { Ajustes } from './paginas/ajustes/Ajustes'
 import { Buscar } from './paginas/Buscar'
 import { Comprar } from './paginas/Comprar'
 import { Evolucion } from './paginas/Evolucion'
-import { Pendiente } from './paginas/Pendiente'
 
 export function crearClienteConsultas() {
   return new QueryClient({
@@ -33,10 +33,7 @@ export function Rutas() {
         <Route path="actualizar" element={<Actualizar />} />
         <Route path="buscar" element={<Buscar />} />
         <Route path="evolucion" element={<Evolucion />} />
-        <Route
-          path="ajustes"
-          element={<Pendiente titulo="Ajustes" descripcion="Wishlist, tokens, tiendas, entregas, vendedores, ofertas rechazadas y tasa de cambio." />}
-        />
+        <Route path="ajustes/*" element={<Ajustes />} />
       </Route>
     </Routes>
   )

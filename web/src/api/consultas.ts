@@ -256,3 +256,22 @@ export function useVeredicto(id: string | null) {
     onSuccess: () => cliente.invalidateQueries({ queryKey: ['busqueda', id] }),
   })
 }
+
+// --- Ajustes ------------------------------------------------------------------
+// Toda escritura de configuración re-evalúa también lo ya cargado (comisión,
+// entrega, activa...): después de guardar se recarga todo lo que se lee.
+
+export function useAjuste<T>(seccion: string) {
+  return useQuery({ queryKey: ['ajustes', seccion], queryFn: () => api.get<T>(`/api/ajustes/${seccion}`) })
+}
+
+type Metodo = 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+
+export function useEscribirAjuste<R = unknown>() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: ({ metodo, ruta, cuerpo }: { metodo: Metodo; ruta: string; cuerpo?: unknown }) =>
+      api.enviar<R>(metodo, `/api/ajustes/${ruta}`, cuerpo),
+    onSuccess: () => cliente.invalidateQueries(),
+  })
+}
