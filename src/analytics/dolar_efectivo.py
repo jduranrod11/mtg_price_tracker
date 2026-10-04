@@ -414,23 +414,44 @@ def marcar_elegibilidad(
     )
     alias_locales = alias_locales or {}
 
+    # El motivo se decide en Python puro y se escribe una sola vez al final.
+    # Asignar fila por fila con `.loc` costaba ~1,5 ms por fila: sobre el
+    # historial de 30 días (8.200 filas de tokens el 2026-10-04) eran 13 de los
+    # 16 s que tardaba en cargar. Las ediciones se repiten mucho, así que sus
+    # alias se calculan una vez por texto.
+    motivos = resultado['Motivo_Descarte'].to_numpy(dtype=object).copy()
+    cartas = resultado['Carta'].to_numpy(dtype=object)
+    ediciones = (
+        resultado['Edicion'].to_numpy(dtype=object)
+        if 'Edicion' in resultado.columns else np.full(len(resultado), None, dtype=object)
+    )
+    benchmark = es_benchmark.to_numpy(dtype=bool)
+    alias_calculados: Dict[Tuple[str, bool], set] = {}
+
+    def _alias(edicion, estricta: bool = False) -> set:
+        if not isinstance(edicion, str):
+            return _alias_de_oferta(edicion, estricta=estricta)
+        clave = (edicion, estricta)
+        if clave not in alias_calculados:
+            alias_calculados[clave] = _alias_de_oferta(edicion, estricta=estricta)
+        return alias_calculados[clave]
+
     for carta, alias in (alias_por_token or {}).items():
-        filas = resultado['Carta'] == carta
-        if not filas.any():
-            continue
-        ediciones = resultado.loc[filas, 'Edicion'] if 'Edicion' in resultado.columns else None
         locales = alias_locales.get(carta)
-        for indice in resultado.index[filas]:
-            edicion = ediciones.get(indice) if ediciones is not None else None
-            propios = _alias_de_oferta(edicion)
+        for posicion in np.flatnonzero(cartas == carta):
+            edicion = ediciones[posicion]
+            propios = _alias(edicion)
             if not propios:
-                resultado.loc[indice, ['Elegible', 'Motivo_Descarte']] = [False, MOTIVO_SIN_EDICION]
+                motivos[posicion] = MOTIVO_SIN_EDICION
             elif not (propios & alias):
-                resultado.loc[indice, ['Elegible', 'Motivo_Descarte']] = [False, MOTIVO_IMPRESION]
-            elif locales is not None and not es_benchmark[indice] and not (
-                _alias_de_oferta(edicion, estricta=True) & locales
+                motivos[posicion] = MOTIVO_IMPRESION
+            elif locales is not None and not benchmark[posicion] and not (
+                _alias(edicion, estricta=True) & locales
             ):
-                resultado.loc[indice, ['Elegible', 'Motivo_Descarte']] = [False, MOTIVO_HOMONIMA]
+                motivos[posicion] = MOTIVO_HOMONIMA
+
+    resultado['Motivo_Descarte'] = motivos
+    resultado['Elegible'] = motivos == ""
 
     if excluidas:
         claves = [
