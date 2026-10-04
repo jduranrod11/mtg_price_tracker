@@ -1,0 +1,85 @@
+"""
+La app web: API JSON sobre la analítica, más el front compilado (`web/dist`).
+
+Reemplaza al dashboard de Streamlit. La diferencia de fondo no es estética:
+Streamlit re-ejecutaba el script entero —las cinco pestañas— en cada clic, y
+cacheaba con un TTL que obligaba a recargar el historial cada minuto. Acá cada
+vista pide solo lo suyo, y el caché vive mientras la base no cambie
+(`src/api/cache.py`).
+
+En desarrollo el front corre aparte (`npm run dev` en `web/`, con proxy a esta
+API). En uso normal se compila una vez y esta misma app lo sirve:
+
+    uv run scripts/servidor.py
+"""
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import sessionmaker
+
+from src.api.cache import CacheDatos
+from src.api.rutas import imagenes, mercado, operacion
+
+RAIZ = Path(__file__).resolve().parent.parent.parent
+WEB_DIST = RAIZ / "web" / "dist"
+
+
+def crear_app(
+    engine: Optional[Engine] = None,
+    sesiones: Optional[sessionmaker] = None,
+    vigilar: bool = True,
+    web_dist: Optional[Path] = WEB_DIST,
+) -> FastAPI:
+    """Arma la app. Las pruebas pasan su motor temporal y apagan el hilo vigía."""
+    if engine is None:
+        from src.db import engine as engine_por_defecto
+        from src.db import SessionLocal
+
+        engine = engine_por_defecto
+        sesiones = sesiones or SessionLocal
+    cache = CacheDatos(engine, sesiones)
+
+    @asynccontextmanager
+    async def ciclo_de_vida(app: FastAPI):
+        if vigilar:
+            cache.vigilar()
+        yield
+        cache.cerrar()
+
+    app = FastAPI(title="MTG Price Tracker", version="2.0.0", lifespan=ciclo_de_vida)
+    app.state.cache = cache
+
+    app.include_router(operacion.router)
+    app.include_router(mercado.router)
+    app.include_router(imagenes.router)
+
+    if web_dist is not None and (web_dist / "index.html").exists():
+        _servir_front(app, web_dist)
+    return app
+
+
+def _servir_front(app: FastAPI, web_dist: Path) -> None:
+    """El build de Vite: los assets con nombre versionado y el resto al index.
+
+    Es una SPA con rutas del lado del cliente (`/actualizar`, `/buscar`...):
+    recargar en una de ellas tiene que devolver el index, no un 404.
+    """
+    assets = web_dist / "assets"
+    if assets.exists():
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+    index = web_dist / "index.html"
+
+    @app.get("/{ruta:path}", include_in_schema=False)
+    def front(ruta: str) -> FileResponse:
+        if ruta.startswith("api/"):
+            raise HTTPException(404, "Ruta de API inexistente.")
+        archivo = (web_dist / ruta).resolve()
+        if ruta and archivo.is_file() and web_dist.resolve() in archivo.parents:
+            return FileResponse(archivo)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
