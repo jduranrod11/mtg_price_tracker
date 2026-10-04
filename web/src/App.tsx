@@ -5,6 +5,7 @@ import { Layout } from './componentes/Layout'
 import { ProveedorParametros } from './lib/parametros'
 import { Actualizar } from './paginas/Actualizar'
 import { Comprar } from './paginas/Comprar'
+import { Evolucion } from './paginas/Evolucion'
 import { Pendiente } from './paginas/Pendiente'
 
 export function crearClienteConsultas() {
@@ -33,10 +34,7 @@ export function Rutas() {
           path="buscar"
           element={<Pendiente titulo="Buscar una carta" descripcion="El precio de hoy de cualquier carta en todas las tiendas, sin agregarla a la wishlist." />}
         />
-        <Route
-          path="evolucion"
-          element={<Pendiente titulo="Evolución de precios" descripcion="Movimientos, curvas por carta, mínimos del período y salud de las tiendas." />}
-        />
+        <Route path="evolucion" element={<Evolucion />} />
         <Route
           path="ajustes"
           element={<Pendiente titulo="Ajustes" descripcion="Wishlist, tokens, tiendas, entregas, vendedores, ofertas rechazadas y tasa de cambio." />}

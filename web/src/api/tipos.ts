@@ -217,3 +217,84 @@ export interface Optimizacion {
     url: string | null
   }[]
 }
+
+export interface ResumenCarta {
+  carta: string
+  mazo: string | null
+  tipo: string
+  tienda: string
+  fecha: string
+  vigente: boolean
+  precio_total: number
+  dolar_efectivo: number | null
+  evaluacion: Evaluacion
+  minimo: number
+  fecha_minimo: string
+  tienda_minimo: string
+  mediana: number
+  maximo: number
+  vs_minimo: number | null
+  variacion_7d: number | null
+  mejor_dolar_efectivo: number | null
+  dias: number
+}
+
+export interface Movimiento {
+  carta: string
+  tipo: 'baja' | 'alza' | 'nueva' | 'sin oferta'
+  tienda_anterior: string | null
+  tienda: string | null
+  precio_anterior: number | null
+  precio_total: number | null
+  variacion: number | null
+  dolar_efectivo: number | null
+  evaluacion: Evaluacion | null
+  url: string | null
+}
+
+export interface Evolucion {
+  fechas: string[]
+  movimientos: Movimiento[]
+  resumen: ResumenCarta[]
+  por_defecto: string[]
+  umbral: number
+  umbral_conveniente: number
+}
+
+export interface PuntoSerie {
+  fecha: string
+  tienda: string
+  edicion: string | null
+  idioma: string
+  estado: string
+  acabado: string
+  precio: number
+  precio_total: number
+  precio_ck_clp: number | null
+  ck_usd: number | null
+  dolar_efectivo: number | null
+  evaluacion: Evaluacion
+  comparabilidad: string
+  url: string | null
+}
+
+export interface SaludTienda {
+  tienda: string
+  ultima_corrida: string
+  cobertura_actual: number | null
+  mejor_cobertura: number | null
+  mediana_cobertura: number | null
+  margen: number | null
+  tendencia: number | null
+  corridas: number
+  descartadas: number
+  diagnostico: string
+}
+
+export interface Salud {
+  tiendas: SaludTienda[]
+  por_dia: ({ fecha: string } & Record<string, number | string | null>)[]
+  tiendas_grafico?: string[]
+  umbral_cobertura: number
+  diagnosticos?: { caida: string; en_baja: string }
+}

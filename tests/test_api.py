@@ -389,3 +389,62 @@ def test_si_scryfall_no_responde_no_se_guarda_el_respaldo(base, entorno, monkeyp
 
     assert "cards/named?exact=Sol+Ring" in respuesta.headers["location"]
     assert not (base[2] / "cache_imagenes.json").exists()
+
+
+# --- Evolución ---------------------------------------------------------------
+
+def _segunda_corrida(Sesion, precio_defile: float) -> None:
+    """Otra corrida, un día después de la sembrada: Defile cambia de precio."""
+    from src.db.ejecuciones import abrir_ejecucion, cerrar_ejecucion
+    from src.pipeline import cargar_precios
+
+    run_id = "20260916_120000"
+    with Sesion() as sesion:
+        abrir_ejecucion(sesion, run_id, tasa_usd_clp=1000.0, tiendas_pedidas=3)
+        cargar_precios(sesion, [
+            _oferta(TIENDAS[0], "Defile", precio_defile, "Defile [Dominaria United] - Inglés NM No Foil",
+                    "https://www.catlotus.cl/defile-dmu"),
+            _oferta(TIENDAS[2], "Defile", 1000.0, "Defile [Dominaria United] - Inglés NM No Foil"),
+            _oferta(TIENDAS[1], "Sol Ring", 1500.0, "Sol Ring (CMM-379) - Commander Masters",
+                    "https://www.paytowin.cl/products/sol-ring"),
+            _oferta(TIENDAS[2], "Sol Ring", 1000.0, "Sol Ring [Commander Masters] - Inglés NM No Foil"),
+        ], run_id)
+        cerrar_ejecucion(sesion, run_id, tiendas_con_datos=3, filas_cargadas=4)
+
+
+def test_la_evolucion_detecta_la_baja_entre_dos_dias(base, entorno):
+    engine, Sesion, _ = base
+    _sembrar(Sesion)
+    _segunda_corrida(Sesion, precio_defile=420.0)
+    with _cliente(base, entorno, sembrar=False) as cliente:
+        datos = cliente.get("/api/evolucion", params={"dias": 0}).json()
+        series = cliente.get("/api/evolucion/series", params={"dias": 0, "carta": ["Defile"]}).json()
+        detalle = cliente.get("/api/evolucion/cartas/Defile", params={"dias": 0}).json()
+        inexistente = cliente.get("/api/evolucion/cartas/Black Lotus", params={"dias": 0})
+
+    assert len(datos["fechas"]) == 2
+    baja = next(m for m in datos["movimientos"] if m["carta"] == "Defile")
+    assert baja["tipo"] == "baja" and baja["variacion"] == pytest.approx(-0.4)
+    assert datos["por_defecto"][0] == "Defile"
+    defile = next(r for r in datos["resumen"] if r["carta"] == "Defile")
+    assert defile["vs_minimo"] == pytest.approx(0.0) and defile["minimo"] == pytest.approx(420.0)
+    assert [p["precio_total"] for p in series["series"]["Defile"]] == [700.0, 420.0]
+    assert detalle["resumen"]["evaluacion"] == "conveniente"
+    assert inexistente.status_code == 404
+
+
+def test_la_salud_diagnostica_cada_tienda(base, entorno):
+    from src.db.models import CorridaTienda, Tienda
+
+    engine, Sesion, _ = base
+    _sembrar(Sesion)
+    with Sesion() as sesion:
+        for tienda in sesion.query(Tienda).all():
+            sesion.add(CorridaTienda(ejecucion_id="20260915_120000", tienda_id=tienda.id,
+                                     cartas_buscadas=2, cartas_con_oferta=1, ofertas=3))
+        sesion.commit()
+    with _cliente(base, entorno, sembrar=False) as cliente:
+        salud = cliente.get("/api/salud", params={"dias": 0}).json()
+
+    assert {t["tienda"] for t in salud["tiendas"]} == {"catlotus.cl", "paytowin.cl", "cardkingdom.com"}
+    assert salud["por_dia"][0]["catlotus.cl"] == pytest.approx(0.5)

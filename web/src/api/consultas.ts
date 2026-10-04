@@ -10,7 +10,11 @@ import type {
   AvanceCorrida,
   Carrito,
   Estado,
+  Evolucion,
   OfertasCarta,
+  PuntoSerie,
+  ResumenCarta,
+  Salud,
   Optimizacion,
   ParametrosCarrito,
   Renovacion,
@@ -109,6 +113,9 @@ export function useRecargarAlTerminar(corriendo: boolean | undefined) {
       cliente.invalidateQueries({ queryKey: ['carrito'] })
       cliente.invalidateQueries({ queryKey: ['ofertas'] })
       cliente.invalidateQueries({ queryKey: ['optimizador'] })
+      cliente.invalidateQueries({ queryKey: ['evolucion'] })
+      cliente.invalidateQueries({ queryKey: ['series'] })
+      cliente.invalidateQueries({ queryKey: ['salud'] })
       cliente.invalidateQueries({ queryKey: claves.estado })
     }
     previo.current = corriendo
@@ -175,5 +182,48 @@ export function useRechazarOferta() {
       cliente.invalidateQueries({ queryKey: ['ofertas'] })
       cliente.invalidateQueries({ queryKey: ['optimizador'] })
     },
+  })
+}
+
+export interface ParametrosEvolucion {
+  dias: number
+  canasta: number
+  tolerancia: number
+}
+
+export function useEvolucion(p: ParametrosEvolucion, umbral: number) {
+  return useQuery({
+    queryKey: ['evolucion', p, umbral],
+    queryFn: () => api.get<Evolucion>(`/api/evolucion${construirConsulta({ ...p, umbral })}`),
+    placeholderData: (anterior) => anterior,
+  })
+}
+
+export function useSeries(p: ParametrosEvolucion, cartas: string[]) {
+  return useQuery({
+    queryKey: ['series', p, cartas],
+    queryFn: () =>
+      api.get<{ series: Record<string, PuntoSerie[]> }>(`/api/evolucion/series${construirConsulta({ ...p, carta: cartas })}`),
+    enabled: cartas.length > 0,
+    placeholderData: (anterior) => anterior,
+  })
+}
+
+export function useDetalleHistorico(p: ParametrosEvolucion, carta: string | null) {
+  return useQuery({
+    queryKey: ['detalle-historico', p, carta],
+    queryFn: () =>
+      api.get<{ resumen: ResumenCarta; puntos: PuntoSerie[] }>(
+        `/api/evolucion/cartas/${encodeURIComponent(carta!)}${construirConsulta({ ...p })}`,
+      ),
+    enabled: carta !== null,
+  })
+}
+
+export function useSalud(dias: number) {
+  return useQuery({
+    queryKey: ['salud', dias],
+    queryFn: () => api.get<Salud>(`/api/salud${construirConsulta({ dias })}`),
+    placeholderData: (anterior) => anterior,
   })
 }

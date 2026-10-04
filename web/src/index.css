@@ -24,6 +24,15 @@
   --malo-suave: #fcebeb;
   --info-suave: #eaf1fb;
   --info: #1d4ed8;
+  /* Paleta categórica de los gráficos (orden fijo, validado para daltonismo). */
+  --serie-1: #2a78d6;
+  --serie-2: #eb6834;
+  --serie-3: #1baf7a;
+  --serie-4: #eda100;
+  --serie-5: #e87ba4;
+  --serie-6: #008300;
+  --serie-7: #4a3aa7;
+  --serie-8: #e34948;
   color-scheme: light;
 }
 
@@ -47,6 +56,14 @@
     --malo-suave: #2c1515;
     --info-suave: #131f33;
     --info: #93b4fb;
+    --serie-1: #3987e5;
+    --serie-2: #d95926;
+    --serie-3: #199e70;
+    --serie-4: #c98500;
+    --serie-5: #d55181;
+    --serie-6: #008300;
+    --serie-7: #9085e9;
+    --serie-8: #e66767;
     color-scheme: dark;
   }
 }
