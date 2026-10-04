@@ -298,3 +298,51 @@ export interface Salud {
   umbral_cobertura: number
   diagnosticos?: { caida: string; en_baja: string }
 }
+
+export type Situacion = 'compite' | 'confirmada' | 'sin_confirmar' | 'no_es_segun_tu' | 'otra_impresion' | 'sin_edicion' | 'rechazada' | 'descartada'
+
+export interface CartaBuscada {
+  nombre: string
+  consultas: string[]
+  impresion: { set_code: string; set_nombre: string; numero: string; nombre_alterno: string | null } | null
+}
+
+export interface OfertaBuscada {
+  tienda: string
+  edicion: string | null
+  idioma: string
+  estado: string
+  acabado: string
+  precio: number
+  precio_total: number | null
+  ck_usd: number | null
+  dolar_efectivo: number | null
+  evaluacion: Evaluacion | null
+  stock: number | null
+  url: string | null
+  clave: string
+  titulo: string | null
+  situacion: Situacion
+  veredicto: boolean | null
+}
+
+export interface Busqueda {
+  id: string
+  carta: CartaBuscada
+  tiendas: number
+  inicio: string
+  error: string | null
+  estado: 'buscando' | 'lista' | 'fallida'
+  fin?: string
+  mejor?: {
+    tienda: string; precio_total: number; precio: number; idioma: string; estado: string; acabado: string
+    edicion: string | null; dolar_efectivo: number | null; ck_usd: number | null; evaluacion: Evaluacion | null; url: string | null
+  } | null
+  ofertas?: OfertaBuscada[]
+  referencia?: { acabado: string; estado: string; usd: number; precio: number; stock: number | null; url: string | null }[]
+  errores?: string[]
+  benchmark_fecha?: string | null
+  benchmark_viejo?: boolean
+  descartadas_idioma_estado?: number
+  editable?: boolean
+}

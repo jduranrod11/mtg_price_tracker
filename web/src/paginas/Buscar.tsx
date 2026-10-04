@@ -1,0 +1,280 @@
+// ¿Cuánto sale esta carta hoy? En todas las tiendas, sin agregarla a la
+// wishlist ni escribir precios en la base. Acepta el nombre de Oracle
+// (cualquier impresión) o el alternativo de una impresión ("Dwight Schrute,
+// Hay King" es la Secret Lair #2165 de Heliod, Sun-Crowned).
+
+import clsx from 'clsx'
+import { AlertTriangle, ExternalLink, Loader2, Search } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
+
+import { urlImagen } from '../api/cliente'
+import { useBusqueda, useIniciarBusqueda, useTiendas, useVeredicto } from '../api/consultas'
+import type { Busqueda, OfertaBuscada, Situacion } from '../api/tipos'
+import { Impresion, TONO_EVALUACION } from '../componentes/TablaCarrito'
+import { Aviso, Boton, Insignia, Tarjeta } from '../componentes/ui/base'
+import { SeleccionMultiple } from '../componentes/ui/desplegable'
+import { clp, entero, fechaCorta, tiendaCorta, usd } from '../lib/formato'
+import { useParametros } from '../lib/parametros'
+
+const SITUACION: Record<Situacion, { texto: string; tono: 'bueno' | 'medio' | 'malo' | 'neutro' }> = {
+  compite: { texto: 'compite', tono: 'bueno' },
+  confirmada: { texto: 'es esta (según tú)', tono: 'bueno' },
+  sin_confirmar: { texto: 'sin confirmar: abre el enlace', tono: 'medio' },
+  no_es_segun_tu: { texto: 'otra impresión (según tú)', tono: 'malo' },
+  otra_impresion: { texto: 'otra impresión', tono: 'malo' },
+  sin_edicion: { texto: 'impresión sin declarar', tono: 'medio' },
+  rechazada: { texto: 'rechazada por ti', tono: 'malo' },
+  descartada: { texto: 'descartada', tono: 'neutro' },
+}
+
+const OTRAS: Situacion[] = ['no_es_segun_tu', 'otra_impresion', 'rechazada', 'descartada']
+
+function imagenDe(busqueda: Busqueda): string {
+  const i = busqueda.carta.impresion
+  return i
+    ? `https://api.scryfall.com/cards/${encodeURIComponent(i.set_code)}/${encodeURIComponent(i.numero)}?format=image&version=normal`
+    : urlImagen(busqueda.carta.nombre)
+}
+
+function SelectorVeredicto({ oferta, idBusqueda }: { oferta: OfertaBuscada; idBusqueda: string }) {
+  const veredicto = useVeredicto(idBusqueda)
+  const valor = oferta.veredicto === true ? 'si' : oferta.veredicto === false ? 'no' : 'auto'
+  return (
+    <select
+      value={valor}
+      disabled={veredicto.isPending}
+      onChange={(e) =>
+        veredicto.mutate({
+          tienda: oferta.tienda, clave: oferta.clave, titulo: oferta.titulo,
+          es_la_impresion: e.target.value === 'si' ? true : e.target.value === 'no' ? false : null,
+        })
+      }
+      title="Abre el enlace y dilo: manda sobre la clasificación automática y se recuerda para las próximas búsquedas."
+      className="h-8 rounded-md border border-borde bg-superficie px-1.5 text-xs"
+    >
+      <option value="auto">automático</option>
+      <option value="si">es esta</option>
+      <option value="no">no es esta</option>
+    </select>
+  )
+}
+
+function Resultado({ busqueda }: { busqueda: Busqueda }) {
+  const [verOtras, setVerOtras] = useState(false)
+  const { carta, mejor } = busqueda
+  const ofertas = busqueda.ofertas ?? []
+  const otras = ofertas.filter((o) => OTRAS.includes(o.situacion))
+  const orden = (o: OfertaBuscada) => (['compite', 'confirmada'].includes(o.situacion) ? 0 : o.situacion === 'sin_confirmar' ? 1 : 2)
+  const visibles = useMemo(
+    () => ofertas
+      .filter((o) => verOtras || !OTRAS.includes(o.situacion))
+      .sort((a, b) => orden(a) - orden(b) || (a.precio_total ?? a.precio) - (b.precio_total ?? b.precio)),
+    [ofertas, verOtras],
+  )
+
+  return (
+    <div className="space-y-4">
+      <Tarjeta className="grid gap-5 p-4 sm:grid-cols-[180px_1fr]">
+        <img src={imagenDe(busqueda)} alt={carta.nombre} className="mx-auto w-[180px] rounded-[9px] shadow" />
+        <div className="space-y-3">
+          <div>
+            {carta.impresion ? (
+              <>
+                <h2 className="text-xl font-semibold">{carta.impresion.nombre_alterno}</h2>
+                <p className="text-sm text-suave">
+                  {carta.nombre} · {carta.impresion.set_nombre} ({carta.impresion.set_code.toUpperCase()}) #{carta.impresion.numero}
+                </p>
+                <p className="text-xs text-tenue">Pediste esta impresión: las demás se muestran, pero no compiten.</p>
+              </>
+            ) : (
+              <>
+                <h2 className="text-xl font-semibold">{carta.nombre}</h2>
+                <p className="text-xs text-tenue">Cualquier impresión: compiten todas, como en el carrito.</p>
+              </>
+            )}
+            <p className="mt-1 text-xs text-tenue">Se buscó como {carta.consultas.join(' · ')} en {busqueda.tiendas} tiendas.</p>
+          </div>
+
+          {(busqueda.errores ?? []).map((e) => (
+            <Aviso key={e} tono="medio" icono={<AlertTriangle className="size-4" />}>Un motor falló y la búsqueda siguió sin él: {e}</Aviso>
+          ))}
+          {busqueda.benchmark_fecha === null && <Aviso tono="medio">Sin pricelist de Card Kingdom: no hay Dólar Efectivo.</Aviso>}
+          {busqueda.benchmark_viejo && (
+            <Aviso tono="medio">El pricelist de Card Kingdom es del {fechaCorta(busqueda.benchmark_fecha)}: renueva el pase en Actualizar.</Aviso>
+          )}
+
+          {mejor ? (
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <p className="text-xs text-tenue">Mejor compra</p>
+                <p className="cifra text-xl font-semibold">{clp(mejor.precio_total)}</p>
+                <p className="text-xs text-suave">precio + comisión + entrega</p>
+              </div>
+              <div>
+                <p className="text-xs text-tenue">Dónde</p>
+                <p className="text-lg font-semibold">{tiendaCorta(mejor.tienda)}</p>
+                <p className="text-xs text-suave">{mejor.idioma}/{mejor.estado} {mejor.acabado}</p>
+              </div>
+              <div>
+                <p className="text-xs text-tenue">Dólar efectivo</p>
+                {mejor.evaluacion && mejor.dolar_efectivo !== null ? (
+                  <Insignia tono={TONO_EVALUACION[mejor.evaluacion]} className="cifra mt-1 text-lg">{entero(mejor.dolar_efectivo)}</Insignia>
+                ) : <p className="text-lg">—</p>}
+                <p className="cifra text-xs text-suave">CK {usd(mejor.ck_usd)}</p>
+              </div>
+            </div>
+          ) : (
+            <Aviso tono="info">
+              {carta.impresion ? 'Ninguna oferta de esta impresión en stock (EN/ES, NM/LP).' : 'Ninguna tienda la tiene en stock (EN/ES, NM/LP).'}
+            </Aviso>
+          )}
+        </div>
+      </Tarjeta>
+
+      {ofertas.length > 0 && (
+        <Tarjeta className="p-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">Ofertas <span className="font-normal text-tenue">({ofertas.length})</span></h3>
+            {otras.length > 0 && (
+              <label className="flex items-center gap-2 text-sm text-suave">
+                <input type="checkbox" checked={verOtras} onChange={(e) => setVerOtras(e.target.checked)} className="accent-[var(--acento)]" />
+                Mostrar las {otras.length} de otras impresiones
+              </label>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead className="text-left text-xs text-tenue">
+                <tr className="border-b border-borde">
+                  <th className="py-2 pr-2 font-medium">Tienda e impresión</th>
+                  <th className="py-2 pr-2 text-right font-medium">Costo real</th>
+                  <th className="py-2 pr-2 text-right font-medium">Dólar ef.</th>
+                  <th className="py-2 pr-2 font-medium">Situación</th>
+                  {busqueda.editable && <th className="py-2 pr-2 font-medium">¿Es esta impresión?</th>}
+                  <th className="py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {visibles.map((o) => (
+                  <tr key={`${o.tienda}-${o.clave}-${o.idioma}-${o.estado}-${o.acabado}-${o.precio}`} className={clsx('border-b border-borde/70 last:border-0', orden(o) === 2 && 'text-tenue')}>
+                    <td className="max-w-[360px] py-2 pr-2">
+                      <p>{tiendaCorta(o.tienda)}</p>
+                      <Impresion edicion={o.edicion} idioma={o.idioma} estado={o.estado} acabado={o.acabado} />
+                      {o.titulo && <p className="truncate text-xs text-tenue" title={o.titulo}>{o.titulo}</p>}
+                    </td>
+                    <td className="cifra py-2 pr-2 text-right">
+                      <p>{clp(o.precio_total ?? o.precio)}</p>
+                      {o.precio_total !== null && Math.round(o.precio_total) !== Math.round(o.precio) && (
+                        <p className="text-xs text-tenue">{clp(o.precio)}</p>
+                      )}
+                    </td>
+                    <td className="py-2 pr-2 text-right">
+                      {o.evaluacion && o.dolar_efectivo !== null
+                        ? <Insignia tono={TONO_EVALUACION[o.evaluacion]} className="cifra">{entero(o.dolar_efectivo)}</Insignia>
+                        : <span className="text-tenue">—</span>}
+                    </td>
+                    <td className="py-2 pr-2"><Insignia tono={SITUACION[o.situacion].tono}>{SITUACION[o.situacion].texto}</Insignia></td>
+                    {busqueda.editable && <td className="py-2 pr-2"><SelectorVeredicto oferta={o} idBusqueda={busqueda.id} /></td>}
+                    <td className="py-2 text-right">
+                      {o.url && (
+                        <a href={o.url} target="_blank" rel="noreferrer" className="rounded-md p-1.5 text-suave hover:text-acento">
+                          <ExternalLink className="inline size-4" />
+                        </a>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {(busqueda.descartadas_idioma_estado ?? 0) > 0 && (
+            <p className="mt-2 text-xs text-tenue">
+              {busqueda.descartadas_idioma_estado} oferta(s) descartadas por idioma o estado (solo EN/ES, NM/LP, como en la carga).
+            </p>
+          )}
+        </Tarjeta>
+      )}
+
+      {busqueda.referencia && busqueda.referencia.length > 0 && (
+        <Tarjeta className="p-4">
+          <h3 className="mb-2 font-semibold">Referencia Card Kingdom</h3>
+          <ul className="space-y-1 text-sm">
+            {busqueda.referencia.map((r) => (
+              <li key={`${r.acabado}-${r.estado}`} className="flex justify-between gap-3">
+                <span className="text-suave">{r.acabado} · {r.estado}</span>
+                <span className="cifra">{usd(r.usd)} <span className="text-tenue">· {clp(r.precio)}</span></span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-tenue">La más barata por acabado y estado: es contra la que se mide el Dólar Efectivo.</p>
+        </Tarjeta>
+      )}
+    </div>
+  )
+}
+
+export function Buscar() {
+  const { parametros } = useParametros()
+  const [params, setParams] = useSearchParams()
+  const id = params.get('id')
+  const [nombre, setNombre] = useState('')
+  const [tiendasElegidas, setTiendasElegidas] = useState<string[] | null>(null)
+  const { data: tiendas } = useTiendas()
+  const iniciar = useIniciarBusqueda()
+  const busqueda = useBusqueda(id, parametros.canasta, parametros.tolerancia)
+
+  const activas = (tiendas ?? []).filter((t) => t.activa).map((t) => t.nombre)
+  const seleccion = tiendasElegidas ?? activas
+
+  const buscar = (e: FormEvent) => {
+    e.preventDefault()
+    if (!nombre.trim() || seleccion.length === 0) return
+    iniciar.mutate(
+      { nombre: nombre.trim(), tiendas: seleccion.length === activas.length ? null : seleccion },
+      { onSuccess: (r) => setParams({ id: r.id }) },
+    )
+  }
+
+  const datos = busqueda.data
+  return (
+    <div className="mx-auto max-w-5xl space-y-5">
+      <Tarjeta className="p-4">
+        <form onSubmit={buscar} className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[240px] flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-tenue" />
+            <input
+              autoFocus value={nombre} onChange={(e) => setNombre(e.target.value)}
+              placeholder="Heliod, Sun-Crowned · Dwight Schrute, Hay King"
+              aria-label="Nombre de la carta"
+              className="h-10 w-full rounded-lg border border-borde bg-superficie pr-3 pl-9 text-sm outline-none focus:border-acento"
+            />
+          </div>
+          <SeleccionMultiple
+            etiqueta={seleccion.length === activas.length ? 'Todas las tiendas' : 'Tiendas'}
+            opciones={activas} seleccion={seleccion.length === activas.length ? [] : seleccion}
+            alCambiar={(s) => setTiendasElegidas(s.length ? s : null)} formatear={tiendaCorta}
+          />
+          <Boton type="submit" variante="primario" icono={<Search className="size-4" />} cargando={iniciar.isPending} disabled={!nombre.trim()}>
+            Buscar
+          </Boton>
+        </form>
+        <p className="mt-2 text-xs text-tenue">
+          El precio de hoy en todas las tiendas, sin agregarla a la wishlist ni escribir precios en la base. Acepta errores de
+          tipeo y el nombre alternativo de una impresión.
+        </p>
+        {iniciar.error && <p className="mt-2 text-sm text-malo">{iniciar.error.message}</p>}
+      </Tarjeta>
+
+      {busqueda.error && <Aviso tono="malo" titulo="No se pudo leer la búsqueda">{busqueda.error.message}</Aviso>}
+      {datos?.estado === 'buscando' && (
+        <Tarjeta className="flex items-center gap-3 p-4 text-sm">
+          <Loader2 className="size-5 animate-spin text-acento" />
+          <span>Buscando <strong>{datos.carta.consultas.join(' / ')}</strong> en {datos.tiendas} tiendas… suele tardar entre 10 y 60 segundos.</span>
+        </Tarjeta>
+      )}
+      {datos?.estado === 'fallida' && <Aviso tono="malo" titulo="La búsqueda falló">{datos.error}</Aviso>}
+      {datos?.estado === 'lista' && <Resultado busqueda={datos} />}
+    </div>
+  )
+}

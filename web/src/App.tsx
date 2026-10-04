@@ -4,6 +4,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from './componentes/Layout'
 import { ProveedorParametros } from './lib/parametros'
 import { Actualizar } from './paginas/Actualizar'
+import { Buscar } from './paginas/Buscar'
 import { Comprar } from './paginas/Comprar'
 import { Evolucion } from './paginas/Evolucion'
 import { Pendiente } from './paginas/Pendiente'
@@ -30,10 +31,7 @@ export function Rutas() {
       <Route element={<Layout />}>
         <Route index element={<Comprar />} />
         <Route path="actualizar" element={<Actualizar />} />
-        <Route
-          path="buscar"
-          element={<Pendiente titulo="Buscar una carta" descripcion="El precio de hoy de cualquier carta en todas las tiendas, sin agregarla a la wishlist." />}
-        />
+        <Route path="buscar" element={<Buscar />} />
         <Route path="evolucion" element={<Evolucion />} />
         <Route
           path="ajustes"

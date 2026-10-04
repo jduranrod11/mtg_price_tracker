@@ -1,0 +1,143 @@
+"""Buscar una carta desde la API web (`src/api/rutas/busqueda.py`).
+
+Mismo enfoque que `test_dashboard_busqueda.py`, y con sus mismos datos (los
+títulos reales del 2026-09-30): Scryfall y las tiendas se reemplazan, y lo que
+corre de verdad es la medición y los veredictos sobre una base temporal.
+"""
+
+import time
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import src.busqueda as busqueda
+from src.db.models import Base, OfertaImpresion, TasaCambio
+from src.db.tiendas import registrar_tienda
+from tests.test_dashboard_busqueda import CARDNEXUS, EXTRACCION, PAYTOWIN, TASA, _dwight
+
+
+@pytest.fixture
+def cliente(tmp_path, monkeypatch):
+    from src.api import crear_app
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'api.db'}")
+    Base.metadata.create_all(engine)
+    Sesion = sessionmaker(bind=engine)
+    with Sesion() as sesion:
+        for url in ("https://www.catlotus.cl", "https://cardnexus.cl", "https://www.paytowin.cl",
+                    "https://www.cardkingdom.com"):
+            registrar_tienda(sesion, url)
+        sesion.add(TasaCambio(fecha_vigencia=date(2026, 1, 1), valor_clp=TASA))
+        sesion.commit()
+
+    llamadas = []
+    monkeypatch.setattr(busqueda, "resolver_carta", lambda nombre: _dwight())
+
+    def extraer_falso(carta, tiendas, tasa):
+        llamadas.append((carta.consultas, tiendas))
+        return EXTRACCION
+
+    monkeypatch.setattr(busqueda, "extraer", extraer_falso)
+    with TestClient(crear_app(engine=engine, sesiones=Sesion, vigilar=False, web_dist=None)) as c:
+        yield c, Sesion, llamadas
+
+
+def _buscar_y_esperar(cliente, **parametros) -> dict:
+    id_busqueda = cliente.post("/api/busquedas", json={"nombre": "Dwight Schrute, Hay King"}).json()["id"]
+    limite = time.monotonic() + 10
+    while True:
+        datos = cliente.get(f"/api/busquedas/{id_busqueda}", params=parametros).json()
+        if datos["estado"] != "buscando":
+            return datos
+        assert time.monotonic() < limite, "La búsqueda nunca terminó."
+        time.sleep(0.05)
+
+
+def test_el_nombre_alterno_sale_con_los_dos_nombres_y_pide_confirmar_las_sin_numero(cliente):
+    c, _, llamadas = cliente
+    datos = _buscar_y_esperar(c)
+
+    consultas, tiendas = llamadas[0]
+    assert consultas == ["Heliod, Sun-Crowned", "Dwight Schrute, Hay King"]
+    assert len(tiendas) == 4
+    assert datos["estado"] == "lista"
+    assert datos["carta"]["impresion"]["numero"] == "2165"
+    assert datos["mejor"]["tienda"] == "catlotus.cl"
+    situaciones = {o["tienda"]: o["situacion"] for o in datos["ofertas"]}
+    assert situaciones["cardnexus.cl"] == "sin_confirmar"
+    assert situaciones["paytowin.cl"] == "sin_confirmar"
+    assert datos["referencia"] and datos["referencia"][0]["usd"] == pytest.approx(34.99)
+
+
+def test_un_veredicto_cambia_la_mejor_compra_sin_volver_a_las_tiendas(cliente):
+    c, Sesion, llamadas = cliente
+    datos = _buscar_y_esperar(c)
+    cardnexus = next(o for o in datos["ofertas"] if o["tienda"] == "cardnexus.cl")
+    paytowin = next(o for o in datos["ofertas"] if o["tienda"] == "paytowin.cl")
+
+    c.post(f"/api/busquedas/{datos['id']}/veredictos",
+           json={"tienda": "cardnexus.cl", "clave": cardnexus["clave"], "es_la_impresion": True})
+    c.post(f"/api/busquedas/{datos['id']}/veredictos",
+           json={"tienda": "paytowin.cl", "clave": paytowin["clave"], "es_la_impresion": False})
+    despues = c.get(f"/api/busquedas/{datos['id']}").json()
+
+    assert len(llamadas) == 1
+    assert despues["mejor"]["tienda"] == "cardnexus.cl"
+    assert despues["mejor"]["precio_total"] == pytest.approx(34990)
+    situaciones = {o["tienda"]: o["situacion"] for o in despues["ofertas"]}
+    assert situaciones["cardnexus.cl"] == "confirmada"
+    assert situaciones["paytowin.cl"] == "no_es_segun_tu"
+    with Sesion() as sesion:
+        assert sesion.query(OfertaImpresion).count() == 2
+
+    # Volver a automático borra el veredicto.
+    c.post(f"/api/busquedas/{datos['id']}/veredictos",
+           json={"tienda": "paytowin.cl", "clave": paytowin["clave"], "es_la_impresion": None})
+    with Sesion() as sesion:
+        assert sesion.query(OfertaImpresion).count() == 1
+
+
+def test_un_nombre_que_scryfall_no_conoce_responde_404(cliente, monkeypatch):
+    c, _, llamadas = cliente
+
+    def no_existe(nombre):
+        raise busqueda.CartaNoEncontrada(f"Scryfall no conoce ninguna carta llamada '{nombre}'.")
+
+    monkeypatch.setattr(busqueda, "resolver_carta", no_existe)
+    respuesta = c.post("/api/busquedas", json={"nombre": "Carta Inventada"})
+
+    assert respuesta.status_code == 404
+    assert "Carta Inventada" in respuesta.json()["detail"]
+    assert llamadas == []
+
+
+def test_una_extraccion_que_revienta_se_informa(cliente, monkeypatch):
+    c, _, _ = cliente
+
+    def revienta(carta, tiendas, tasa):
+        raise RuntimeError("se cayó todo")
+
+    monkeypatch.setattr(busqueda, "extraer", revienta)
+    datos = _buscar_y_esperar(c)
+    assert datos["estado"] == "fallida"
+    assert "se cayó todo" in datos["error"]
+
+
+def test_una_busqueda_inexistente_responde_404(cliente):
+    c, _, _ = cliente
+    assert c.get("/api/busquedas/noexiste").status_code == 404
+
+
+def test_acotar_las_tiendas(cliente):
+    c, _, llamadas = cliente
+    respuesta = c.post("/api/busquedas", json={"nombre": "Heliod", "tiendas": ["cardnexus.cl"]})
+    assert respuesta.status_code == 202
+    limite = time.monotonic() + 10
+    while not llamadas:
+        assert time.monotonic() < limite
+        time.sleep(0.05)
+    assert llamadas[0][1] == ["https://cardnexus.cl"]
+    assert c.post("/api/busquedas", json={"nombre": "Heliod", "tiendas": ["noexiste.cl"]}).status_code == 422

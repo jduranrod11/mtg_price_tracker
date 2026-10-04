@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react'
 import { api, construirConsulta } from './cliente'
 import type {
   AvanceCorrida,
+  Busqueda,
   Carrito,
   Estado,
   Evolucion,
@@ -225,5 +226,33 @@ export function useSalud(dias: number) {
     queryKey: ['salud', dias],
     queryFn: () => api.get<Salud>(`/api/salud${construirConsulta({ dias })}`),
     placeholderData: (anterior) => anterior,
+  })
+}
+
+export function useIniciarBusqueda() {
+  return useMutation({
+    mutationFn: (pedido: { nombre: string; tiendas: string[] | null }) =>
+      api.post<{ id: string; carta: Busqueda['carta']; tiendas: number }>('/api/busquedas', pedido),
+  })
+}
+
+export function useBusqueda(id: string | null, canasta: number, tolerancia: number) {
+  return useQuery({
+    queryKey: ['busqueda', id, canasta, tolerancia],
+    queryFn: () => api.get<Busqueda>(`/api/busquedas/${id}${construirConsulta({ canasta, tolerancia })}`),
+    enabled: id !== null,
+    // Mientras sale a las tiendas, se pregunta cada segundo; después, nunca.
+    refetchInterval: (consulta) => (consulta.state.data?.estado === 'buscando' ? 1000 : false),
+    placeholderData: (anterior) => (anterior?.id === id ? anterior : undefined),
+    retry: false,
+  })
+}
+
+export function useVeredicto(id: string | null) {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { tienda: string; clave: string; titulo: string | null; es_la_impresion: boolean | null }) =>
+      api.post<{ ok: boolean }>(`/api/busquedas/${id}/veredictos`, v),
+    onSuccess: () => cliente.invalidateQueries({ queryKey: ['busqueda', id] }),
   })
 }
