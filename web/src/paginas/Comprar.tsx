@@ -1,0 +1,212 @@
+// Portada: qué comprar hoy. Arriba el estado de los datos (y el botón para
+// ponerlos al día), después el carrito ordenado por Dólar Efectivo y, al lado,
+// cuánto se paga pedido por pedido.
+
+import { Search, SlidersHorizontal, Tag } from 'lucide-react'
+import { useDeferredValue, useMemo, useState } from 'react'
+
+import { useCarrito, useEstado } from '../api/consultas'
+import { ErrorApi } from '../api/cliente'
+import type { CartaCarrito } from '../api/tipos'
+import { DetalleCarta } from '../componentes/DetalleCarta'
+import { FlujoDiario } from '../componentes/FlujoDiario'
+import { Optimizador } from '../componentes/Optimizador'
+import { Pedidos } from '../componentes/Pedidos'
+import { TablaCarrito } from '../componentes/TablaCarrito'
+import { Aviso, Cargando, Segmentado, Tarjeta } from '../componentes/ui/base'
+import { Desplegable, SeleccionMultiple } from '../componentes/ui/desplegable'
+import { clp, tiendaCorta } from '../lib/formato'
+import { PARAMETROS_POR_DEFECTO, useParametros } from '../lib/parametros'
+
+function Kpi({ etiqueta, valor, detalle, tono }: {
+  etiqueta: string; valor: string; detalle?: string; tono?: 'bueno'
+}) {
+  return (
+    <Tarjeta className="px-4 py-3">
+      <p className="text-xs text-tenue">{etiqueta}</p>
+      <p className={`cifra mt-0.5 text-xl font-semibold ${tono === 'bueno' ? 'text-bueno' : ''}`}>{valor}</p>
+      {detalle && <p className="cifra truncate text-xs text-suave">{detalle}</p>}
+    </Tarjeta>
+  )
+}
+
+function Parametros() {
+  const { parametros, cambiar, restablecer, modificados } = useParametros()
+  return (
+    <Desplegable
+      alineacion="derecha"
+      ancho="w-80"
+      boton={(abierto, alternar) => (
+        <button
+          type="button" onClick={alternar} aria-expanded={abierto}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-borde bg-superficie px-3 text-sm text-suave hover:text-texto"
+        >
+          <SlidersHorizontal className="size-4" /> Supuestos
+          {modificados && <span className="size-1.5 rounded-full bg-acento" />}
+        </button>
+      )}
+    >
+      {() => (
+        <div className="space-y-4 p-2 text-sm">
+          <label className="block">
+            <span className="flex justify-between"><span>Cartas por pedido</span><span className="cifra font-medium">{parametros.canasta}</span></span>
+            <input
+              type="range" min={1} max={20} value={parametros.canasta}
+              onChange={(e) => cambiar({ canasta: Number(e.target.value) })}
+              className="mt-1 w-full accent-[var(--acento)]"
+            />
+            <span className="text-xs text-tenue">El despacho se reparte entre las cartas de un pedido. Con 1 se ve el peor caso.</span>
+          </label>
+          <label className="block">
+            <span className="flex justify-between">
+              <span>Pagar de más por la preferida</span>
+              <span className="cifra font-medium">{Math.round(parametros.tolerancia * 100)}%</span>
+            </span>
+            <input
+              type="range" min={0} max={100} step={5} value={Math.round(parametros.tolerancia * 100)}
+              onChange={(e) => cambiar({ tolerancia: Number(e.target.value) / 100 })}
+              className="mt-1 w-full accent-[var(--acento)]"
+            />
+            <span className="text-xs text-tenue">Se prefiere EN/NM → EN/LP → ES/NM → ES/LP si no cuesta más que esto sobre la más barata.</span>
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox" checked={parametros.incluir_inactivas}
+              onChange={(e) => cambiar({ incluir_inactivas: e.target.checked })}
+              className="accent-[var(--acento)]"
+            />
+            Incluir cartas inactivas (ya compradas)
+          </label>
+          {modificados && (
+            <button type="button" onClick={restablecer} className="text-xs text-acento hover:underline">
+              Volver a los valores por defecto
+            </button>
+          )}
+        </div>
+      )}
+    </Desplegable>
+  )
+}
+
+export function Comprar() {
+  const { parametros, cambiar } = useParametros()
+  const estado = useEstado()
+  const carrito = useCarrito(parametros)
+  const [busqueda, setBusqueda] = useState('')
+  const [soloConvenientes, setSoloConvenientes] = useState(false)
+  const [elegida, setElegida] = useState<CartaCarrito | null>(null)
+  const [optimizando, setOptimizando] = useState(false)
+  const busquedaDiferida = useDeferredValue(busqueda)
+
+  const visibles = useMemo(() => {
+    const texto = busquedaDiferida.trim().toLowerCase()
+    return (carrito.data?.cartas ?? []).filter(
+      (c) =>
+        (!soloConvenientes || c.evaluacion === 'conveniente') &&
+        (!texto || c.carta.toLowerCase().includes(texto) || (c.mazo ?? '').toLowerCase().includes(texto)),
+    )
+  }, [carrito.data, busquedaDiferida, soloConvenientes])
+
+  const datos = carrito.data
+  const sinTasa = carrito.error instanceof ErrorApi && carrito.error.estado === 409
+
+  return (
+    <div className="space-y-5">
+      {estado.data && <FlujoDiario estado={estado.data} />}
+
+      {estado.data?.promociones.map((p) => (
+        <p key={p.tienda} className="flex items-center gap-2 text-sm text-suave">
+          <Tag className="size-4 text-acento" />
+          <span><strong className="text-texto">{tiendaCorta(p.tienda)}</strong> tiene {p.pct}% de descuento{p.nota ? ` (${p.nota})` : ''}: ya está descontado en el costo real.</span>
+        </p>
+      ))}
+
+      {sinTasa && <Aviso tono="malo" titulo="Falta la tasa CLP/USD">{carrito.error?.message}</Aviso>}
+      {carrito.error && !sinTasa && <Aviso tono="malo" titulo="No se pudo cargar el carrito">{carrito.error.message}</Aviso>}
+      {carrito.isLoading && <Cargando texto="Calculando el carrito…" />}
+
+      {datos && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Kpi
+              etiqueta="Total del carrito" valor={clp(datos.total?.total)}
+              detalle={`${datos.total?.cartas ?? 0} cartas · ${datos.pedidos.length} pedidos`}
+            />
+            <Kpi
+              etiqueta="Convenientes" valor={String(datos.conteo_evaluacion.conveniente)} tono="bueno"
+              detalle={`bajo $${datos.umbrales.conveniente} por dólar`}
+            />
+            <Kpi
+              etiqueta="Con oferta" valor={`${datos.cartas.length} / ${datos.cartas_activas}`}
+              detalle={datos.cartas_activas > datos.cartas.length ? `${datos.cartas_activas - datos.cartas.length} sin stock en ninguna tienda` : 'todas las activas'}
+            />
+            <Kpi
+              etiqueta="Tasa de referencia" valor={clp(datos.tasa)}
+              detalle={`semáforo: < $${datos.umbrales.conveniente} · ≤ $${datos.umbrales.mercado}`}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-tenue" />
+              <input
+                value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar carta o mazo…"
+                className="h-9 w-full rounded-lg border border-borde bg-superficie pr-3 pl-9 text-sm outline-none focus:border-acento"
+              />
+            </div>
+            <Segmentado
+              etiqueta="Tipo"
+              valor={parametros.tipo ?? 'todo'}
+              alCambiar={(v) => cambiar({ tipo: v === 'todo' ? null : v })}
+              opciones={[
+                { valor: 'todo', etiqueta: 'Todo' },
+                { valor: 'carta', etiqueta: 'Cartas' },
+                { valor: 'token', etiqueta: 'Tokens' },
+              ]}
+            />
+            <SeleccionMultiple
+              etiqueta="Mazo" opciones={datos.opciones.mazos} seleccion={parametros.mazos}
+              alCambiar={(mazos) => cambiar({ mazos })}
+            />
+            <SeleccionMultiple
+              etiqueta="Tienda" opciones={datos.opciones.tiendas} seleccion={parametros.tiendas}
+              alCambiar={(tiendas) => cambiar({ tiendas })} formatear={tiendaCorta}
+            />
+            <label className="inline-flex h-9 items-center gap-2 rounded-lg border border-borde bg-superficie px-3 text-sm text-suave">
+              <input
+                type="checkbox" checked={soloConvenientes} onChange={(e) => setSoloConvenientes(e.target.checked)}
+                className="accent-[var(--acento)]"
+              />
+              Solo convenientes
+            </label>
+            <Parametros />
+            {(parametros.mazos.length > 0 || parametros.tiendas.length > 0 || parametros.tipo) && (
+              <button
+                type="button"
+                onClick={() => cambiar({ mazos: PARAMETROS_POR_DEFECTO.mazos, tiendas: [], tipo: null })}
+                className="text-sm text-acento hover:underline"
+              >
+                Limpiar filtros
+              </button>
+            )}
+          </div>
+
+          <div className="grid items-start gap-5 xl:grid-cols-[1fr_320px]">
+            <Tarjeta className={carrito.isFetching ? 'min-w-0 opacity-70 transition' : 'min-w-0 transition'}>
+              <TablaCarrito
+                cartas={visibles} tasa={datos.tasa} alElegir={setElegida} seleccionada={elegida?.carta ?? null}
+              />
+            </Tarjeta>
+            <div className="xl:sticky xl:top-20">
+              <Pedidos carrito={datos} alOptimizar={() => setOptimizando(true)} />
+            </div>
+          </div>
+        </>
+      )}
+
+      <DetalleCarta carta={elegida} canasta={parametros.canasta} alCerrar={() => setElegida(null)} />
+      <Optimizador abierto={optimizando} alCerrar={() => setOptimizando(false)} parametros={parametros} />
+    </div>
+  )
+}

@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+/*
+ * Tokens de color. Se definen como variables y se redefinen para el tema
+ * oscuro, así los componentes usan un solo nombre (`bg-superficie`) y no un
+ * par `bg-white dark:bg-zinc-900` repetido en cada lugar.
+ */
+:root {
+  --fondo: #f4f5f7;
+  --superficie: #ffffff;
+  --superficie-2: #f8f9fb;
+  --borde: #e3e6eb;
+  --texto: #15181d;
+  --suave: #5d6673;
+  --tenue: #8b939f;
+  --acento: #0f766e;
+  --acento-texto: #ffffff;
+  --acento-suave: #e6f4f2;
+  --bueno: #15803d;
+  --bueno-suave: #e8f6ed;
+  --medio: #b45309;
+  --medio-suave: #fdf3e3;
+  --malo: #b91c1c;
+  --malo-suave: #fcebeb;
+  --info-suave: #eaf1fb;
+  --info: #1d4ed8;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fondo: #0e1014;
+    --superficie: #161a20;
+    --superficie-2: #1b2028;
+    --borde: #272d37;
+    --texto: #e9ecf1;
+    --suave: #a1aab6;
+    --tenue: #6f7884;
+    --acento: #2dd4bf;
+    --acento-texto: #04201d;
+    --acento-suave: #0f2a28;
+    --bueno: #4ade80;
+    --bueno-suave: #11261a;
+    --medio: #fbbf24;
+    --medio-suave: #2a2110;
+    --malo: #f87171;
+    --malo-suave: #2c1515;
+    --info-suave: #131f33;
+    --info: #93b4fb;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-fondo: var(--fondo);
+  --color-superficie: var(--superficie);
+  --color-superficie-2: var(--superficie-2);
+  --color-borde: var(--borde);
+  --color-texto: var(--texto);
+  --color-suave: var(--suave);
+  --color-tenue: var(--tenue);
+  --color-acento: var(--acento);
+  --color-acento-texto: var(--acento-texto);
+  --color-acento-suave: var(--acento-suave);
+  --color-bueno: var(--bueno);
+  --color-bueno-suave: var(--bueno-suave);
+  --color-medio: var(--medio);
+  --color-medio-suave: var(--medio-suave);
+  --color-malo: var(--malo);
+  --color-malo-suave: var(--malo-suave);
+  --color-info: var(--info);
+  --color-info-suave: var(--info-suave);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html, body {
+  background: var(--fondo);
+  color: var(--texto);
+}
+
+body {
+  font-feature-settings: "tnum" 1, "cv11" 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+.cifra {
+  font-variant-numeric: tabular-nums;
+}

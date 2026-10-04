@@ -47,3 +47,6 @@ reportes/
 
 # HTML de depuración guardado a mano en la raíz (páginas de tiendas)
 /*.html
+
+# URLs de imágenes resueltas en Scryfall por la app web (se regenera sola)
+cache_imagenes.json

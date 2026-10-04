@@ -1,0 +1,179 @@
+// Hooks de datos. TanStack Query guarda cada respuesta por su clave, así que
+// volver a una pantalla ya visitada es instantáneo, y el sondeo del avance
+// se activa solo mientras hay algo corriendo.
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
+
+import { api, construirConsulta } from './cliente'
+import type {
+  AvanceCorrida,
+  Carrito,
+  Estado,
+  OfertasCarta,
+  Optimizacion,
+  ParametrosCarrito,
+  Renovacion,
+  Tienda,
+} from './tipos'
+
+export const claves = {
+  estado: ['estado'] as const,
+  carrito: (p: ParametrosCarrito) => ['carrito', p] as const,
+  ofertas: (carta: string, canasta: number) => ['ofertas', carta, canasta] as const,
+  optimizador: (p: ParametrosCarrito, max: number | null) => ['optimizador', p, max] as const,
+  corrida: ['corrida'] as const,
+  renovacion: ['renovacion'] as const,
+  tiendas: ['tiendas'] as const,
+}
+
+function consultaCarrito(p: ParametrosCarrito) {
+  return construirConsulta({
+    canasta: p.canasta,
+    tolerancia: p.tolerancia,
+    incluir_inactivas: p.incluir_inactivas || undefined,
+    tipo: p.tipo,
+    mazo: p.mazos,
+    tienda: p.tiendas,
+  })
+}
+
+export function useEstado() {
+  return useQuery({
+    queryKey: claves.estado,
+    queryFn: () => api.get<Estado>('/api/estado'),
+    // Mientras algo corre, el estado cambia cada pocos segundos; si no, apenas.
+    refetchInterval: (consulta) => {
+      const datos = consulta.state.data
+      const activo = datos && (datos.corrida.corriendo || datos.renovacion.corriendo || datos.corrida_externa)
+      return activo ? 2000 : 60_000
+    },
+  })
+}
+
+export function useCarrito(parametros: ParametrosCarrito) {
+  return useQuery({
+    queryKey: claves.carrito(parametros),
+    queryFn: () => api.get<Carrito>(`/api/carrito${consultaCarrito(parametros)}`),
+    placeholderData: (anterior) => anterior,
+  })
+}
+
+export function useOfertas(carta: string | null, canasta: number) {
+  return useQuery({
+    queryKey: claves.ofertas(carta ?? '', canasta),
+    queryFn: () =>
+      api.get<OfertasCarta>(`/api/cartas/${encodeURIComponent(carta!)}/ofertas${construirConsulta({ canasta })}`),
+    enabled: carta !== null,
+  })
+}
+
+export function useOptimizador(parametros: ParametrosCarrito, maxPedidos: number | null, habilitado: boolean) {
+  return useQuery({
+    queryKey: claves.optimizador(parametros, maxPedidos),
+    queryFn: () =>
+      api.get<Optimizacion>(
+        `/api/optimizador${consultaCarrito(parametros)}${maxPedidos ? `&max_pedidos=${maxPedidos}` : ''}`,
+      ),
+    enabled: habilitado,
+    placeholderData: (anterior) => anterior,
+  })
+}
+
+export function useTiendas() {
+  return useQuery({ queryKey: claves.tiendas, queryFn: () => api.get<Tienda[]>('/api/tiendas') })
+}
+
+export function useAvanceCorrida(activo: boolean) {
+  return useQuery({
+    queryKey: claves.corrida,
+    queryFn: () => api.get<AvanceCorrida>('/api/corridas/actual'),
+    refetchInterval: (consulta) => (activo || consulta.state.data?.corriendo ? 1500 : false),
+  })
+}
+
+export function useRenovacion(activo: boolean) {
+  return useQuery({
+    queryKey: claves.renovacion,
+    queryFn: () => api.get<Renovacion>('/api/pase/renovacion'),
+    refetchInterval: (consulta) => (activo || consulta.state.data?.corriendo ? 1500 : false),
+  })
+}
+
+/** Cuando una corrida termina, los precios cambiaron: se recargan carrito y estado. */
+export function useRecargarAlTerminar(corriendo: boolean | undefined) {
+  const cliente = useQueryClient()
+  const previo = useRef(corriendo)
+  useEffect(() => {
+    if (previo.current && corriendo === false) {
+      cliente.invalidateQueries({ queryKey: ['carrito'] })
+      cliente.invalidateQueries({ queryKey: ['ofertas'] })
+      cliente.invalidateQueries({ queryKey: ['optimizador'] })
+      cliente.invalidateQueries({ queryKey: claves.estado })
+    }
+    previo.current = corriendo
+  }, [corriendo, cliente])
+}
+
+function useInvalidarOperacion() {
+  const cliente = useQueryClient()
+  return () => {
+    cliente.invalidateQueries({ queryKey: claves.estado })
+    cliente.invalidateQueries({ queryKey: claves.corrida })
+    cliente.invalidateQueries({ queryKey: claves.renovacion })
+  }
+}
+
+export function useIniciarCorrida() {
+  const invalidar = useInvalidarOperacion()
+  return useMutation({
+    mutationFn: (tiendas: string[] | null) => api.post<AvanceCorrida>('/api/corridas', { tiendas }),
+    onSettled: invalidar,
+  })
+}
+
+export function useCancelarCorrida() {
+  const invalidar = useInvalidarOperacion()
+  return useMutation({
+    mutationFn: () => api.delete<AvanceCorrida>('/api/corridas/actual'),
+    onSettled: invalidar,
+  })
+}
+
+export function useRenovarPase() {
+  const invalidar = useInvalidarOperacion()
+  return useMutation({
+    mutationFn: (luegoCorrer: boolean) => api.post<Renovacion>('/api/pase/renovacion', { luego_correr: luegoCorrer }),
+    onSettled: invalidar,
+  })
+}
+
+export function useCancelarRenovacion() {
+  const invalidar = useInvalidarOperacion()
+  return useMutation({
+    mutationFn: () => api.delete<Renovacion>('/api/pase/renovacion'),
+    onSettled: invalidar,
+  })
+}
+
+export interface DatosRechazo {
+  carta: string
+  tienda: string
+  url: string | null
+  edicion: string | null
+  idioma: string
+  estado: string
+  precio: number
+}
+
+export function useRechazarOferta() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (datos: DatosRechazo) => api.post<{ ok: boolean; etiqueta: string }>('/api/rechazos', datos),
+    onSuccess: () => {
+      cliente.invalidateQueries({ queryKey: ['carrito'] })
+      cliente.invalidateQueries({ queryKey: ['ofertas'] })
+      cliente.invalidateQueries({ queryKey: ['optimizador'] })
+    },
+  })
+}

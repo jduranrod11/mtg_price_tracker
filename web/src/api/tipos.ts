@@ -1,0 +1,219 @@
+// Contrato con la API de Python (`src/api`). Si cambia una clave allá, cambia acá.
+
+export type Evaluacion = 'conveniente' | 'mercado' | 'sobreprecio' | 'sin_referencia'
+
+export interface Ejecucion {
+  corriendo: boolean
+  hubo: boolean
+  inicio: string | null
+  fin: string | null
+  duracion_s: number
+  codigo_salida: number | null
+  cancelada: boolean
+  exitosa: boolean
+  fallida: boolean
+}
+
+export interface FrescuraTienda {
+  tienda: string
+  ultima: string
+  horas: number
+  benchmark: boolean
+  atrasada: boolean
+}
+
+export interface Estado {
+  ahora: string
+  tasa: number | null
+  frescura: {
+    tiendas: FrescuraTienda[]
+    datos_horas: number | null
+    benchmark_fecha: string | null
+    benchmark_dias: number | null
+  }
+  benchmark_viejo: boolean
+  dias_benchmark_viejo: number
+  datos_viejos: boolean
+  horas_datos_viejos: number
+  cache_ck: {
+    horas: number | null
+    fecha_pricelist: string | null
+    desactualizada: boolean
+    horas_frescura: number
+  }
+  pase: Pase
+  corrida: Ejecucion
+  corrida_externa: { ejecucion_id: string; inicio: string; modo: string | null } | null
+  renovacion: Ejecucion
+  encadenada: { pendiente: boolean }
+  promociones: { tienda: string; pct: number; nota: string | null }[]
+  tarea: {
+    nombre: string
+    existe: boolean
+    estado: string | null
+    hora: string | null
+    proxima: string | null
+    ultima: string | null
+    ultima_fallo: boolean
+    ultimo_resultado: number | null
+  }
+  flujo: {
+    pase: 'ok' | 'renovar' | 'renovando'
+    corrida: 'ok' | 'recomendada' | 'en_curso'
+  }
+}
+
+export interface Pase {
+  existe: boolean
+  archivo: string
+  horas: number | null
+  util: boolean
+  vida_horas: number
+}
+
+export interface CartaCarrito {
+  carta: string
+  tipo: 'carta' | 'token'
+  mazo: string | null
+  generado_por: string | null
+  activa: number | null
+  tienda: string
+  pedido: string
+  edicion: string | null
+  idioma: string
+  estado: string
+  acabado: string
+  precio: number
+  descuento: number | null
+  comision: number | null
+  entrega_prorrateada: number | null
+  precio_total: number
+  precio_ck_clp: number | null
+  ck_usd: number | null
+  dolar_efectivo: number | null
+  evaluacion: Evaluacion
+  vs_minimo: number | null
+  minimo_periodo: number | null
+  preferencia: 'preferida' | 'más barata'
+  comparabilidad: string
+  stock: number | null
+  url: string | null
+  ficha: string | null
+}
+
+export interface Pedido {
+  pedido: string
+  cartas: number
+  subtotal: number
+  entrega: number
+  total: number
+}
+
+export interface Carrito {
+  tasa: number
+  parametros: ParametrosCarrito
+  umbrales: { conveniente: number; mercado: number }
+  dias_historial: number
+  cartas: CartaCarrito[]
+  pedidos: Pedido[]
+  total: Pedido | null
+  conteo_evaluacion: Record<Evaluacion, number>
+  cartas_activas: number
+  vendedores_marketplace: { cartas: number; vendedores: number; sueltos: number }
+  opciones: { mazos: string[]; tiendas: string[] }
+  orden_preferencia: string[]
+}
+
+export interface ParametrosCarrito {
+  canasta: number
+  tolerancia: number
+  incluir_inactivas: boolean
+  tipo: 'carta' | 'token' | null
+  mazos: string[]
+  tiendas: string[]
+}
+
+export interface Oferta {
+  tienda: string
+  pedido: string
+  edicion: string | null
+  idioma: string
+  estado: string
+  acabado: string
+  precio: number
+  precio_total: number
+  stock: number | null
+  url: string | null
+  elegible: boolean
+  motivo_descarte: string
+  es_benchmark: boolean
+}
+
+export interface OfertasCarta {
+  carta: string
+  tipo: string
+  mazo: string | null
+  generado_por: string | null
+  ficha: string | null
+  tasa: number | null
+  ofertas: Oferta[]
+}
+
+export interface ProgresoTienda {
+  nombre: string
+  estado: 'en_espera' | 'buscando' | 'terminada'
+  buscadas: number
+  total: number
+  fraccion: number
+  cartas_con_stock: number
+  ofertas: number
+  bloqueos: number
+  ultima_carta: string | null
+}
+
+export interface AvanceCorrida extends Ejecucion {
+  origen: 'interfaz' | 'externa' | null
+  externa: { ejecucion_id: string; inicio: string; modo: string | null } | null
+  tiendas: ProgresoTienda[]
+  resumen: { terminadas: number; total: number; cartas_con_stock: number; ofertas: number }
+  avance: string | null
+  log: string[]
+  lineas_log: number
+}
+
+export interface Renovacion extends Ejecucion {
+  luego_correr: boolean
+  log: string[]
+  pase: Pase
+}
+
+export interface Tienda {
+  nombre: string
+  url: string
+  activa: boolean
+}
+
+export interface Optimizacion {
+  factible: boolean
+  optimo: boolean
+  total: number | null
+  total_ranking: number | null
+  ahorro: number | null
+  cambios: number
+  pedidos_posibles: number
+  sin_oferta: string[]
+  pedidos: Pedido[]
+  asignacion: {
+    pedido: string
+    pedido_ranking: string | null
+    carta: string
+    edicion: string | null
+    idioma: string
+    estado: string
+    acabado: string
+    precio_efectivo: number
+    sobreprecio: number | null
+    cambio: boolean
+    url: string | null
+  }[]
+}

@@ -336,10 +336,56 @@ def test_la_imagen_de_un_token_se_busca_con_su_tipo(base, entorno, monkeypatch):
         return _Respuesta()
 
     monkeypatch.setattr(imagenes._sesion, "get", _get)
-    monkeypatch.setattr(imagenes, "_resueltas", {})
+    monkeypatch.setattr(imagenes, "_resueltas", None)
+    monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", base[2] / "cache_imagenes.json")
+    monkeypatch.setattr(imagenes, "PAUSA_ENTRE_PEDIDOS", 0)
     with _cliente(base, entorno) as cliente:
         respuesta = cliente.get("/api/imagen", params={"carta": "Bird Token"}, follow_redirects=False)
+        otra_vez = cliente.get("/api/imagen", params={"carta": "Bird Token"}, follow_redirects=False)
 
     assert respuesta.status_code == 302
     assert respuesta.headers["location"] == "https://cards.scryfall.io/bird.jpg"
     assert "t%3Atoken" in consultas[0]
+    # La segunda vez sale del caché, sin volver a Scryfall, y quedó en disco.
+    assert otra_vez.headers["location"] == "https://cards.scryfall.io/bird.jpg"
+    assert len(consultas) == 1
+    assert (base[2] / "cache_imagenes.json").exists()
+
+
+def test_sin_edicion_el_servidor_resuelve_la_imagen_y_no_el_navegador(base, entorno, monkeypatch):
+    """El navegador solo debe ir al CDN: la API de Scryfall limita a ~10 pedidos/s."""
+    import src.api.rutas.imagenes as imagenes
+
+    class _Respuesta:
+        status_code = 200
+
+        def json(self):
+            return {"object": "card", "image_uris": {"small": "https://cards.scryfall.io/small/sol.jpg"}}
+
+    monkeypatch.setattr(imagenes._sesion, "get", lambda url, timeout: _Respuesta())
+    monkeypatch.setattr(imagenes, "_resueltas", None)
+    monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", base[2] / "cache_imagenes.json")
+    monkeypatch.setattr(imagenes, "PAUSA_ENTRE_PEDIDOS", 0)
+    with _cliente(base, entorno) as cliente:
+        respuesta = cliente.get("/api/imagen", params={"carta": "Sol Ring", "version": "small"},
+                                follow_redirects=False)
+
+    assert respuesta.headers["location"] == "https://cards.scryfall.io/small/sol.jpg"
+
+
+def test_si_scryfall_no_responde_no_se_guarda_el_respaldo(base, entorno, monkeypatch):
+    import requests
+
+    import src.api.rutas.imagenes as imagenes
+
+    def _caido(url, timeout):
+        raise requests.ConnectionError("sin red")
+
+    monkeypatch.setattr(imagenes._sesion, "get", _caido)
+    monkeypatch.setattr(imagenes, "_resueltas", None)
+    monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", base[2] / "cache_imagenes.json")
+    with _cliente(base, entorno) as cliente:
+        respuesta = cliente.get("/api/imagen", params={"carta": "Sol Ring"}, follow_redirects=False)
+
+    assert "cards/named?exact=Sol+Ring" in respuesta.headers["location"]
+    assert not (base[2] / "cache_imagenes.json").exists()
