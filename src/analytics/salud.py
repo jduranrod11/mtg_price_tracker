@@ -53,6 +53,9 @@ QUERY_COBERTURA = """
     FROM fact_corrida_tienda ct
     JOIN dim_tiendas t ON t.id = ct.tienda_id
     JOIN dim_ejecucion e ON e.ejecucion_id = ct.ejecucion_id
+    -- Una tienda desactivada ya no se recorre: diagnosticarla la dejaría "caída"
+    -- en las alertas hasta que su última corrida saliera de la ventana.
+    WHERE COALESCE(t.activa, 1) = 1
     ORDER BY ct.ejecucion_id ASC, t.nombre ASC
 """
 

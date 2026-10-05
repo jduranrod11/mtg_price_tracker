@@ -277,6 +277,12 @@ def _construir_query_precios(
         LEFT JOIN dim_ejecucion e ON e.ejecucion_id = p.ejecucion_id
         LEFT JOIN EntregaPreferida ep ON ep.tienda_id = t.id AND ep.orden = 1
         {join_corridas}
+        -- Una tienda desactivada no compite, ni hoy ni en la historia: su último
+        -- snapshot sano sigue siendo "el vigente" para siempre (huntercardtcg,
+        -- desactivada sin singles, ganaba cartas el 2026-10-04 con precios de
+        -- 45 días). Es configuración y no historial, como la comisión: apagarla
+        -- re-evalúa también lo ya cargado, y volver a activarla lo recupera.
+        WHERE COALESCE(t.activa, 1) = 1
     ),
     OfertaMasBarata AS (
         -- El grano de `fact_precios` incluye el precio, así que una misma

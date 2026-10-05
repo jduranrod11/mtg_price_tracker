@@ -140,6 +140,12 @@ si agregas un import, decláralo; si eliminas el último uso de un paquete, sác
    permanente (una tienda caída, como huntercardtcg, que bajó el stock hasta nuevo aviso),
    mientras que el selector de la pestaña *Actualizar precios* —y `--tienda` en la consola—
    acota una corrida puntual sin tocar el flag.
+   **Una tienda con `activa=False` tampoco compite**: las consultas de precios (vigente e
+   histórica) y la de cobertura la filtran, así que sale del carrito, del optimizador, de la
+   Evolución, del reporte y de las alertas. Antes solo dejaba de recorrerse, y su último snapshot
+   sano seguía siendo "el vigente" para siempre: el 2026-10-04 huntercardtcg, desactivada por no
+   tener singles, ganaba cartas con precios de 45 días. Es configuración y no historial, como la
+   comisión: reactivarla recupera también su historia.
 
 2. **Herencia obligatoria de `BaseExtractor`:** cada extractor implementa únicamente
    `_fetch_single_card()`. Los reintentos, headers, concurrencia ("tiendas en paralelo /
@@ -1381,11 +1387,6 @@ la base** y convive con una corrida en curso. Decisiones que conviene no deshace
   Mientras convivan, cada uno tiene su propio ejecutor de subprocesos: la exclusividad de la
   corrida la garantiza `dim_ejecucion` (Reglas #8), pero dos renovaciones del pase lanzadas desde
   los dos fronts a la vez no se verían entre sí.
-* **Una tienda desactivada sigue compitiendo con su último snapshot.** `activa=False` la saca de las
-  corridas, pero la consulta vigente toma la última corrida sana de cada tienda sin mirar el flag:
-  el 2026-10-04 huntercardtcg (desactivada, datos de hace 45 días) todavía ganaba cartas en el
-  carrito y en el optimizador (`Fog`). Decidir si el ranking debe ignorar las tiendas inactivas es
-  una regla de negocio y queda para el usuario.
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
   a propósito para no tocar el filtro de Shopify ya validado.
 * **huntercardtcg.com responde 200 con lista vacía** para casi toda consulta: su catálogo o
