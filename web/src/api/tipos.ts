@@ -25,6 +25,7 @@ export interface FrescuraTienda {
 export interface Estado {
   ahora: string
   tasa: number | null
+  cartas_activas: number
   frescura: {
     tiendas: FrescuraTienda[]
     datos_horas: number | null

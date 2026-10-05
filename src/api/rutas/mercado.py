@@ -7,13 +7,16 @@ Acá no se calcula nada de negocio: se compone lo que ya hace la analítica
 —canasta, tolerancia, filtros—, igual que hacía la pestaña de Análisis.
 """
 
+from datetime import datetime
 from typing import List, Optional
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from src.analytics import (
+    a_hora_local,
     CANASTA_CARTAS,
     DIAS_HISTORIAL,
     TOLERANCIA_PREFERENCIA,
@@ -354,3 +357,30 @@ def optimizador(
             "URL_Oferta": "url",
         }),
     }
+
+
+COLUMNAS_CATALOGO = [
+    "Carta", "Tipo", "Mazo", "Tienda", "Vendedor", "Edicion", "Idioma", "Estado", "Acabado",
+    "Precio_CLP", "Stock", "URL_Oferta", "Elegible", "Motivo_Descarte", "Fecha_Registro",
+]
+
+
+@router.get("/catalogo.csv")
+def catalogo_csv(
+    incluir_inactivas: bool = False,
+    tipo: Optional[str] = Query(None, pattern=f"^({TIPO_CARTA}|{TIPO_TOKEN})$"),
+    mazo: List[str] = Query(default_factory=list),
+    tienda: List[str] = Query(default_factory=list),
+    cache: CacheDatos = Depends(obtener_cache),
+) -> Response:
+    """Todas las ofertas vigentes (no solo las ganadoras), con los mismos filtros del carrito."""
+    df = _filtrar(cache.snapshot(), incluir_inactivas, tipo, mazo, tienda)
+    df = df[[c for c in COLUMNAS_CATALOGO if c in df.columns]].copy()
+    if "Fecha_Registro" in df.columns:
+        df["Fecha_Registro"] = a_hora_local(df["Fecha_Registro"]).dt.strftime("%Y-%m-%d %H:%M")
+    nombre = f"catalogo_vigente_{datetime.now():%Y-%m-%d}.csv"
+    return Response(
+        # BOM para que Excel lea bien los acentos.
+        df.to_csv(index=False).encode("utf-8-sig"), media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
+    )

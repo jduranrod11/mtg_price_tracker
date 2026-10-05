@@ -2,20 +2,20 @@
 // ponerlos al día), después el carrito ordenado por Dólar Efectivo y, al lado,
 // cuánto se paga pedido por pedido.
 
-import { Search, SlidersHorizontal, Tag } from 'lucide-react'
+import { Clock, Download, Search, SlidersHorizontal, Tag } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 
-import { useCarrito, useEstado } from '../api/consultas'
-import { ErrorApi } from '../api/cliente'
+import { urlCatalogo, useCarrito, useEstado } from '../api/consultas'
+import { ErrorApi, urlImagen } from '../api/cliente'
 import type { CartaCarrito } from '../api/tipos'
 import { DetalleCarta } from '../componentes/DetalleCarta'
 import { FlujoDiario } from '../componentes/FlujoDiario'
 import { Optimizador } from '../componentes/Optimizador'
 import { Pedidos } from '../componentes/Pedidos'
-import { TablaCarrito } from '../componentes/TablaCarrito'
-import { Aviso, Cargando, Segmentado, Tarjeta } from '../componentes/ui/base'
+import { TONO_EVALUACION, TablaCarrito } from '../componentes/TablaCarrito'
+import { Aviso, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { Desplegable, SeleccionMultiple } from '../componentes/ui/desplegable'
-import { clp, tiendaCorta } from '../lib/formato'
+import { clp, entero, haceHoras, tiendaCorta } from '../lib/formato'
 import { PARAMETROS_POR_DEFECTO, useParametros } from '../lib/parametros'
 
 function Kpi({ etiqueta, valor, detalle, tono }: {
@@ -27,6 +27,35 @@ function Kpi({ etiqueta, valor, detalle, tono }: {
       <p className={`cifra mt-0.5 text-xl font-semibold ${tono === 'bueno' ? 'text-bueno' : ''}`}>{valor}</p>
       {detalle && <p className="cifra truncate text-xs text-suave">{detalle}</p>}
     </Tarjeta>
+  )
+}
+
+/** Las cinco de mejor Dólar Efectivo, con su carta a la vista: lo primero que se mira. */
+function Mejores({ cartas, alElegir }: { cartas: CartaCarrito[]; alElegir: (c: CartaCarrito) => void }) {
+  const top = cartas.filter((c) => c.dolar_efectivo !== null).slice(0, 5)
+  if (!top.length) return null
+  return (
+    <section aria-label="Mejores oportunidades" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {top.map((c, i) => (
+        <button
+          key={c.carta} type="button" onClick={() => alElegir(c)}
+          className="group overflow-hidden rounded-xl border border-borde bg-superficie text-left transition hover:border-acento/50 hover:shadow-md"
+        >
+          <div className="relative aspect-[5/4] overflow-hidden bg-superficie-2">
+            <img src={urlImagen(c.carta, c.edicion, 'normal')} alt="" loading="lazy" className="w-full object-cover object-top transition group-hover:scale-[1.03]" />
+            <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 text-xs font-semibold text-white">#{i + 1}</span>
+          </div>
+          <div className="space-y-0.5 p-3">
+            <p className="truncate text-sm font-medium">{c.carta}</p>
+            <p className="truncate text-xs text-tenue">{tiendaCorta(c.pedido)}</p>
+            <div className="flex items-center justify-between pt-1">
+              <span className="cifra text-sm">{clp(c.precio_total)}</span>
+              <Insignia tono={TONO_EVALUACION[c.evaluacion]} className="cifra">{entero(c.dolar_efectivo)}</Insignia>
+            </div>
+          </div>
+        </button>
+      ))}
+    </section>
   )
 }
 
@@ -121,6 +150,17 @@ export function Comprar() {
         </p>
       ))}
 
+      {(() => {
+        // Una tienda que no corre hace días queda en el ranking con precios viejos.
+        const atrasadas = estado.data?.frescura.tiendas.filter((t) => t.atrasada && !t.benchmark) ?? []
+        return atrasadas.length > 0 && (
+          <p className="flex items-center gap-2 text-sm text-medio">
+            <Clock className="size-4" />
+            Llevan más de 48 h sin actualizarse: {atrasadas.map((t) => `${tiendaCorta(t.tienda)} (${haceHoras(t.horas)})`).join(', ')}.
+          </p>
+        )
+      })()}
+
       {sinTasa && <Aviso tono="malo" titulo="Falta la tasa CLP/USD">{carrito.error?.message}</Aviso>}
       {carrito.error && !sinTasa && <Aviso tono="malo" titulo="No se pudo cargar el carrito">{carrito.error.message}</Aviso>}
       {carrito.isLoading && <Cargando texto="Calculando el carrito…" />}
@@ -145,6 +185,8 @@ export function Comprar() {
               detalle={`semáforo: < $${datos.umbrales.conveniente} · ≤ $${datos.umbrales.mercado}`}
             />
           </div>
+
+          <Mejores cartas={datos.cartas} alElegir={setElegida} />
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[200px] flex-1">
@@ -181,6 +223,12 @@ export function Comprar() {
               Solo convenientes
             </label>
             <Parametros />
+            <a
+              href={urlCatalogo(parametros)} title="Todas las ofertas vigentes con estos filtros, no solo las ganadoras"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-borde bg-superficie px-3 text-sm text-suave hover:text-texto"
+            >
+              <Download className="size-4" /> Catálogo CSV
+            </a>
             {(parametros.mazos.length > 0 || parametros.tiendas.length > 0 || parametros.tipo) && (
               <button
                 type="button"

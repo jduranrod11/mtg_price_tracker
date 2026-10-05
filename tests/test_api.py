@@ -477,3 +477,52 @@ def test_una_corrida_viva_que_la_api_no_conoce_se_sigue_por_su_log(base, entorno
     catlotus = next(t for t in avance["tiendas"] if t["nombre"] == "catlotus.cl")
     assert catlotus["estado"] == "buscando"
     assert relanzar.status_code == 409
+
+
+# --- Lo que traía el dashboard viejo -----------------------------------------
+
+def test_el_catalogo_completo_sale_en_csv_con_todas_las_ofertas(base, entorno):
+    with _cliente(base, entorno) as cliente:
+        completo = cliente.get("/api/catalogo.csv")
+        acotado = cliente.get("/api/catalogo.csv", params={"tienda": "paytowin.cl"})
+
+    assert completo.headers["content-type"].startswith("text/csv")
+    texto = completo.content.decode("utf-8-sig")
+    assert texto.splitlines()[0].startswith("Carta,Tipo,Mazo,Tienda")
+    # Las cuatro ofertas, Card Kingdom incluida: es el catálogo, no el ranking.
+    assert len(texto.splitlines()) == 5
+    assert "catlotus.cl" not in acotado.content.decode("utf-8-sig")
+
+
+def test_el_estado_cuenta_las_cartas_activas(base, entorno):
+    with _cliente(base, entorno) as cliente:
+        assert cliente.get("/api/estado").json()["cartas_activas"] == 2
+
+
+def test_el_registro_completo_se_descarga(base, entorno):
+    _, runner = entorno
+    with _cliente(base, entorno) as cliente:
+        cliente.post("/api/corridas", json={"tiendas": None})
+        runner.LOG_ULTIMA_EJECUCION.write_text("\n".join(f"linea {i}" for i in range(100)), encoding="utf-8")
+        respuesta = cliente.get("/api/corridas/actual/registro")
+
+    assert len(respuesta.text.splitlines()) == 100
+    assert "attachment" in respuesta.headers["content-disposition"]
+
+
+def test_el_reporte_del_dia_se_genera_y_se_descarga(base, entorno, monkeypatch, tmp_path):
+    import reporte_oportunidades
+    import src.api.rutas.operacion as operacion
+
+    engine, Sesion, _ = base
+    monkeypatch.setattr(reporte_oportunidades, "SessionLocal", Sesion)
+    monkeypatch.setattr(operacion, "RAIZ_PROYECTO", tmp_path)
+    with _cliente(base, entorno) as cliente:
+        antes = cliente.get("/api/reporte").json()
+        sin_reporte = cliente.get("/api/reporte/descarga")
+        generado = cliente.post("/api/reporte")
+        descarga = cliente.get("/api/reporte/descarga")
+
+    assert antes["existe"] is False and sin_reporte.status_code == 404
+    assert generado.status_code == 201
+    assert "Defile" in descarga.text

@@ -14,22 +14,25 @@ navegador ven la misma corrida y el disparo es exclusivo (Reglas #6 y #8).
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import List, Optional
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from src.analytics import DIAS_BENCHMARK_VIEJO
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import valor_json
-from src.db import corrida_en_curso, listar_tiendas, normalizar_url
+from src.db import corrida_en_curso, listar_tiendas, listar_wishlist, normalizar_url
 from src.extractors.cardkingdom import ARCHIVO_CLEARANCE, HORAS_VIDA_PASE, leer_pase
 from src.programacion import LOG_CORRIDA_PROGRAMADA, NOMBRE_TAREA, estado_tarea
 from src.progreso import analizar_log, marcar_pendientes
 import src.runner as runner
 from src.runner import (
+    RAIZ_PROYECTO,
     HORAS_FRESCURA_CK,
     EstadoEjecucion,
     PipelineEnCurso,
@@ -199,6 +202,8 @@ def estado(cache: CacheDatos = Depends(obtener_cache)) -> dict:
     return {
         "ahora": datetime.now(timezone.utc).isoformat(),
         "tasa": cache.tasa(),
+        # Sin cartas activas o sin tasa, el pipeline aborta: se avisa antes de lanzarlo.
+        "cartas_activas": _cartas_activas(cache),
         "frescura": frescura,
         "benchmark_viejo": benchmark_viejo,
         "dias_benchmark_viejo": DIAS_BENCHMARK_VIEJO,
@@ -228,6 +233,13 @@ def estado(cache: CacheDatos = Depends(obtener_cache)) -> dict:
         },
         "flujo": {"pase": paso_pase, "corrida": paso_corrida},
     }
+
+
+def _cartas_activas(cache: CacheDatos) -> int:
+    def _contar() -> int:
+        with cache.sesiones() as sesion:
+            return len(listar_wishlist(sesion, solo_activas=True))
+    return cache.obtener("cartas_activas", _contar)
 
 
 # --- Tiendas ----------------------------------------------------------------
@@ -353,6 +365,17 @@ def _leer_lineas(ruta) -> List[str]:
     return [linea for linea in texto.splitlines() if linea.strip()]
 
 
+@router.get("/corridas/actual/registro", response_class=PlainTextResponse)
+def registro_completo(cache: CacheDatos = Depends(obtener_cache)) -> PlainTextResponse:
+    """Todas las líneas de la corrida, para descargar (el avance trae solo las últimas)."""
+    externa = _corrida_externa(cache) is not None
+    lineas = _leer_lineas(_log_de_corrida_externa()) if externa else obtener_ejecutor().leer_log()
+    return PlainTextResponse(
+        "\n".join(lineas),
+        headers={"Content-Disposition": 'attachment; filename="registro_corrida.log"'},
+    )
+
+
 @router.delete("/corridas/actual")
 def cancelar_corrida(cache: CacheDatos = Depends(obtener_cache)) -> dict:
     if not obtener_ejecutor().cancelar():
@@ -437,3 +460,38 @@ def cancelar_renovacion() -> dict:
     if not obtener_ejecutor_pase().cancelar():
         raise HTTPException(409, "No hay una renovación en curso.")
     return estado_renovacion()
+
+
+# --- Reporte del día ----------------------------------------------------------
+# El mismo Markdown que deja cada corrida (`reporte_oportunidades.py`): se puede
+# regenerar a mano, por ejemplo después de cambiar la tasa o una comisión.
+
+def _reporte_de_hoy() -> Path:
+    return RAIZ_PROYECTO / "reportes" / f"oportunidades_{datetime.now():%Y-%m-%d}.md"
+
+
+@router.get("/reporte")
+def reporte(cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    ruta = _reporte_de_hoy()
+    return {"existe": ruta.exists(), "archivo": ruta.name}
+
+
+@router.post("/reporte", status_code=201)
+def generar(cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    import reporte_oportunidades
+
+    ruta = reporte_oportunidades.generar_reporte(engine=cache.engine, output_dir=str(RAIZ_PROYECTO / "reportes"))
+    if ruta is None:
+        raise HTTPException(409, "No hay datos suficientes todavía para generar el reporte.")
+    return {"existe": True, "archivo": Path(ruta).name}
+
+
+@router.get("/reporte/descarga", response_class=PlainTextResponse)
+def descargar_reporte() -> PlainTextResponse:
+    ruta = _reporte_de_hoy()
+    if not ruta.exists():
+        raise HTTPException(404, "Todavía no hay reporte de hoy: genéralo primero.")
+    return PlainTextResponse(
+        ruta.read_text(encoding="utf-8"), media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{ruta.name}"'},
+    )

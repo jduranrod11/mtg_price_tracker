@@ -87,6 +87,24 @@ export function useOptimizador(parametros: ParametrosCarrito, maxPedidos: number
   })
 }
 
+export function useReporte() {
+  return useQuery({ queryKey: ['reporte'], queryFn: () => api.get<{ existe: boolean; archivo: string }>('/api/reporte') })
+}
+
+export function useGenerarReporte() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ existe: boolean; archivo: string }>('/api/reporte'),
+    onSuccess: () => cliente.invalidateQueries({ queryKey: ['reporte'] }),
+  })
+}
+
+export function urlCatalogo(p: ParametrosCarrito): string {
+  return `/api/catalogo.csv${construirConsulta({
+    incluir_inactivas: p.incluir_inactivas || undefined, tipo: p.tipo, mazo: p.mazos, tienda: p.tiendas,
+  })}`
+}
+
 export function useTiendas() {
   return useQuery({ queryKey: claves.tiendas, queryFn: () => api.get<Tienda[]>('/api/tiendas') })
 }

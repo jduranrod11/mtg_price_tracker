@@ -22,6 +22,7 @@ export function estado(parcial: Partial<Estado> = {}): Estado {
   return {
     ahora: new Date().toISOString(),
     tasa: 950,
+    cartas_activas: 149,
     frescura: { tiendas: [], datos_horas: 2, benchmark_fecha: '2026-10-04', benchmark_dias: 0 },
     benchmark_viejo: false,
     dias_benchmark_viejo: 3,

@@ -4,8 +4,9 @@
 
 import clsx from 'clsx'
 import {
-  AlertTriangle, CalendarClock, CheckCircle2, Database, KeyRound, Pause, RefreshCw, Search, StopCircle,
+  AlertTriangle, CalendarClock, CheckCircle2, Database, Download, FileText, KeyRound, Pause, RefreshCw, Search, StopCircle,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useState, type ReactNode } from 'react'
 
 import {
@@ -13,10 +14,12 @@ import {
   useCancelarCorrida,
   useCancelarRenovacion,
   useEstado,
+  useGenerarReporte,
   useIniciarCorrida,
   useRecargarAlTerminar,
   useRenovacion,
   useRenovarPase,
+  useReporte,
   useTiendas,
 } from '../api/consultas'
 import type { AvanceCorrida, Estado, ProgresoTienda, Tienda } from '../api/tipos'
@@ -34,6 +37,41 @@ function Indicador({ icono, titulo, valor, detalle, tono }: {
       </div>
       <p className="mt-1 text-lg font-semibold">{valor}</p>
       {detalle && <div className="text-xs text-tenue">{detalle}</div>}
+    </Tarjeta>
+  )
+}
+
+function ChequeosPrevios({ estado }: { estado: Estado }) {
+  if (estado.tasa && estado.cartas_activas > 0) return null
+  return (
+    <Aviso tono="malo" icono={<AlertTriangle className="size-5" />} titulo="La corrida abortaría">
+      {!estado.tasa && <>No hay tasa CLP/USD vigente: regístrala en <Link to="/ajustes/tasa" className="underline">Ajustes</Link>. </>}
+      {estado.cartas_activas === 0 && <>No hay cartas activas en la wishlist: cárgalas en <Link to="/ajustes/wishlist" className="underline">Ajustes</Link>.</>}
+    </Aviso>
+  )
+}
+
+function Reporte() {
+  const { data } = useReporte()
+  const generar = useGenerarReporte()
+  return (
+    <Tarjeta className="flex flex-wrap items-center justify-between gap-3 p-4">
+      <div>
+        <h2 className="flex items-center gap-2 font-semibold"><FileText className="size-4" /> Reporte del día</h2>
+        <p className="text-sm text-suave">
+          El Top 5 de oportunidades en Markdown, el mismo que deja cada corrida en <code>reportes/</code>.
+          Regenéralo si cambiaste la tasa o una condición de tienda.
+        </p>
+        {generar.error && <p className="mt-1 text-sm text-malo">{generar.error.message}</p>}
+      </div>
+      <div className="flex gap-2">
+        <Boton cargando={generar.isPending} onClick={() => generar.mutate()}>{data?.existe ? 'Regenerar' : 'Generar'}</Boton>
+        {data?.existe && (
+          <a href="/api/reporte/descarga" className="inline-flex h-10 items-center gap-2 rounded-lg bg-acento px-4 text-sm font-medium text-acento-texto hover:brightness-110">
+            <Download className="size-4" /> Descargar
+          </a>
+        )}
+      </div>
     </Tarjeta>
   )
 }
@@ -81,6 +119,12 @@ function PanelPase({ estado }: { estado: Estado }) {
   const { data: renovacion } = useRenovacion(corriendo)
   const renovar = useRenovarPase()
   const cancelar = useCancelarRenovacion()
+  const iniciar = useIniciarCorrida()
+  const { data: tiendas } = useTiendas()
+  const ck = tiendas?.find((t) => t.activa && t.url.includes('cardkingdom'))
+  // Con el pase vencido la corrida no bajaría nada: el atajo solo aparece
+  // cuando de verdad va a traer un pricelist nuevo.
+  const atajoCk = ck && estado.pase.util && estado.cache_ck.desactualizada && !estado.corrida.corriendo && !corriendo
   const mostrarLog = corriendo || (renovacion?.hubo && renovacion.fallida)
 
   return (
@@ -119,6 +163,15 @@ function PanelPase({ estado }: { estado: Estado }) {
         )}
       </div>
       {renovar.error && <p className="mt-2 text-sm text-malo">{renovar.error.message}</p>}
+      {atajoCk && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-acento-suave px-3 py-2 text-sm">
+          <span>El pase sirve y el pricelist en caché está vencido.</span>
+          <Boton tamano="sm" variante="primario" cargando={iniciar.isPending} onClick={() => iniciar.mutate([ck.nombre])}>
+            Bajar el pricelist y actualizar solo Card Kingdom
+          </Boton>
+          {iniciar.error && <span className="text-malo">{iniciar.error.message}</span>}
+        </div>
+      )}
       {corriendo && (
         <p className="mt-3 flex items-center gap-2 text-sm text-info">
           <RefreshCw className="size-4 animate-spin" /> Esperando el pase · {duracion(estado.renovacion.duracion_s)}
@@ -171,6 +224,7 @@ function Registro({ avance }: { avance: AvanceCorrida }) {
       <button type="button" onClick={() => setAbierto((a) => !a)} className="text-sm text-acento hover:underline">
         {abierto ? 'Ocultar' : 'Ver'} registro ({avance.lineas_log} líneas)
       </button>
+      <a href="/api/corridas/actual/registro" className="ml-4 text-sm text-acento hover:underline">Descargar completo</a>
       {abierto && (
         <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-superficie-2 p-3 text-xs leading-relaxed text-suave">
           {avance.log.join('\n')}
@@ -325,9 +379,11 @@ export function Actualizar() {
   if (!estado) return <Cargando />
   return (
     <div className="space-y-5">
+      <ChequeosPrevios estado={estado} />
       <Indicadores estado={estado} />
       <PanelCorrida estado={estado} />
       <PanelPase estado={estado} />
+      <Reporte />
       <Frescura estado={estado} />
     </div>
   )
