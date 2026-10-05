@@ -9,8 +9,7 @@ cuántos pesos se están pagando por cada dólar de valor de mercado de la carta
 Flujo completo: `dim_wishlist` + `dim_tasa_cambio` (configuración en la base) → `src/pipeline.py`
 (extracción → carga) → `fact_precios` → `src/analytics/dolar_efectivo.py` (única fuente de la
 lógica de negocio) → la **app web** (`src/api/` + `web/`) y `reporte_oportunidades.py`.
-`main.py` solo dispara el pipeline: ya no contiene configuración. `dashboard.py` (Streamlit) es
-el front anterior y convive con la app web hasta que se retire (ver *App web*).
+`main.py` solo dispara el pipeline: ya no contiene configuración.
 
 ## Comandos
 Todo se ejecuta con `uv` (nunca `python` ni `pip` directo):
@@ -20,7 +19,6 @@ uv run main.py                        # Pipeline completo: extracción, carga y 
 uv run main.py --tienda https://x.cl  # Acota la corrida a esa tienda (se puede repetir)
 uv run scripts/servidor.py --abrir    # App web: API + front compilado en http://127.0.0.1:8000
 uv run scripts/servidor.py --compilar # Compila el front (npm ci + build) y arranca
-uv run streamlit run dashboard.py     # Dashboard viejo (Streamlit), mientras dure la migración
 uv run reporte_oportunidades.py       # Solo el reporte Markdown, sobre los datos ya cargados
 uv run pytest -q                      # Suite completa (rápida, sin red)
 uv run alembic upgrade head           # Migraciones de esquema
@@ -42,8 +40,8 @@ npm test           # Vitest (sin red)
 npx tsc -b         # Chequeo de tipos
 ```
 
-El pipeline también se dispara desde la app web (portada y *Actualizar*) y desde el dashboard
-viejo, que corren exactamente el mismo `main.py` como subproceso.
+El pipeline también se dispara desde la app web (portada y *Actualizar*), que corre
+exactamente el mismo `main.py` como subproceso.
 
 ## Mapa del repositorio
 | Ruta | Rol |
@@ -63,8 +61,7 @@ viejo, que corren exactamente el mismo `main.py` como subproceso.
 | `scripts/servidor.py` | Levanta la app web en 127.0.0.1 (`--abrir`, `--compilar`, `--puerto`) |
 | `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Evolución, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
-| `dashboard.py` | Front anterior (Streamlit), en retiro: mismas cinco áreas que la app web |
-| `src/runner.py` | Dispara y vigila el pipeline y el asistente del pase como subprocesos (para el dashboard) |
+| `src/runner.py` | Dispara y vigila el pipeline y el asistente del pase como subprocesos (para la app web) |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |
 | `src/db/wishlist.py` | Catálogo objetivo: lectura y administración de `dim_wishlist` |
 | `src/db/tiendas.py` | Qué tiendas se recorren (`dim_tiendas.activa`), su selección por corrida y sus condiciones comerciales |
@@ -74,7 +71,7 @@ viejo, que corren exactamente el mismo `main.py` como subproceso.
 | `src/db/vendedores.py` | Cómo entrega cada vendedor del marketplace, cuando se sabe (`dim_vendedor_entrega`) |
 | `src/db/session.py` | Motor, sesiones y los PRAGMA de SQLite (WAL, claves foráneas) |
 | `scripts/sembrar_catalogo.py` | Siembra inicial de wishlist, tiendas y tasa (idempotente) |
-| `scripts/renovar_pase.py` | Asistente semiasistido que mintea `ck_clearance.txt` en el navegador; también lo lanza el botón del dashboard |
+| `scripts/renovar_pase.py` | Asistente semiasistido que mintea `ck_clearance.txt` en el navegador; también lo lanza el botón de la app web |
 | `scripts/programar_corrida.py` | Consola de la corrida diaria; la lógica está en `src/programacion.py` |
 | `src/programacion.py` | Tarea diaria del Programador de tareas (PowerShell) y su ejecutor con log propio |
 | `src/alertas.py` | Alertas por Telegram al cerrar la corrida: qué cambió contra el snapshot anterior |
@@ -115,7 +112,6 @@ viejo, que corren exactamente el mismo `main.py` como subproceso.
   **Tailwind CSS v4** (tokens de color en `web/src/index.css`, tema claro y oscuro) y
   `lucide-react` (íconos). Los gráficos son SVG propios (`GraficoLineas.tsx`), sin librería.
   Compilar el front pide Node.js; servirlo no (lo sirve la misma app de Python).
-* **Dashboard viejo:** `Streamlit` (`pandas`, `numpy`), mientras convivan
 * **Optimización:** `scipy` solo por `scipy.optimize.milp` (HiGHS), para el optimizador de pedido
 * **Pruebas:** `pytest`
 * **Navegador:** `playwright` **solo** en `scripts/renovar_pase.py`, para mintear el pase de
@@ -134,12 +130,12 @@ si agregas un import, decláralo; si eliminas el último uso de un paquete, sác
    (`factory.py`) según el dominio de la tienda. Agregar una tienda es agregarla a la lista
    del dominio correspondiente, no crear una rama nueva en el pipeline.
    *Qué* tiendas se recorren ya no se decide en el código: sale de `dim_tiendas.activa`
-   (`obtener_tiendas_activas()`), administrable desde el dashboard. `TIENDAS_SEMILLA` en
+   (`obtener_tiendas_activas()`), administrable desde la app web (*Ajustes → Tiendas*). `TIENDAS_SEMILLA` en
    `src/pipeline.py` quedó solo como punto de partida para sembrar una base nueva. Dar de
    alta la fila no alcanza: la tienda necesita además su extractor y su dominio en el
    factory. Hay dos niveles de exclusión y conviene no confundirlos: `activa=False` es
    permanente (una tienda caída, como huntercardtcg, que bajó el stock hasta nuevo aviso),
-   mientras que el selector de la pestaña *Actualizar precios* —y `--tienda` en la consola—
+   mientras que la selección de tiendas de *Actualizar* —y `--tienda` en la consola—
    acota una corrida puntual sin tocar el flag.
    **Una tienda con `activa=False` tampoco compite**: las consultas de precios (vigente e
    histórica) y la de cobertura la filtran, así que sale del carrito, del optimizador, de la
@@ -155,7 +151,8 @@ si agregas un import, decláralo; si eliminas el último uso de un paquete, sác
 
 3. **Asincronía pura:** toda extracción de red es `async` con `httpx.AsyncClient`.
    **NO** usar Selenium, Playwright ni peticiones síncronas (`requests`) en el backend de
-   extracción. (`requests` sí está permitido en `dashboard.py` para consultar Scryfall.)
+   extracción. (`requests` sí está permitido fuera de él para consultar Scryfall: imágenes de la
+   app web, búsqueda puntual e identidad de tokens.)
    La **única** excepción es la descarga del pricelist de Card Kingdom, que usa `curl_cffi`
    —síncrona— porque es la única forma de reproducir la huella TLS de Chrome (Reglas de
    Negocio #1). Va envuelta en `asyncio.to_thread` para no bloquear el bucle de eventos, es
@@ -529,28 +526,29 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    el Managed Challenge, que es lo que esta misma regla documenta. El script es la única
    parte del repo que abre un navegador y **no** es backend de extracción, así que no lo
    alcanza la prohibición de Playwright del stack; el pipeline sigue sin navegadores.
-   Tampoco está encadenado a la corrida: una actualización se dispara también desde el
-   dashboard, y abrir una ventana ahí sería intrusivo y se colgaría si nadie mira.
+   Tampoco está encadenado a la corrida **programada**: esa corre sola, y abrir una ventana
+   ahí sería intrusivo y se colgaría si nadie mira.
 
-   **Lo que sí hay en el dashboard es un botón que lo lanza**, en *Actualizar precios*
-   (`_render_pase_ck`), y no contradice lo anterior: un clic es justamente la garantía de
+   **Lo que sí hay en la app web es un botón que lo lanza** (portada y *Actualizar*), y no
+   contradice lo anterior: un clic es justamente la garantía de
    que hay alguien mirando la pantalla, que era el motivo de no encadenarlo. El flujo no
    cambia —sigue abriendo Chrome y sigue siendo semiasistido—, cambia quién escribe el
    comando. Detalles que conviene no deshacer:
    * Se lanza como **subproceso** (`obtener_ejecutor_pase`, el mismo ejecutor del pipeline
-     con otro comando y otro log), nunca dentro del hilo de Streamlit: el asistente espera
-     hasta tres minutos a que Cloudflare emita la cookie, lo que congelaría la sesión, y la
-     API **síncrona** de Playwright ni siquiera arranca en un hilo con un bucle de asyncio.
+     con otro comando y otro log), nunca dentro del servidor: el asistente espera hasta tres
+     minutos a que Cloudflare emita la cookie, y la API **síncrona** de Playwright ni siquiera
+     arranca en un hilo con un bucle de asyncio.
    * Va por un ejecutor **aparte** del de la corrida: son dos procesos que pueden convivir,
      y compartir el singleton haría que lanzar uno cancelara el seguimiento del otro.
-   * Mientras renueva, el botón de *Actualizar precios ahora* queda deshabilitado: una
-     corrida lanzada ahí leería el pase viejo, porque el extractor lo lee al arrancar.
+   * Mientras renueva, lanzar una corrida responde 409: leería el pase viejo, porque el
+     extractor lo lee al arrancar. El botón **"Renovar pase y actualizar todo"** encadena las
+     dos cosas del lado del servidor y lanza la corrida recién cuando el pase quedó bien (ver
+     *App web*).
    * Al terminar bien, aparece un atajo que corre el pipeline **acotado a Card Kingdom**
      (`--tienda`), que es el paso que sigue: bajar el pricelist y recargar el benchmark sin
      recorrer las once tiendas. Solo se muestra si el pase sirve y el caché pasó las 12 h,
-     o sea cuando la corrida de verdad va a traer algo nuevo. Antes de lanzarla deja los
-     interruptores del tablero en sintonía (solo CK incluida), porque el avance se dibuja
-     desde ellos; se pueden escribir porque los widgets todavía no existen en ese rerun.
+     o sea cuando la corrida de verdad va a traer algo nuevo. El tablero de avance se dibuja
+     con las tiendas que pidió la corrida (la API las recuerda), así que muestra solo CK.
    * Cerrar la ventana de Chrome es la salida limpia —el asistente lo detecta y se rinde sin
      tocar el archivo—; el botón de cancelar mata el proceso y puede dejar el Chrome abierto.
 
@@ -602,9 +600,9 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    pipeline, no de cuándo son los precios: el 2026-09-15 el dashboard mostraba a
    cardkingdom.com como recién actualizado con un pricelist del 2026-08-30, tras dos
    semanas de 403 silenciosos (cada corrida lo anotaba como WARNING en el log y nada más).
-   La analítica lo expone como `Benchmark_Fecha`; en la tabla de frescura del dashboard la
-   fila de Card Kingdom usa esa fecha y no la de la corrida, con aviso si pasa de
-   `DIAS_BENCHMARK_VIEJO` (3). *Actualizar precios* muestra además la fecha del pricelist en
+   La analítica lo expone como `Benchmark_Fecha`; en la frescura de la app web la fila de
+   Card Kingdom usa esa fecha y no la de la corrida, con aviso si pasa de
+   `DIAS_BENCHMARK_VIEJO` (3). *Actualizar* muestra además la fecha del pricelist en
    caché (`fecha_pricelist_cache`, que lee solo la cabecera del archivo) y la edad del pase:
    `leer_pase` ahora devuelve `emitido_en`, y un pase de más de `HORAS_VIDA_PASE` (14 h,
    medidas) se anuncia como vencido antes de lanzar la corrida, en vez de prometer que "el
@@ -644,7 +642,7 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    **La misma tabla sirve para ver venir el problema**, no solo para descartarlo después:
    `src/analytics/salud.py` diagnostica cada tienda por su cobertura en el tiempo (`caída` si
    la última corrida quedó bajo el corte, `en baja` si cayó más de `UMBRAL_EN_BAJA` = 15% de
-   punta a punta del período, `sana`), y la pestaña *Evolución* lo muestra con `Margen`
+   punta a punta del período, `sana`), y *Evolución* lo muestra con `Margen`
    (cobertura actual / mejor: la distancia al corte). Dos decisiones medidas:
    * **La tendencia se mide por día y contra el inicio del período**, no corrida contra
      corrida: las corridas se apiñan (tres el 2026-09-15) y una baja de semanas es gradual.
@@ -669,11 +667,11 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    pipeline aborta: nunca se cae a un valor por defecto (mismo criterio que la Regla #1).
    Desde `dim_ejecucion`, **cada corrida guarda la tasa con la que convirtió** (`tasa_usd_clp`),
    así que una corrida vieja ya se puede volver a interpretar con su propia vara.
-   *Pendiente conocido:* el dashboard y el reporte siguen comparando el snapshot actual contra
+   *Pendiente conocido:* la app web y el reporte siguen comparando el snapshot actual contra
    la tasa de **hoy**; el dato ya está en la base, falta que las vistas lo usen.
 
 4. **Umbrales del Dólar Efectivo:** viven en `src/analytics/dolar_efectivo.py`
-   (`UMBRAL_CONVENIENTE`, `UMBRAL_MERCADO`) y son la fuente única para dashboard y reportes.
+   (`UMBRAL_CONVENIENTE`, `UMBRAL_MERCADO`) y son la fuente única para la app web y los reportes.
    Ninguna vista recalcula el indicador por su cuenta.
 
    **La oferta ganadora de cada carta no es solo la más barata: hay una preferencia de
@@ -751,7 +749,7 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    que conviene no deshacer:
    * **Cada punto es un snapshot "as-of" por día** (`snapshots_por_dia`): para cada día con
      corridas, cada tienda aporta su última corrida sana hasta ese día, exactamente como lo
-     veía el dashboard. No es "una corrida = un punto" porque una corrida acotada (`--tienda`,
+     veía el ranking. No es "una corrida = un punto" porque una corrida acotada (`--tienda`,
      selector) trae una sola tienda, y tomarla como snapshot haría que el "mejor local" de ese
      día fuera el de la única tienda consultada.
    * **El día sale del `ejecucion_id`** (UTC por construcción), convertido a día local, y no
@@ -760,37 +758,34 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    * **La consulta es la misma que la del snapshot vigente** (`_construir_query_precios`, con
      `solo_vigentes=False`): comparten qué corrida es usable —estado y cobertura— porque una
      corrida que no representa a la tienda hoy tampoco la representaba ese día.
-   * **Sobre cada snapshot corre `calcular_benchmark_dolar_efectivo` con los mismos parámetros
-     de la barra lateral** (canasta, tolerancia): la curva termina exactamente en el número que
-     muestra el ranking, y mover un slider mueve también la historia, como toda configuración.
-     Por eso la pestaña *Evolución* lee los sliders por `CLAVE_CANASTA` / `CLAVE_TOLERANCIA`.
+   * **Sobre cada snapshot corre `calcular_benchmark_dolar_efectivo` con los mismos supuestos
+     de la portada** (canasta, tolerancia): la curva termina exactamente en el número que
+     muestra el carrito, y mover un supuesto mueve también la historia, como toda
+     configuración. Por eso *Evolución* manda a la API los mismos parámetros que *Comprar*.
    * `resumen_historico` marca `Vigente` (tiene oferta en el último snapshot): una carta
      retirada de la wishlist conserva su historia, pero su "precio actual" es el de la última
-     vez que se vio y las vistas la separan. El ranking de *Análisis* toma de ahí la columna
+     vez que se vio y las vistas la separan. El carrito toma de ahí la columna
      `Vs_Minimo_Pct` ("vs. mín. 30d").
    * `movimientos` compara los **dos últimos snapshots** por carta (baja / alza / nueva / sin
      oferta, con `UMBRAL_MOVIMIENTO` = 10%) y ordena las bajas primero: son las que hay que
      mirar antes de que se agoten. Es la base de las alertas.
    * Costo medido sobre la base real (35 corridas, 66.700 filas en 30 días): ~1,7 s la
-     consulta y ~0,3 s la serie; el dashboard cachea ambas (`load_historial`, `load_serie`) y
-     `refrescar_caches()` las invalida.
+     consulta y ~0,3 s la serie; la API cachea ambas hasta que la base cambie
+     (`src/api/cache.py`, ver *App web*).
 
 5. **Imágenes:** las imágenes de las cartas se obtienen desde la API pública de Scryfall. En la
    app web las resuelve el **servidor** (`/api/imagen`, que redirige al CDN `cards.scryfall.io`):
    los tokens y la impresión exacta necesitan una búsqueda, y la API de Scryfall pide no pasar de
    ~10 pedidos/s, que una tabla de 150 cartas pidiendo desde el navegador superaría. Van en fila
    con `PAUSA_ENTRE_PEDIDOS` (0,1 s) y quedan en `cache_imagenes.json` 30 días; una respuesta de
-   respaldo por falla de red no se guarda. En el dashboard viejo, `st.cache_data` de 24 h.
+   respaldo por falla de red no se guarda.
 
-6. **Escrituras desde el dashboard:** la pestaña *Administración* es la única parte de la app
-   que escribe, y lo hace **solo** a través de los helpers de `src/db/` (`agregar_a_wishlist`,
-   `aplicar_cambios_activa`, `registrar_tasa`), nunca con SQL suelto ni tocando el ORM directo.
-   Cada operación abre y cierra su propia sesión con `with SessionLocal()`: mantener una viva
-   entre reruns de Streamlit deja objetos desprendidos o un lock de SQLite tomado por una
-   pestaña olvidada. Después de escribir hay que llamar a `refrescar_caches()`, o la pestaña
-   de Análisis sigue comparando contra la tasa anterior hasta que venza el TTL de 60 s.
-   El ancho de los widgets se declara con `width="stretch"`; `use_container_width` quedó
-   deprecado por Streamlit y ya no se usa en el repo.
+6. **Escrituras desde la app web:** *Ajustes* (y el «No es esta» del detalle de una carta, los
+   veredictos de *Buscar carta*) escriben **solo** a través de los helpers de `src/db/`
+   (`agregar_a_wishlist`, `aplicar_cambios_*`, `registrar_tasa`...), nunca con SQL suelto ni
+   tocando el ORM directo. Cada operación abre y cierra su propia sesión: es una escritura
+   puntual disparada por un clic, no una unidad de trabajo larga. Después de escribir, la API
+   invalida su caché (`cache.invalidar()`); la vigía de `data_version` también lo notaría.
    El **formato de las líneas de avance es contrato**: son la única fuente del tablero,
    porque el pipeline corre en otro proceso y lo único compartido es su salida de texto.
    `src/progreso.py` parsea `[tienda] Buscando (i/N)`, `[tienda] Encontradas N ofertas` y
@@ -799,7 +794,7 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    del log real.
    Las emiten tres helpers de `BaseExtractor` (`_log_buscando`, `_log_encontradas`,
    `_log_tienda_terminada`), y el nombre de la tienda sale de `_nombre_tablero()`, que tiene
-   que coincidir con `dim_tiendas.nombre`: el dashboard dibuja las tarjetas desde ahí, así
+   que coincidir con `dim_tiendas.nombre`: el tablero dibuja las tarjetas desde ahí, así
    que un nombre distinto crea una segunda tarjeta y deja la original en cero.
    **Un extractor que no pase por `_procesar_tienda` igual tiene que emitirlas.** Es el caso
    de Card Kingdom, que resuelve contra el índice en RAM: como no las emitía, su tarjeta se
@@ -807,27 +802,18 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    El formato estaba bien; lo que faltaba era el productor, y por eso las pruebas de
    regresión van del helper al tablero y no solo sobre el texto.
    La corrida del pipeline se lanza como **subproceso** (`src/runner.py`), nunca como hilo
-   dentro del script: tarda minutos y un hilo quedaría atado a los reruns de Streamlit,
-   además de chocar con el `asyncio.run()` propio del pipeline. El disparo es exclusivo
-   —`PipelineEnCurso` si ya hay una corrida— porque dos pipelines simultáneos escribirían
-   dos snapshots del mismo día y se pelearían el lock de escritura de SQLite. El ejecutor es
-   un singleton de módulo (no `st.cache_resource`) para que las pruebas puedan reiniciarlo
-   sin importar `dashboard`. Al terminar hay que llamar a `refrescar_caches()`: los precios
-   los escribió otro proceso y la app no se entera sola.
+   dentro del servidor: tarda minutos y choca con el `asyncio.run()` propio del pipeline. El
+   disparo es exclusivo —`PipelineEnCurso` si ya hay una corrida— porque dos pipelines
+   simultáneos escribirían dos snapshots del mismo día y se pelearían el lock de escritura de
+   SQLite. El ejecutor es un singleton de módulo, que las pruebas reinician con
+   `reiniciar_ejecutor()`. Al terminar no hace falta avisarle a nadie: los precios los escribió
+   otro proceso y la vigía de `data_version` lo nota sola.
    El **asistente del pase de Card Kingdom** es el segundo subproceso que la interfaz lanza,
-   por el mismo camino y con su propio ejecutor y su propio log (Reglas #1). Ahí no hay que
-   refrescar cachés: lo único que escribe es `ck_clearance.txt`, que se lee del disco en
-   cada rerun.
-   El campo *Mazo* del alta es un `selectbox` con `accept_new_options=True`, no un texto
-   libre: sugiere los mazos que ya están en la tabla y deja crear uno nuevo. Escribirlo a
-   mano hacía convivir "Zhulodok, Void Gorger" y "Zhulodok Void Gorger" como dos grupos.
-   **Nunca mostrar feedback con `st.success()`/`st.toast()` justo antes de un `st.rerun()`:**
-   el rerun descarta la pantalla que acababa de dibujarlos y el mensaje parpadea sin llegar
-   a leerse. El aviso se encola con `_flash(seccion, tipo, texto)` y lo dibuja
-   `_mostrar_flash(seccion)` en el rerun siguiente, dentro de la sección donde ocurrió la
-   acción (un mensaje al tope de la app queda fuera de pantalla si la página está
-   scrolleada). Sale por dos vías: el recuadro fijo, que dura hasta la próxima interacción,
-   y un toast de 10 s (`duration="long"`) para cuando la grilla está scrolleada lejos.
+   por el mismo camino y con su propio ejecutor y su propio log (Reglas #1). Lo único que
+   escribe es `ck_clearance.txt`, que la API lee del disco en cada consulta del estado.
+   El campo *Mazo* del alta sugiere los mazos que ya están en la tabla y deja crear uno nuevo
+   (un `datalist`), no es texto libre a ciegas: escribirlo a mano hacía convivir "Zhulodok, Void
+   Gorger" y "Zhulodok Void Gorger" como dos grupos.
 
 7. **Costo real de compra (comisión + entrega):** el precio publicado no es lo que sale la
    carta. `dim_tiendas.comision_pct` guarda lo que la tienda cobra **sobre el precio**, y
@@ -848,8 +834,8 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
      con retiro gratis a la vuelta perdía contra una que despacha por $4.000. Ahora el retiro
      preferido entra al ranking con su costo real, que suele ser cero.
    * Una tienda **sin ninguna modalidad declarada** se compara como si la entrega fuera gratis
-     y queda favorecida sin que nadie lo haya decidido: `tiendas_sin_entrega()` las lista y el
-     dashboard lo avisa.
+     y queda favorecida sin que nadie lo haya decidido: `tiendas_sin_entrega()` las lista y la
+     app web lo avisa en *Ajustes → Tiendas y entregas*.
 
    * **El descuento es el espejo de la comisión.** `dim_tiendas.descuento_pct` guarda una
      promoción puntual de la tienda (oasisgames al 15% por código, desde el 2026-09-15) y
@@ -862,7 +848,7 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
      las corridas ya cargadas.
    * **La entrega se prorratea; la comisión no.** La entrega se cobra una vez por *pedido*,
      así que su peso por carta depende de cuántas se compren juntas: se divide por
-     `CANASTA_CARTAS` (6 por defecto, ajustable desde la barra lateral del dashboard). La
+     `CANASTA_CARTAS` (6 por defecto, ajustable en los *Supuestos* de la portada). La
      comisión es un porcentaje sobre el precio y se aplica derecho. Con `canasta=1` se ve
      el peor caso, comprar la carta sola.
    * **A Card Kingdom no se le aplican costos.** Es el benchmark del valor de mercado de la
@@ -916,8 +902,7 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
      precio** de la misma impresión son una fila (el precio está en la clave, la URL no), así
      que sobrevive la URL de uno solo.
    * Igual que la tasa de cambio, son **configuración y no historial**: editarlas re-evalúa
-     también las corridas ya cargadas. Por eso el dashboard llama a `refrescar_caches()`
-     después de guardarlas y lo avisa en pantalla.
+     también las corridas ya cargadas. Por eso la API invalida su caché al guardarlas.
    * Los rangos se validan antes de persistir —`CONDICIONES_EDITABLES` en `src/db/tiendas.py`
      para la comisión y el descuento, `ENTREGA_EDITABLE` en `src/db/entregas.py` para la entrega—: una
      comisión de 500 o un costo negativo no fallan solos, se propagan callados al ranking de
@@ -942,10 +927,10 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
      parcial igual trae datos buenos de las tiendas que sí respondieron.
    * Las corridas `fallida` y `en_curso` nunca son el snapshot vigente de nadie: lo que
      alcanzó a escribir una corrida que reventó no representa a la tienda.
-   * `modo` distingue una corrida completa de una acotada (`--tienda`, selector del dashboard),
+   * `modo` distingue una corrida completa de una acotada (`--tienda`, selección de *Actualizar*),
      porque si no una selección de dos tiendas parece una corrida a la que le faltaron diez.
    * **El disparo es exclusivo entre procesos, y el cerrojo es esta tabla.** `PipelineEnCurso`
-     del runner solo ve las corridas lanzadas desde ese dashboard; la corrida programada o una
+     del runner solo ve las corridas lanzadas desde ese servidor; la corrida programada o una
      segunda consola no lo conocen. Por eso `ejecutar_pipeline` consulta `corrida_en_curso()`
      antes de abrir la suya: si hay una `en_curso` de menos de `HORAS_CORRIDA_VIVA` (2 h; una
      corrida completa tarda ~32 min, medido sobre las ocho últimas) aborta con `CorridaEnCurso`
@@ -961,10 +946,10 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    sobrescribe; el histórico es `tracker.log`) y devuelve el código del pipeline tal cual, así
    que un abort (sin tasa, otra corrida viva, sin benchmark) queda como fallo en la tarea.
    Usa `sys.executable` y no `uv run`, como el runner: la tarea corre sin el PATH de la consola.
-   El estado de la tarea se muestra en *Actualizar precios* (`estado_tarea`, cacheado 5 min).
+   El estado de la tarea se muestra en *Actualizar* (`estado_tarea`, cacheado 5 min).
    **La tarea no renueva el pase de Card Kingdom**: eso abre un navegador y es semiasistido
    (Reglas #1); la corrida programada sigue con el caché y lo anota como WARNING. El botón
-   del dashboard sí lo renueva, porque ahí hay alguien mirando la pantalla.
+   de la app web sí lo renueva, porque ahí hay alguien mirando la pantalla.
    Detalle de PowerShell que costó encontrar: el script de estado termina con `exit 0` porque,
    si la tarea no existe, el último comando es el `Get-ScheduledTask` fallido y PowerShell
    devuelve 1 aunque `-ErrorAction SilentlyContinue` se haya tragado el error.
@@ -989,7 +974,7 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
       cartas que **vuelven a tener oferta** y cartas que **se quedaron sin ella** (se agotaron:
       si estaban en la lista de compra hay que buscarlas en otra parte), tiendas
       **caídas / en baja** (`salud.py`) y el **benchmark viejo** de Card Kingdom
-      (`DIAS_BENCHMARK_VIEJO`, en `dolar_efectivo.py` como fuente única para dashboard y
+      (`DIAS_BENCHMARK_VIEJO`, en `dolar_efectivo.py` como fuente única para la app web y
       alertas) con la orden de renovar el pase.
     * Compara los **dos últimos snapshots diarios** de `serie_mejor_oferta` con los parámetros
       por defecto (canasta, tolerancia): es el ranking sin sliders movidos. Una segunda corrida
@@ -1019,7 +1004,7 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
 
 ## App web (`src/api/` + `web/`)
 
-Reemplaza al dashboard de Streamlit (migración del 2026-10-04, rama `front-web`). No fue por
+Reemplazó al dashboard de Streamlit (migración del 2026-10-04, rama `front-web`). No fue por
 estética solamente: medido sobre la base real, Streamlit tardaba **16 s** en frío y lo volvía a
 pagar cada 60 s (TTL de `st.cache_data`) o tras cualquier guardado en Administración, porque
 `st.tabs` ejecuta las cinco pestañas en cada clic y el historial de 30 días tardaba 13 s solo en
@@ -1034,7 +1019,7 @@ historial tarda ~2 s.
 * **Caché sin TTL, invalidado por la base** (`src/api/cache.py`). `PRAGMA data_version` cambia cada
   vez que **otra** conexión confirma una escritura; una conexión vigía dedicada lo consulta en cada
   pedido (microsegundos) y, si cambió, se descarta todo. Cubre al pipeline, a la tarea programada,
-  al dashboard viejo y a las escrituras de la propia API (van por otras conexiones del pool). Un
+  y a las escrituras de la propia API (van por otras conexiones del pool). Un
   hilo vigía mira el número cada 5 s y **precalienta** el snapshot y el resumen de 30 días con los
   parámetros por defecto: la primera visita tras una corrida encuentra todo listo (el carrito
   responde en ~0,04 s; en frío, ~4 s). Los resultados parametrizados (serie por canasta y
@@ -1097,9 +1082,9 @@ su última corrida sana y puede ser de antes de desactivarla. La consulta de pre
 * **En las alertas el filtro va sobre los dos snapshots**, no solo el de hoy: una carta
   desactivada al comprarla llegaba al día siguiente como "se quedó sin oferta", como si se
   hubiera agotado, y contaba en "N de M con oferta" contra un M que ya no la incluía.
-* **No filtra la pestaña *Evolución***: la historia de la carta sigue siendo cierta.
-* Activar o desactivar desde la grilla llama a `refrescar_caches()`, porque ahora cambia lo que
-  muestra el snapshot cacheado.
+* **No filtra *Evolución***: la historia de la carta sigue siendo cierta.
+* Activar o desactivar desde *Ajustes* invalida el caché de la API, porque cambia lo que
+  muestra el carrito.
 
 La lista de tiendas sigue en `src/pipeline.py` (`TIENDAS_TARGET`), porque el motor de cada una
 lo decide `ExtractorFactory` por dominio.
@@ -1119,8 +1104,8 @@ lo decide `ExtractorFactory` por dominio.
   escriben pelados en el alta (`Bird`, `Elephant // Zombie` para uno de doble cara) y quedan
   guardados con la marca (`Bird Token`, `Elephant Token // Zombie Token`), que es lo que
   activa su filtro (ver *Tokens y emblemas*). `dim_cartas.tipo` hereda el tipo al
-  sincronizar, y la analítica lo expone como `Tipo` y `Generado_Por` para que el dashboard
-  los separe (`Qué mostrar`) y el reporte muestre el origen donde iría el mazo.
+  sincronizar, y la analítica lo expone como `Tipo` y `Generado_Por` para que la app web
+  los separe (Todo / Cartas / Tokens) y el reporte muestre el origen donde iría el mazo.
   `scripts/sembrar_catalogo.py` siembra seis de ejemplo (`TOKENS_INICIALES`).
 
 ### Identidad de un token: qué impresión es la que buscas
@@ -1254,21 +1239,13 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
   - Si guardarla falla, la búsqueda igual responde (ERROR al log): el historial es un extra.
 * **Por Telegram, escribiéndole el nombre al bot** (`src/bot_telegram.py`, ver *Bot de
   Telegram* más abajo): la misma `buscar_carta`, respondida en un mensaje.
-* **En el dashboard es la pestaña *Buscar carta*** (`render_busqueda_carta`). La búsqueda se
-  separa en `extraer` (red, ~10-60 s) y `medir` (local): la extracción se guarda en la
-  sesión y la medición se rehace en cada rerun, así que un veredicto o los sliders de la
-  barra lateral (canasta, tolerancia) se ven al instante sin volver a las tiendas.
-  * `extraer` corre su propio `asyncio.run`, así que el dashboard la llama **en otro hilo**
-    (`ThreadPoolExecutor`): el hilo del script de Streamlit no garantiza estar libre de un
-    bucle de eventos. No es un subproceso como el pipeline porque no escribe y tarda
-    segundos, no minutos.
-  * La llave del editor lleva una versión que sube con cada búsqueda y cada veredicto:
-    `edited_rows` es acumulativo y va por posición, y un veredicto reordena la tabla (la
-    oferta confirmada sube a competir). Sin llave nueva, la edición siguiente caería en la
-    fila que quedó en esa posición.
-  * El dashboard importa el módulo como `busqueda_puntual` (no `busqueda`, que es una
-    variable local del gestor de la wishlist) y lo llama por atributo, que es lo que permite
-    a `tests/test_dashboard_busqueda.py` reemplazar Scryfall y las tiendas.
+* **En la app web es *Buscar carta*** (`src/api/rutas/busqueda.py`). La búsqueda se separa en
+  `extraer` (red, ~10-60 s, en un hilo propio porque abre su `asyncio.run`) y `medir` (local),
+  que se rehace en cada consulta: un veredicto o los supuestos de la portada (canasta,
+  tolerancia) se ven al instante sin volver a las tiendas. No es un subproceso como el
+  pipeline porque no escribe precios y tarda segundos, no minutos. La API importa el módulo
+  como `busqueda_puntual` y lo llama por atributo, que es lo que permite a las pruebas
+  reemplazar Scryfall y las tiendas.
 
 ### Bot de Telegram: buscar una carta desde el teléfono
 
@@ -1330,7 +1307,7 @@ proceso viejo. Decisiones que conviene no deshacer:
   `Engine` para que las pruebas corran igual que producción):
   `foreign_keys=ON` —estaban declaradas desde el esquema inicial y no se aplicaban, así que
   borrar una tienda dejaba hechos huérfanos sin un solo error—, `journal_mode=WAL` —el
-  dashboard lee mientras el pipeline escribe desde otro proceso, que es el patrón exacto para
+  la app web lee mientras el pipeline escribe desde otro proceso, que es el patrón exacto para
   el que existe WAL— y un `busy_timeout` de 30 s, porque el default de 5 s es corto para el
   INSERT masivo del final de la corrida.
 * Tablas de **configuración**, fuera de la estrella: `dim_wishlist` (qué cartas se buscan),
@@ -1375,14 +1352,10 @@ proceso viejo. Decisiones que conviene no deshacer:
   (filtros de nombre, parseo de atributos) y la analítica con DataFrames construidos a mano.
 * La API se prueba con `fastapi.testclient.TestClient` sobre una base temporal sembrada por el
   propio pipeline (`tests/test_api*.py`), con `crear_app(engine=..., vigilar=False, web_dist=None)`
-  y los subprocesos, el pase y el Programador de tareas reemplazados como en las pruebas del
-  dashboard. El front, con Vitest + Testing Library (`npm test` en `web/`, sin red: `fetch` se
-  reemplaza).
-* El dashboard viejo se prueba con `streamlit.testing.v1.AppTest`, apuntado a una base temporal.
-  **Ningún test puede importar `dashboard` como módulo:** eso ejecuta el script de Streamlit
-  fuera de un runtime y deja contexto de formulario colgando, que después revienta los
-  `AppTest` del mismo archivo con `StreamlitInvalidFormCallbackError`. Por eso la lógica que
-  hay que probar (por ejemplo `aplicar_cambios_activa`) vive en `src/db/`, no en la vista.
+  y los subprocesos (un `python -c` que duerme), el pase y el Programador de tareas
+  reemplazados. El front, con Vitest + Testing Library (`npm test` en `web/`, sin red: `fetch`
+  se reemplaza). La lógica que hay que probar vive en `src/` (por ejemplo el mapeo posición →
+  fila de `aplicar_cambios_activa`), no en las rutas ni en los componentes.
 * Las pruebas que cargan hechos **tienen que abrir antes la corrida** (`abrir_ejecucion`): la
   clave foránea contra `dim_ejecucion` se aplica también sobre las bases temporales. Una
   prueba que pasara porque las FK no se aplican no probaría nada.
@@ -1404,12 +1377,6 @@ proceso viejo. Decisiones que conviene no deshacer:
   depuración, y en `web/` el build `dist/` y `node_modules/`). Van en `.gitignore`.
 
 ## Deuda conocida (actualizar al resolverla)
-* **El dashboard de Streamlit sigue en el repo** mientras se valida la app web, que ya cubre todo
-  lo que él hacía. Al retirarlo se van `dashboard.py`, sus tres archivos de prueba
-  (`test_dashboard_*.py`), la dependencia `streamlit` y las menciones a "pestaña" de este archivo.
-  Mientras convivan, cada uno tiene su propio ejecutor de subprocesos: la exclusividad de la
-  corrida la garantiza `dim_ejecucion` (Reglas #8), pero dos renovaciones del pase lanzadas desde
-  los dos fronts a la vez no se verían entre sí.
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
   a propósito para no tocar el filtro de Shopify ya validado.
 * **huntercardtcg.com responde 200 con lista vacía** para casi toda consulta: su catálogo o
@@ -1489,7 +1456,7 @@ proceso viejo. Decisiones que conviene no deshacer:
   a responder `emitido_en` con un par de renovaciones anotadas.
   **Desde entonces no se renovó**: las siete corridas entre el 2026-09-01 y el 2026-09-15
   recibieron 403 y midieron contra el pricelist del 2026-08-30. Por eso ahora la fecha del
-  benchmark se guarda por corrida y el dashboard la muestra (Reglas #1).
+  benchmark se guarda por corrida y la app web la muestra (Reglas #1).
 * **Un token de la wishlist ya no es "cualquier Bird"** (resuelto el 2026-09-17): la
   identidad se declara en `dim_token_impresion`, sembrada desde Scryfall a partir de
   `generado_por`, y las ofertas de otra impresión quedan fuera del ranking y del benchmark

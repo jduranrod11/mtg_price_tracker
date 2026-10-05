@@ -1,22 +1,22 @@
 """
-Disparo del pipeline desde fuera de la consola (hoy, el dashboard).
+Disparo del pipeline desde fuera de la consola (hoy, la app web: `src/api`).
 
-El pipeline se lanza como **subproceso**, no como hilo dentro de Streamlit, y
+El pipeline se lanza como **subproceso**, no como hilo dentro del servidor, y
 la razón es que una corrida tarda minutos: sale a diez tiendas con pausas de
-cortesía entre carta y carta. Un hilo dentro del script de Streamlit quedaría
-atado a los reruns —cualquier clic en un widget lo interrumpe o lo duplica— y
-además `ejecutar_pipeline` abre su propio `asyncio.run()`, que no se lleva
-bien con vivir dentro del ciclo de vida de una sesión.
+cortesía entre carta y carta, y `ejecutar_pipeline` abre su propio
+`asyncio.run()`, que no se lleva bien con vivir dentro del servidor web. (En el
+dashboard de Streamlit que había antes, un hilo además quedaba atado a los
+reruns: cualquier clic lo interrumpía o lo duplicaba.)
 
-Como subproceso queda aislado: el usuario puede navegar el dashboard, recargar
-la página o cerrarla, y la corrida sigue. La salida se redirige a un archivo
+Como subproceso queda aislado: el usuario puede navegar la app, recargar la
+página o cerrarla, e incluso reiniciar el servidor, y la corrida sigue. La salida se redirige a un archivo
 que la interfaz lee para mostrar el avance en vivo.
 
 El mismo ejecutor lanza el **asistente del pase de Card Kingdom**
 (`scripts/renovar_pase.py`), por razones parecidas y una propia: abre Chrome con
 la API **síncrona** de Playwright y se queda esperando hasta tres minutos a que
-Cloudflare emita la cookie. Dentro del hilo de script de Streamlit eso congelaría
-la sesión entera mientras dura, y la API síncrona de Playwright ni siquiera
+Cloudflare emita la cookie. Dentro del servidor eso ocuparía un hilo de
+pedidos mientras dura, y la API síncrona de Playwright ni siquiera
 arranca en un hilo que tenga un bucle de asyncio andando. Como subproceso, el
 tablero sigue dibujándose y puede mostrar el avance del asistente.
 """
@@ -148,7 +148,7 @@ class PipelineEnCurso(RuntimeError):
 class EjecutorPipeline:
     """Lanza y vigila un subproceso del proyecto: la corrida o el pase de CK.
 
-    Una sola instancia por proceso de Streamlit y por comando (ver
+    Una sola instancia por proceso del servidor y por comando (ver
     `obtener_ejecutor` y `obtener_ejecutor_pase`), para que todas las pestañas
     del navegador vean el mismo subproceso.
 
@@ -252,7 +252,7 @@ class EjecutorPipeline:
                 stderr=subprocess.STDOUT,
                 env=entorno,
                 # Grupo propio para poder cancelar el árbol completo sin
-                # llevarse por delante al proceso de Streamlit.
+                # llevarse por delante al proceso del servidor.
                 creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
             )
         finally:

@@ -168,3 +168,98 @@ def test_los_tokens_se_listan_despues_de_las_cartas(session):
     agregar_a_wishlist(session, "Zzz Carta", "Un Mazo")
 
     assert [f.carta_nombre for f in listar_wishlist(session)] == ["Zzz Carta", "Bird Token"]
+
+
+# --- Cambios de `activa` hechos sobre una grilla (por posición) --------------
+
+def _grilla(session) -> list:
+    """Las filas tal como las entrega una grilla: en el orden de `listar_wishlist`."""
+    return [
+        {
+            "id": f.id,
+            "carta_nombre": f.carta_nombre,
+            "mazo": f.mazo or "",
+            "activa": bool(f.activa),
+        }
+        for f in listar_wishlist(session)
+    ]
+
+
+# --------------------------------------------------------------------------
+# Persistencia de los toggles de la grilla
+# --------------------------------------------------------------------------
+
+def test_desactivar_desde_la_grilla_afecta_a_la_carta_de_esa_fila(session):
+    """El riesgo real de una grilla es el off-by-one: llega la posición de la
+    fila, no el id, y desactivar la carta de al lado sería invisible hasta la
+    próxima corrida. La API llama a este helper con una sola fila, pero el
+    contrato sigue siendo por posición."""
+    for nombre in ["Aaa Carta", "Bbb Carta", "Ccc Carta"]:
+        agregar_a_wishlist(session, nombre, "Mazo Test")
+
+    filas = _grilla(session)
+    # `listar_wishlist` ordena por mazo y nombre: la posición 1 es "Bbb Carta".
+    activadas, desactivadas = aplicar_cambios_activa(
+        session, {1: {"activa": False}}, filas
+    )
+
+    assert (activadas, desactivadas) == ([], ["Bbb Carta"])
+    estados = {w.carta_nombre: w.activa for w in listar_wishlist(session)}
+    assert estados == {"Aaa Carta": True, "Bbb Carta": False, "Ccc Carta": True}
+
+
+def test_reactivar_desde_la_grilla_conserva_el_mazo(session):
+    """`agregar_a_wishlist` reescribe el mazo, así que la reactivación tiene
+    que devolverle el que ya tenía en vez de dejarlo en NULL."""
+    agregar_a_wishlist(session, "Defile", "Sheoldred, the Apocalypse", activa=False)
+
+    filas = _grilla(session)
+    activadas, _ = aplicar_cambios_activa(session, {0: {"activa": True}}, filas)
+
+    assert activadas == ["Defile"]
+    fila = session.query(Wishlist).one()
+    assert (fila.activa, fila.mazo) == (True, "Sheoldred, the Apocalypse")
+
+
+def test_varias_filas_editadas_en_un_solo_guardado(session):
+    agregar_a_wishlist(session, "Aaa Carta", "Mazo Test")
+    agregar_a_wishlist(session, "Bbb Carta", "Mazo Test")
+    agregar_a_wishlist(session, "Ccc Carta", "Mazo Test", activa=False)
+
+    filas = _grilla(session)
+    activadas, desactivadas = aplicar_cambios_activa(
+        session, {0: {"activa": False}, 2: {"activa": True}}, filas
+    )
+
+    assert desactivadas == ["Aaa Carta"]
+    assert activadas == ["Ccc Carta"]
+
+
+def test_una_edicion_de_otra_columna_se_ignora(session):
+    """`carta_nombre` y `mazo` van deshabilitados en la grilla; si igual
+    llegara una edición de esas columnas, no debe tocar nada."""
+    agregar_a_wishlist(session, "Defile", "Sheoldred, the Apocalypse")
+    filas = _grilla(session)
+
+    activadas, desactivadas = aplicar_cambios_activa(
+        session, {0: {"mazo": "Otro Mazo"}}, filas
+    )
+
+    assert (activadas, desactivadas) == ([], [])
+    assert session.query(Wishlist).one().mazo == "Sheoldred, the Apocalypse"
+
+
+def test_la_grilla_filtrada_mapea_contra_las_filas_visibles(session):
+    """Con el buscador activo las posiciones son las del subconjunto: si se
+    resolvieran contra la wishlist completa, se tocaría otra carta."""
+    for nombre in ["Sol Ring", "Skullclamp", "Solemn Simulacrum"]:
+        agregar_a_wishlist(session, nombre, "Mazo Test")
+
+    completa = _grilla(session)
+    visibles = [f for f in completa if "sol" in f["carta_nombre"].lower()]
+    assert [f["carta_nombre"] for f in visibles] == ["Sol Ring", "Solemn Simulacrum"]
+
+    _, desactivadas = aplicar_cambios_activa(session, {1: {"activa": False}}, visibles)
+
+    assert desactivadas == ["Solemn Simulacrum"]
+    assert session.query(Wishlist).filter_by(carta_nombre="Skullclamp").one().activa is True

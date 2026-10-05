@@ -1,8 +1,9 @@
 """Buscar una carta desde la API web (`src/api/rutas/busqueda.py`).
 
-Mismo enfoque que `test_dashboard_busqueda.py`, y con sus mismos datos (los
-títulos reales del 2026-09-30): Scryfall y las tiendas se reemplazan, y lo que
-corre de verdad es la medición y los veredictos sobre una base temporal.
+Scryfall y las tiendas se reemplazan por respuestas fijas, con los títulos
+reales del 2026-09-30 (Heliod, Sun-Crowned: la Secret Lair #2165 es "Dwight
+Schrute, Hay King" y la #214 no). Lo que corre de verdad es la medición, los
+veredictos y el historial, sobre una base temporal.
 """
 
 import time
@@ -16,7 +17,40 @@ from sqlalchemy.orm import sessionmaker
 import src.busqueda as busqueda
 from src.db.models import Base, OfertaImpresion, TasaCambio
 from src.db.tiendas import registrar_tienda
-from tests.test_dashboard_busqueda import CARDNEXUS, EXTRACCION, PAYTOWIN, TASA, _dwight
+
+
+TASA = 800.0
+CARDNEXUS = "https://cardnexus.cl/product/heliod-sun-crowned-5/"
+PAYTOWIN = "https://www.paytowin.cl/products/heliod-sun-crowned-secret-lair-drop-series?variant=39313125114029"
+
+
+def _dwight() -> busqueda.CartaResuelta:
+    carta = {"name": "Heliod, Sun-Crowned", "flavor_name": "Dwight Schrute, Hay King",
+             "set": "sld", "set_name": "Secret Lair Drop", "collector_number": "2165"}
+    otra = {"name": "Heliod, Sun-Crowned", "set": "sld", "collector_number": "214"}
+    return busqueda.carta_desde_scryfall("Dwight Schrute, Hay King", carta, [carta, otra])
+
+
+def _registro(tienda, titulo, precio, url=None, stock=None):
+    return {"tienda_url": tienda, "carta_nombre": "Heliod, Sun-Crowned", "titulo_tienda": titulo,
+            "precio_clp": precio, "stock": stock, "url_oferta": url}
+
+
+EXTRACCION = busqueda.Extraccion(
+    registros=[
+        _registro("https://www.catlotus.cl",
+                  "Heliod, Sun-Crowned [Secret Lair] - Inglés NM No Foil #2165", 35850, stock=2),
+        _registro("https://cardnexus.cl",
+                  "Heliod, Sun-Crowned [Secret Lair Drop] - Inglés NM No Foil", 34990, CARDNEXUS),
+        _registro("https://www.paytowin.cl",
+                  "Heliod, Sun-Crowned [Secret Lair Drop Series] - Near Mint", 33600, PAYTOWIN),
+        _registro("https://www.cardkingdom.com", "Heliod, Sun-Crowned [Secret Lair] - EN NM No Foil",
+                  34.99 * TASA,
+                  "https://www.cardkingdom.com/mtg/secret-lair/heliod-sun-crowned-2165-dwight-schrute-hay-king-non-foil",
+                  stock=4),
+    ],
+    benchmark_fecha=date.today(),
+)
 
 
 @pytest.fixture

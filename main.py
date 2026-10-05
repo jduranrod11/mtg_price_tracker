@@ -21,7 +21,7 @@ con código de salida distinto de cero. `--forzar` existe para cuando esa
 corrida es el rastro de una que murió de un corte.
 
 Para administrar el catálogo y las tiendas:
-    uv run streamlit run dashboard.py    # pestaña Administración
+    uv run scripts/servidor.py --abrir   # app web, sección Ajustes
     uv run scripts/sembrar_catalogo.py   # siembra inicial (idempotente)
     uv run scripts/programar_corrida.py  # corrida diaria en el Programador de tareas
 

@@ -4,7 +4,7 @@ Lógica de negocio de "Dólar Efectivo".
 Compara el precio local (CLP) de cada carta contra el benchmark internacional
 de Card Kingdom (USD) para determinar el tipo de cambio implícito que se está
 pagando en cada tienda local. Es la fuente única de esta lógica: tanto
-`dashboard.py` como `reporte_oportunidades.py` la reutilizan para no divergir
+la app web (`src/api`) como `reporte_oportunidades.py` la reutilizan para no divergir
 en los umbrales/tasa de cambio (CLAUDE.md, Reglas de Negocio Críticas #3).
 """
 import re

@@ -7,7 +7,7 @@ Este módulo la traduce a un estado por tienda —cuántas cartas van, cuántas
 tienen stock, si quedó bloqueada— para que la vista solo dibuje.
 
 Vive aparte de `src/runner.py` a propósito: es lógica pura, sin procesos ni
-Streamlit, y se puede probar con un log de mentira.
+servidor web, y se puede probar con un log de mentira.
 """
 
 import re
