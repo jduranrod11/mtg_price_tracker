@@ -332,6 +332,9 @@ export interface Busqueda {
   tiendas: number
   inicio: string
   error: string | null
+  origen?: 'web' | 'telegram' | null
+  pedido?: string | null
+  tasa?: number
   estado: 'buscando' | 'lista' | 'fallida'
   fin?: string
   mejor?: {
@@ -345,4 +348,49 @@ export interface Busqueda {
   benchmark_viejo?: boolean
   descartadas_idioma_estado?: number
   editable?: boolean
+}
+
+export interface EntradaHistorial {
+  id: string
+  creada: string
+  origen: 'web' | 'telegram'
+  pedido: string
+  carta: string
+  set_code: string | null
+  numero: string | null
+  nombre_alterno: string | null
+  estado: 'ok' | 'fallida'
+  tiendas: number
+  mejor_tienda: string | null
+  mejor_precio_total: number | null
+  mejor_dolar_efectivo: number | null
+  ofertas: number | null
+}
+
+export interface MejorComparada {
+  tienda: string
+  precio_total: number | null
+  dolar_efectivo: number | null
+  idioma: string
+  estado: string
+  acabado: string
+  evaluacion: Evaluacion | null
+}
+
+export interface Comparacion {
+  antes: { id: string; fecha: string; mejor: MejorComparada | null }
+  ahora: { id: string; fecha: string; mejor: MejorComparada | null }
+  ofertas: {
+    tienda: string
+    idioma: string
+    estado: string
+    acabado: string
+    edicion: string | null
+    titulo: string | null
+    url: string | null
+    precio_antes: number | null
+    precio_ahora: number | null
+    variacion: number | null
+    cambio: 'baja' | 'alza' | 'nueva' | 'ya_no_esta' | 'igual'
+  }[]
 }

@@ -9,6 +9,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     text,
 )
 from sqlalchemy.orm import declarative_base, relationship
@@ -512,3 +513,52 @@ class HistorialPrecio(Base):
     carta = relationship("Carta")
     tienda = relationship("Tienda")
     ejecucion = relationship("Ejecucion")
+
+class Busqueda(Base):
+    """Una búsqueda puntual de una carta, con lo que trajeron las tiendas.
+
+    Es la memoria de "¿cuánto salía esta carta cuando la busqué?": la búsqueda
+    puntual (`src/busqueda.py`) no escribe precios en `fact_precios` —no es una
+    corrida ni toca la wishlist—, así que sin esta tabla cada consulta se perdía
+    al reiniciar el servidor y no había con qué comparar.
+
+    Se guarda la extracción **cruda** (`registros_json`, lo que devolvieron los
+    extractores) y no solo el resultado: medirla de nuevo con la configuración
+    de hoy (veredictos, comisión, entrega) compara el mercado de entonces con el
+    de ahora con la misma vara. El resumen (`mejor_*`) es el de ese momento, para
+    listar el historial sin volver a medir cada fila.
+
+    La carta buscada se identifica por nombre de Oracle **más impresión** pedida
+    (`set_code`, `numero`): "Dwight Schrute, Hay King" y "cualquier Heliod" son
+    búsquedas distintas aunque compartan `carta_nombre`.
+    """
+    __tablename__ = 'fact_busqueda'
+
+    id = Column(String, primary_key=True)
+    creada_utc = Column(DateTime(timezone=True), nullable=False)
+    terminada_utc = Column(DateTime(timezone=True), nullable=True)
+    # web | telegram: de dónde vino el pedido.
+    origen = Column(String, nullable=False)
+    # Lo que se escribió, tal cual ("dwight schrute"): Scryfall acepta tipeos.
+    pedido = Column(String, nullable=False)
+    carta_nombre = Column(String, nullable=False, index=True)
+    set_code = Column(String, nullable=True)
+    numero = Column(String, nullable=True)
+    # `CartaResuelta` serializada: nombres alternos, impresión, otros números.
+    carta_json = Column(Text, nullable=False)
+    tiendas = Column(Integer, nullable=False)
+    tasa_usd_clp = Column(Float, nullable=False)
+    benchmark_fecha = Column(Date, nullable=True)
+    # ok | fallida
+    estado = Column(String, nullable=False)
+    error = Column(String, nullable=True)
+    registros_json = Column(Text, nullable=True)
+    errores_json = Column(Text, nullable=True)
+    mejor_tienda = Column(String, nullable=True)
+    mejor_precio_total = Column(Float, nullable=True)
+    mejor_dolar_efectivo = Column(Float, nullable=True)
+    ofertas = Column(Integer, nullable=True)
+
+    __table_args__ = (
+        Index('ix_fact_busqueda_creada', 'creada_utc'),
+    )

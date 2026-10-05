@@ -31,6 +31,7 @@ El proceso lo mantiene vivo una tarea del Programador de tareas
 import html
 import logging
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
@@ -44,7 +45,9 @@ from src.busqueda import (
     MOTIVO_SIN_NUMERO,
     CartaNoEncontrada,
     ResultadoBusqueda,
-    buscar_carta,
+    extraer,
+    medir,
+    registrar_busqueda,
     resolver_carta,
 )
 from src.db import (
@@ -320,7 +323,20 @@ def buscar_en_tiendas_activas(nombre: str) -> ResultadoBusqueda:
     with SessionLocal() as session:
         tiendas = obtener_tiendas_activas(session)
         tasa = obtener_tasa_vigente(session)
-    return buscar_carta(carta, tiendas, tasa, engine)
+    inicio = datetime.now(timezone.utc)
+    extraccion = extraer(carta, tiendas, tasa)
+    resultado = medir(carta, extraccion, tasa, engine)
+    # Queda en el mismo historial que las búsquedas de la app web, para poder
+    # comparar desde ahí. Si guardarla falla, la respuesta igual sale.
+    try:
+        with SessionLocal() as session:
+            registrar_busqueda(
+                session, uuid.uuid4().hex[:12], "telegram", nombre, carta, tasa, len(tiendas), inicio,
+                extraccion=extraccion, resultado=resultado,
+            )
+    except Exception as e:
+        logger.error(f"No se pudo guardar la búsqueda de '{nombre}' en el historial: {e}", exc_info=True)
+    return resultado
 
 
 def atender(

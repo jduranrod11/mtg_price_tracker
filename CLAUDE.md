@@ -82,6 +82,7 @@ viejo, que corren exactamente el mismo `main.py` como subproceso.
 | `scripts/buscar_carta.py` | Consola de la búsqueda puntual (`--tienda`, `--todas`, `--canasta`) |
 | `src/bot_telegram.py` | Bot de Telegram: recibe el nombre de una carta y responde con la búsqueda puntual |
 | `scripts/bot_telegram.py` | Consola del bot: instalarlo como tarea, su estado, o escuchar en primer plano |
+| `src/db/busquedas.py` | Historial de búsquedas puntuales (`fact_busqueda`): guardar, listar y reabrir |
 | `src/db/veredictos.py` | Si una publicación es o no una impresión concreta, según el usuario (`dim_oferta_impresion`) |
 | `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones |
 | `src/identidad_tokens.py` | Quién es cada token según Scryfall y en qué impresiones existe |
@@ -1052,9 +1053,12 @@ historial tarda ~2 s.
   de reiniciarse) se detecta por `corrida_en_curso()` y su avance se lee del log modificado más
   recientemente entre `ultima_corrida_programada.log` y `ultima_ejecucion.log`: el formato de las
   líneas es el mismo contrato de `src/progreso.py`.
-* **Buscar carta** guarda la extracción en memoria bajo un id (`/api/busquedas/{id}`) y rehace la
-  medición en cada consulta, como hacía la pestaña vieja: un veredicto o mover la canasta no vuelve
-  a las tiendas. Una extracción a la vez, como el bot. El id va en la URL del front.
+* **Buscar carta** guarda la extracción bajo un id (`/api/busquedas/{id}`, en memoria y en
+  `fact_busqueda`) y rehace la medición en cada consulta: un veredicto o mover la canasta no
+  vuelve a las tiendas. Una extracción a la vez, como el bot. El id va en la URL del front, y la
+  comparación con una búsqueda anterior también (`?id=...&con=...`). `/api/busquedas/historial`
+  y `/api/busquedas/{antes}/comparar/{despues}` se declaran antes que `/{id}` para que FastAPI
+  no tome "historial" por un id.
 * **Ajustes escribe solo por los helpers de `src/db/`** (Reglas #6). Los `aplicar_cambios_*`
   nacieron para la grilla de Streamlit (`{posición: cambios}` + filas dibujadas); la API los llama
   con una sola fila (posición 0), así la validación de rangos sigue en un único lugar. Cada
@@ -1198,8 +1202,9 @@ completo* de Administración deja elegir. Reglas que conviene no deshacer:
 
 `scripts/buscar_carta.py` (lógica en `src/busqueda.py`) responde "¿cuánto sale esta carta
 hoy?" con los mismos extractores, el mismo filtro estricto y la misma analítica que el
-pipeline, pero **no escribe nada**: no abre corrida, no toca `dim_cartas` ni `fact_precios`,
-y por eso tampoco toma el cerrojo de `dim_ejecucion`. Sí lee configuración (tiendas activas,
+pipeline, pero **no escribe precios**: no abre corrida, no toca `dim_cartas` ni `fact_precios`,
+y por eso tampoco toma el cerrojo de `dim_ejecucion`. Lo único que deja es su propio registro
+en el historial (ver más abajo). Sí lee configuración (tiendas activas,
 tasa, comisión, entrega, rechazos a mano) porque el número que importa es el total.
 
 * **El nombre se resuelve en Scryfall** (`/cards/named?fuzzy=`), que acepta errores de
@@ -1233,6 +1238,20 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
   porque la edición sola no distingue la #214 de la #2165. Volver a "automático" borra la
   fila. Primer caso real (2026-09-30): paytowin `heliod-sun-crowned-secret-lair-drop-series`
   es la #214 y cardnexus `heliod-sun-crowned-5` es la #2165.
+* **Cada búsqueda queda en el historial** (`fact_busqueda`, `registrar_busqueda`), con su
+  fecha y hora, desde la app web y desde el bot (`origen`), para comparar una búsqueda vieja con
+  una reciente. Decisiones que conviene no deshacer:
+  - Se guarda la **extracción cruda** (`registros_json`), no solo el resultado: comparar mide las
+    dos búsquedas **con la configuración de hoy** (veredictos, comisión, entrega, canasta), así
+    que la diferencia es del mercado y no de la vara. El resumen `mejor_*` es el de ese momento y
+    sirve solo para listar sin volver a medir.
+  - Se compara solo **la misma carta y la misma impresión pedida** (`carta_nombre` + `set_code` +
+    `numero`): "Dwight Schrute" y "cualquier Heliod" son preguntas distintas.
+  - La oferta se reconoce entre búsquedas por tienda + publicación (`Clave`) + idioma, estado y
+    acabado; solo entran las que compiten (elegibles, sin Card Kingdom).
+  - En la app web, la búsqueda queda en el historial **antes** de marcarse como lista, y una
+    búsqueda vieja se reabre desde la base aunque el servidor se haya reiniciado.
+  - Si guardarla falla, la búsqueda igual responde (ERROR al log): el historial es un extra.
 * **Por Telegram, escribiéndole el nombre al bot** (`src/bot_telegram.py`, ver *Bot de
   Telegram* más abajo): la misma `buscar_carta`, respondida en un mensaje.
 * **En el dashboard es la pestaña *Buscar carta*** (`render_busqueda_carta`). La búsqueda se
@@ -1256,8 +1275,11 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
 `src/bot_telegram.py` escucha al mismo bot de las alertas: se le escribe el nombre de una
 carta ("Sol Ring", o el alterno "Dwight Schrute, Hay King") y responde con la mejor compra,
 las ofertas por costo real, las de impresión dudosa y la referencia de Card Kingdom. Es
-`buscar_carta` tal cual (Scryfall, extractores, Dólar Efectivo), así que **no escribe en
-la base** y convive con una corrida en curso. Decisiones que conviene no deshacer:
+la búsqueda puntual tal cual (Scryfall, extractores, Dólar Efectivo), así que **no escribe
+precios** y convive con una corrida en curso; solo deja la búsqueda en el historial
+(`fact_busqueda`, `origen = telegram`), para compararla después desde la app web. **Al
+cambiar este código hay que reinstalar el bot** (`--instalar`): la tarea sigue corriendo el
+proceso viejo. Decisiones que conviene no deshacer:
 * **Long polling (`getUpdates`), no webhook.** El webhook pide una URL pública con HTTPS
   apuntando a este equipo; el long polling solo sale hacia Telegram, como las alertas.
 * **Responde solo mientras el equipo está despierto.** Suspendido, el proceso está
@@ -1322,8 +1344,9 @@ la base** y convive con una corrida en curso. Decisiones que conviene no deshace
   primeras sacaron del código al diccionario `CARTAS_TARGET` y a la constante
   `TASA_USD_CLP_REFERENCIA`; la tercera sacó de `dim_tiendas` cuatro columnas que no alcanzaban
   para describir la entrega.
-* Tablas de **operación**: `dim_ejecucion` (una fila por corrida, con su tasa y su estado) y
-  `fact_corrida_tienda` (cómo le fue a cada tienda en cada corrida). La segunda es la que
+* Tablas de **operación**: `dim_ejecucion` (una fila por corrida, con su tasa y su estado),
+  `fact_corrida_tienda` (cómo le fue a cada tienda en cada corrida) y `fact_busqueda` (el
+  historial de búsquedas puntuales, fuera de la estrella: no alimenta el ranking). La segunda es la que
   permite descartar un snapshot degradado sin descartar la corrida entera.
 * `dim_tiendas` hace doble papel: es dimensión de `fact_precios` y además configuración, con
   el flag `activa` y la **comisión** (`comision_pct`) que alimenta el `Precio_Total_CLP`

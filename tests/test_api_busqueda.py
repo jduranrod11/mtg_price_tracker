@@ -141,3 +141,111 @@ def test_acotar_las_tiendas(cliente):
         time.sleep(0.05)
     assert llamadas[0][1] == ["https://cardnexus.cl"]
     assert c.post("/api/busquedas", json={"nombre": "Heliod", "tiendas": ["noexiste.cl"]}).status_code == 422
+
+
+# --- Historial ---------------------------------------------------------------
+
+def _esperar(c, id_busqueda):
+    limite = time.monotonic() + 10
+    while (datos := c.get(f"/api/busquedas/{id_busqueda}").json())["estado"] == "buscando":
+        assert time.monotonic() < limite
+        time.sleep(0.05)
+    return datos
+
+
+def test_cada_busqueda_queda_en_el_historial_con_su_fecha_y_su_resumen(cliente):
+    c, _, _ = cliente
+    datos = _buscar_y_esperar(c)
+    historial = c.get("/api/busquedas/historial").json()
+
+    assert [h["id"] for h in historial] == [datos["id"]]
+    fila = historial[0]
+    assert fila["origen"] == "web" and fila["pedido"] == "Dwight Schrute, Hay King"
+    assert fila["carta"] == "Heliod, Sun-Crowned" and fila["numero"] == "2165"
+    assert fila["nombre_alterno"] == "Dwight Schrute, Hay King"
+    assert fila["mejor_tienda"] == "catlotus.cl" and fila["estado"] == "ok"
+    assert fila["creada"].endswith("+00:00")
+
+
+def test_una_busqueda_vieja_se_reabre_desde_el_historial(cliente):
+    """El servidor se reinició: la búsqueda ya no está en memoria pero sí en la base."""
+    import src.api.rutas.busqueda as rutas
+
+    c, _, llamadas = cliente
+    datos = _buscar_y_esperar(c)
+    rutas._guardadas.clear()
+    reabierta = c.get(f"/api/busquedas/{datos['id']}").json()
+
+    assert reabierta["estado"] == "lista"
+    assert reabierta["mejor"]["tienda"] == "catlotus.cl"
+    assert {o["tienda"] for o in reabierta["ofertas"]} == {o["tienda"] for o in datos["ofertas"]}
+    assert len(llamadas) == 1  # No volvió a las tiendas.
+    # Los veredictos siguen funcionando sobre una búsqueda reabierta.
+    cardnexus = next(o for o in reabierta["ofertas"] if o["tienda"] == "cardnexus.cl")
+    respuesta = c.post(f"/api/busquedas/{datos['id']}/veredictos",
+                       json={"tienda": "cardnexus.cl", "clave": cardnexus["clave"], "es_la_impresion": True})
+    assert respuesta.status_code == 200
+
+
+def test_comparar_dos_busquedas_de_la_misma_carta(cliente, monkeypatch):
+    c, _, _ = cliente
+    antes = _buscar_y_esperar(c)
+
+    # Una semana después: catlotus bajó, paytowin ya no la tiene y llega una oferta nueva.
+    registros = []
+    for r in EXTRACCION.registros:
+        if "paytowin" in r["tienda_url"]:
+            continue
+        r = dict(r)
+        if "catlotus" in r["tienda_url"]:
+            r["precio_clp"] = 30000
+        registros.append(r)
+    registros.append({"tienda_url": "https://www.catlotus.cl", "carta_nombre": "Heliod, Sun-Crowned",
+                      "titulo_tienda": "Heliod, Sun-Crowned [Secret Lair] - Inglés NM Foil #2165",
+                      "precio_clp": 45000, "stock": 1, "url_oferta": None})
+    nueva = busqueda.Extraccion(registros=registros, benchmark_fecha=EXTRACCION.benchmark_fecha)
+    monkeypatch.setattr(busqueda, "extraer", lambda carta, tiendas, tasa: nueva)
+    ahora = _buscar_y_esperar(c)
+
+    comparacion = c.get(f"/api/busquedas/{antes['id']}/comparar/{ahora['id']}").json()
+    cambios = {(o["tienda"], o["acabado"]): o for o in comparacion["ofertas"]}
+
+    assert comparacion["antes"]["mejor"]["precio_total"] == pytest.approx(35850)
+    assert comparacion["ahora"]["mejor"]["precio_total"] == pytest.approx(30000)
+    catlotus = cambios[("catlotus.cl", "Normal")]
+    assert catlotus["cambio"] == "baja" and catlotus["precio_antes"] == pytest.approx(35850)
+    assert catlotus["variacion"] == pytest.approx(30000 / 35850 - 1)
+    assert cambios[("catlotus.cl", "Foil")]["cambio"] == "nueva"
+    # La baja va primero: es la que hay que mirar.
+    assert comparacion["ofertas"][0]["cambio"] == "baja"
+
+    misma = c.get("/api/busquedas/historial", params={
+        "carta": "Heliod, Sun-Crowned", "set_code": "sld", "numero": "2165", "misma_impresion": True,
+    }).json()
+    assert [h["id"] for h in misma] == [ahora["id"], antes["id"]]
+
+
+def test_no_se_comparan_busquedas_de_impresiones_distintas(cliente, monkeypatch):
+    c, _, _ = cliente
+    dwight = _buscar_y_esperar(c)
+    cualquiera = busqueda.CartaResuelta(nombre="Heliod, Sun-Crowned")
+    monkeypatch.setattr(busqueda, "resolver_carta", lambda nombre: cualquiera)
+    otra = _esperar(c, c.post("/api/busquedas", json={"nombre": "Heliod"}).json()["id"])
+
+    assert c.get(f"/api/busquedas/{dwight['id']}/comparar/{otra['id']}").status_code == 422
+    sin_impresion = c.get("/api/busquedas/historial", params={
+        "carta": "Heliod, Sun-Crowned", "misma_impresion": True,
+    }).json()
+    assert [h["id"] for h in sin_impresion] == [otra["id"]]
+
+
+def test_una_busqueda_fallida_tambien_queda_registrada(cliente, monkeypatch):
+    c, _, _ = cliente
+
+    def revienta(carta, tiendas, tasa):
+        raise RuntimeError("se cayó todo")
+
+    monkeypatch.setattr(busqueda, "extraer", revienta)
+    datos = _buscar_y_esperar(c)
+    fila = c.get("/api/busquedas/historial").json()[0]
+    assert fila["id"] == datos["id"] and fila["estado"] == "fallida"

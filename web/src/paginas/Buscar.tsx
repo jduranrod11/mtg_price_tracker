@@ -5,12 +5,14 @@
 
 import clsx from 'clsx'
 import { AlertTriangle, ExternalLink, Loader2, Search } from 'lucide-react'
-import { useMemo, useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
 import { useBusqueda, useIniciarBusqueda, useTiendas, useVeredicto } from '../api/consultas'
 import type { Busqueda, OfertaBuscada, Situacion } from '../api/tipos'
+import { Anteriores, ComparacionBusquedas, Historial, fechaHoraBusqueda } from '../componentes/HistorialBusquedas'
 import { Impresion, TONO_EVALUACION } from '../componentes/TablaCarrito'
 import { Aviso, Boton, Insignia, Tarjeta } from '../componentes/ui/base'
 import { SeleccionMultiple } from '../componentes/ui/desplegable'
@@ -93,7 +95,10 @@ function Resultado({ busqueda }: { busqueda: Busqueda }) {
                 <p className="text-xs text-tenue">Cualquier impresión: compiten todas, como en el carrito.</p>
               </>
             )}
-            <p className="mt-1 text-xs text-tenue">Se buscó como {carta.consultas.join(' · ')} en {busqueda.tiendas} tiendas.</p>
+            <p className="mt-1 text-xs text-tenue">
+              Buscada el <span className="cifra">{fechaHoraBusqueda(busqueda.inicio)}</span>
+              {busqueda.origen === 'telegram' && ' desde el bot de Telegram'} como {carta.consultas.join(' · ')} en {busqueda.tiendas} tiendas.
+            </p>
           </div>
 
           {(busqueda.errores ?? []).map((e) => (
@@ -218,6 +223,9 @@ export function Buscar() {
   const { parametros } = useParametros()
   const [params, setParams] = useSearchParams()
   const id = params.get('id')
+  // Con qué búsqueda anterior se compara la abierta (`?id=...&con=...`).
+  const con = params.get('con')
+  const cliente = useQueryClient()
   const [nombre, setNombre] = useState('')
   const [tiendasElegidas, setTiendasElegidas] = useState<string[] | null>(null)
   const { data: tiendas } = useTiendas()
@@ -237,8 +245,15 @@ export function Buscar() {
   }
 
   const datos = busqueda.data
+  // Al terminar, la búsqueda ya está en el historial con su resumen.
+  const estado = datos?.estado
+  useEffect(() => {
+    if (estado && estado !== 'buscando') cliente.invalidateQueries({ queryKey: ['historial'] })
+  }, [estado, id, cliente])
+
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="mx-auto grid max-w-[1400px] items-start gap-5 xl:grid-cols-[1fr_300px]">
+    <div className="min-w-0 space-y-5">
       <Tarjeta className="p-4">
         <form onSubmit={buscar} className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[240px] flex-1">
@@ -274,7 +289,27 @@ export function Buscar() {
         </Tarjeta>
       )}
       {datos?.estado === 'fallida' && <Aviso tono="malo" titulo="La búsqueda falló">{datos.error}</Aviso>}
-      {datos?.estado === 'lista' && <Resultado busqueda={datos} />}
+      {datos?.estado === 'lista' && (
+        <>
+          <Resultado busqueda={datos} />
+          <Anteriores
+            id={datos.id} carta={datos.carta.nombre}
+            setCode={datos.carta.impresion?.set_code ?? null} numero={datos.carta.impresion?.numero ?? null}
+            comparandoCon={con}
+            alComparar={(otra) => setParams(otra ? { id: datos.id, con: otra } : { id: datos.id })}
+          />
+          {con && (
+            <ComparacionBusquedas
+              antes={con} ahora={datos.id} canasta={parametros.canasta} tolerancia={parametros.tolerancia}
+              alCerrar={() => setParams({ id: datos.id })}
+            />
+          )}
+        </>
+      )}
+    </div>
+    <div className="xl:sticky xl:top-20">
+      <Historial actual={id} alElegir={(otro) => setParams({ id: otro })} />
+    </div>
     </div>
   )
 }

@@ -33,11 +33,12 @@ no es extracción de precios. La extracción sí es la del pipeline, asíncrona.
 """
 
 import asyncio
+import json
 import re
 import time
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -56,6 +57,7 @@ from src.analytics.dolar_efectivo import (
     cargar_entrega_vendedores,
     marcar_elegibilidad,
 )
+from src.db.busquedas import guardar_busqueda
 from src.db.entregas import entrega_preferida
 from src.db.veredictos import clave_publicacion, veredictos_de
 from src.db.tiendas import listar_tiendas, normalizar_url
@@ -548,3 +550,96 @@ def buscar_carta(
     return medir(
         carta, extraer(carta, tiendas, tasa_usd_clp), tasa_usd_clp, engine, canasta, tolerancia
     )
+
+
+# --- Historial ---------------------------------------------------------------
+# Cada búsqueda queda en `fact_busqueda` con su fecha y la extracción cruda, para
+# comparar una búsqueda vieja con una reciente. Se guarda lo crudo y no solo el
+# resultado: medir las dos con la configuración de hoy compara el mercado de
+# entonces con el de ahora con la misma vara.
+
+def carta_a_dict(carta: CartaResuelta) -> dict:
+    impresion = carta.impresion
+    return {
+        "nombre": carta.nombre,
+        "nombres_alternos": list(carta.nombres_alternos),
+        "otros_numeros": list(carta.otros_numeros),
+        "impresion": None if impresion is None else {
+            "set_code": impresion.set_code, "set_nombre": impresion.set_nombre,
+            "numero": impresion.numero, "nombre_alterno": impresion.nombre_alterno,
+        },
+    }
+
+
+def carta_desde_dict(datos: dict) -> CartaResuelta:
+    impresion = datos.get("impresion")
+    return CartaResuelta(
+        nombre=datos["nombre"],
+        nombres_alternos=list(datos.get("nombres_alternos") or []),
+        impresion=ImpresionBuscada(**impresion) if impresion else None,
+        otros_numeros=tuple(datos.get("otros_numeros") or ()),
+    )
+
+
+def registrar_busqueda(
+    session: Session,
+    id_busqueda: str,
+    origen: str,
+    pedido: str,
+    carta: CartaResuelta,
+    tasa_usd_clp: float,
+    tiendas: int,
+    inicio: datetime,
+    extraccion: Optional[Extraccion] = None,
+    resultado: Optional[ResultadoBusqueda] = None,
+    error: Optional[str] = None,
+) -> None:
+    """Guarda la búsqueda en el historial. Sin `extraccion`, queda como fallida.
+
+    El resumen (`mejor_*`) es el de `resultado`, medido en ese momento: sirve
+    para listar el historial sin volver a medir cada fila.
+    """
+    mejor = resultado.mejor if resultado is not None else None
+    ofertas = resultado.ofertas if resultado is not None else pd.DataFrame()
+    elegibles = int(ofertas["Elegible"].astype(bool).sum()) if "Elegible" in ofertas.columns else None
+    impresion = carta.impresion
+
+    def _flotante(valor) -> Optional[float]:
+        return None if valor is None or pd.isna(valor) else float(valor)
+
+    guardar_busqueda(
+        session,
+        id=id_busqueda,
+        creada_utc=inicio,
+        terminada_utc=datetime.now(timezone.utc),
+        origen=origen,
+        pedido=pedido,
+        carta_nombre=carta.nombre,
+        set_code=impresion.set_code if impresion else None,
+        numero=impresion.numero if impresion else None,
+        carta_json=json.dumps(carta_a_dict(carta), ensure_ascii=False),
+        tiendas=tiendas,
+        tasa_usd_clp=float(tasa_usd_clp),
+        benchmark_fecha=extraccion.benchmark_fecha if extraccion else None,
+        estado="fallida" if extraccion is None else "ok",
+        error=error,
+        registros_json=json.dumps(extraccion.registros, ensure_ascii=False, default=str) if extraccion else None,
+        errores_json=json.dumps(extraccion.errores, ensure_ascii=False) if extraccion else None,
+        mejor_tienda=mejor.get("Tienda") if mejor is not None else None,
+        mejor_precio_total=_flotante(mejor.get("Precio_Total_CLP")) if mejor is not None else None,
+        mejor_dolar_efectivo=_flotante(mejor.get("Dolar_Efectivo")) if mejor is not None else None,
+        ofertas=elegibles,
+    )
+
+
+def restaurar_busqueda(fila) -> Tuple[CartaResuelta, Optional[Extraccion]]:
+    """La carta y la extracción de una fila de `fact_busqueda`, listas para `medir`."""
+    carta = carta_desde_dict(json.loads(fila.carta_json))
+    if fila.registros_json is None:
+        return carta, None
+    extraccion = Extraccion(
+        registros=json.loads(fila.registros_json),
+        errores=json.loads(fila.errores_json or "[]"),
+        benchmark_fecha=fila.benchmark_fecha,
+    )
+    return carta, extraccion

@@ -9,6 +9,8 @@ import { api, construirConsulta } from './cliente'
 import type {
   AvanceCorrida,
   Busqueda,
+  Comparacion,
+  EntradaHistorial,
   Carrito,
   Estado,
   Evolucion,
@@ -230,7 +232,9 @@ export function useSalud(dias: number) {
 }
 
 export function useIniciarBusqueda() {
+  const cliente = useQueryClient()
   return useMutation({
+    onSuccess: () => cliente.invalidateQueries({ queryKey: ['historial'] }),
     mutationFn: (pedido: { nombre: string; tiendas: string[] | null }) =>
       api.post<{ id: string; carta: Busqueda['carta']; tiendas: number }>('/api/busquedas', pedido),
   })
@@ -273,5 +277,33 @@ export function useEscribirAjuste<R = unknown>() {
     mutationFn: ({ metodo, ruta, cuerpo }: { metodo: Metodo; ruta: string; cuerpo?: unknown }) =>
       api.enviar<R>(metodo, `/api/ajustes/${ruta}`, cuerpo),
     onSuccess: () => cliente.invalidateQueries(),
+  })
+}
+
+export interface FiltroHistorial {
+  carta?: string
+  set_code?: string | null
+  numero?: string | null
+  misma_impresion?: boolean
+}
+
+export function useHistorial(filtro: FiltroHistorial = {}, habilitado = true) {
+  return useQuery({
+    queryKey: ['historial', filtro],
+    queryFn: () =>
+      api.get<EntradaHistorial[]>(`/api/busquedas/historial${construirConsulta({
+        carta: filtro.carta, set_code: filtro.set_code, numero: filtro.numero,
+        misma_impresion: filtro.misma_impresion || undefined,
+      })}`),
+    enabled: habilitado,
+  })
+}
+
+export function useComparacion(antes: string | null, ahora: string | null, canasta: number, tolerancia: number) {
+  return useQuery({
+    queryKey: ['comparacion', antes, ahora, canasta, tolerancia],
+    queryFn: () =>
+      api.get<Comparacion>(`/api/busquedas/${antes}/comparar/${ahora}${construirConsulta({ canasta, tolerancia })}`),
+    enabled: antes !== null && ahora !== null,
   })
 }

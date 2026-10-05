@@ -5,6 +5,7 @@ Centraliza los modelos, la gestión de sesiones y las consultas de configuració
 """
 from .models import (
     Base,
+    Busqueda,
     Carta,
     CorridaTienda,
     Ejecucion,
@@ -19,6 +20,7 @@ from .models import (
     Wishlist,
 )
 from .session import engine, SessionLocal, get_session
+from .busquedas import guardar_busqueda, listar_busquedas, obtener_busqueda
 from .ejecuciones import (
     HORAS_CORRIDA_VIVA,
     CorridaEnCurso,

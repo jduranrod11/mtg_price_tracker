@@ -15,6 +15,7 @@ No escribe precios en la base ni toma el cerrojo de corridas: convive con una
 corrida en curso. Lo único que escribe son los veredictos del usuario.
 """
 
+import json
 import threading
 import uuid
 from collections import OrderedDict
@@ -39,7 +40,7 @@ from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.rutas.mercado import CODIGO_EVALUACION, _tasa_o_409
 from src.api.serializar import registros, valor_json
-from src.db import guardar_veredicto, listar_tiendas, normalizar_url
+from src.db import guardar_veredicto, listar_busquedas, listar_tiendas, normalizar_url, obtener_busqueda
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -104,16 +105,36 @@ def _carta_json(carta) -> dict:
     }
 
 
-def _extraer_en_hilo(id_busqueda: str, carta, urls: List[str], tasa: float) -> None:
+def _extraer_en_hilo(id_busqueda: str, carta, urls: List[str], tasa: float, cache: CacheDatos) -> None:
     guardada = _guardadas[id_busqueda]
+    extraccion, error = None, None
     try:
         with _lock_extraccion:
-            guardada["extraccion"] = busqueda_puntual.extraer(carta, urls, tasa)
+            extraccion = busqueda_puntual.extraer(carta, urls, tasa)
     except Exception as e:  # Una búsqueda que revienta se informa, no tumba el servidor.
         logger.error(f"La búsqueda de '{carta.nombre}' falló: {e}", exc_info=True)
-        guardada["error"] = f"{type(e).__name__}: {e}"
-    finally:
-        guardada["fin"] = datetime.now(timezone.utc)
+        error = f"{type(e).__name__}: {e}"
+    guardada["fin"] = datetime.now(timezone.utc)
+    # Primero al historial y recién después "lista": quien vea la búsqueda
+    # terminada tiene que encontrarla también en el historial.
+    _al_historial(id_busqueda, {**guardada, "extraccion": extraccion, "error": error}, cache)
+    guardada["error"], guardada["extraccion"] = error, extraccion
+
+
+def _al_historial(id_busqueda: str, guardada: dict, cache: CacheDatos) -> None:
+    """Deja la búsqueda en `fact_busqueda`. Si falla, la búsqueda igual sirve."""
+    try:
+        resultado = None
+        if guardada["extraccion"] is not None:
+            resultado = busqueda_puntual.medir(guardada["carta"], guardada["extraccion"], guardada["tasa"], cache.engine)
+        with cache.sesiones() as sesion:
+            busqueda_puntual.registrar_busqueda(
+                sesion, id_busqueda, guardada["origen"], guardada["pedido"], guardada["carta"],
+                guardada["tasa"], guardada["tiendas"], guardada["inicio"],
+                extraccion=guardada["extraccion"], resultado=resultado, error=guardada["error"],
+            )
+    except Exception as e:
+        logger.error(f"No se pudo guardar la búsqueda {id_busqueda} en el historial: {e}", exc_info=True)
 
 
 @router.post("/busquedas", status_code=202)
@@ -139,12 +160,12 @@ def iniciar_busqueda(pedido: PedidoBusqueda, cache: CacheDatos = Depends(obtener
     with _lock_guardadas:
         _guardadas[id_busqueda] = {
             "carta": carta, "tasa": tasa, "tiendas": len(elegidas), "extraccion": None, "error": None,
-            "inicio": datetime.now(timezone.utc), "fin": None,
+            "inicio": datetime.now(timezone.utc), "fin": None, "origen": "web", "pedido": pedido.nombre.strip(),
         }
         while len(_guardadas) > MAXIMO_GUARDADAS:
             _guardadas.popitem(last=False)
     threading.Thread(
-        target=_extraer_en_hilo, args=(id_busqueda, carta, [activas[t] for t in elegidas], tasa),
+        target=_extraer_en_hilo, args=(id_busqueda, carta, [activas[t] for t in elegidas], tasa, cache),
         name=f"busqueda-{id_busqueda}", daemon=True,
     ).start()
     return {"id": id_busqueda, "carta": _carta_json(carta), "tiendas": len(elegidas)}
@@ -156,12 +177,156 @@ def _situacion(fila: pd.Series) -> str:
     return SITUACIONES.get(fila.get("Motivo_Descarte"), "descartada")
 
 
-def _guardada_o_404(id_busqueda: str) -> dict:
+def _guardada_o_404(id_busqueda: str, cache: CacheDatos) -> dict:
+    """La búsqueda en memoria o, si ya no está (otro día, servidor reiniciado), del historial."""
     with _lock_guardadas:
         guardada = _guardadas.get(id_busqueda)
-    if guardada is None:
-        raise HTTPException(404, "Esa búsqueda ya no está: vuelve a buscar la carta.")
+    if guardada is not None:
+        return guardada
+    with cache.sesiones() as sesion:
+        fila = obtener_busqueda(sesion, id_busqueda)
+        if fila is None:
+            raise HTTPException(404, "Esa búsqueda no existe: vuelve a buscar la carta.")
+        carta, extraccion = busqueda_puntual.restaurar_busqueda(fila)
+        guardada = {
+            "carta": carta, "tasa": fila.tasa_usd_clp, "tiendas": fila.tiendas, "extraccion": extraccion,
+            "error": fila.error if extraccion is None else None, "inicio": _con_zona(fila.creada_utc),
+            "fin": _con_zona(fila.terminada_utc), "origen": fila.origen, "pedido": fila.pedido,
+        }
+    with _lock_guardadas:
+        _guardadas[id_busqueda] = guardada
+        while len(_guardadas) > MAXIMO_GUARDADAS:
+            _guardadas.popitem(last=False)
     return guardada
+
+
+def _con_zona(marca: Optional[datetime]) -> Optional[datetime]:
+    """SQLite devuelve la marca sin zona aunque se haya guardado en UTC."""
+    if marca is not None and marca.tzinfo is None:
+        return marca.replace(tzinfo=timezone.utc)
+    return marca
+
+
+def _resumen_historial(fila) -> dict:
+    return {
+        "id": fila.id,
+        "creada": valor_json(_con_zona(fila.creada_utc)),
+        "origen": fila.origen,
+        "pedido": fila.pedido,
+        "carta": fila.carta_nombre,
+        "set_code": fila.set_code,
+        "numero": fila.numero,
+        "nombre_alterno": (json.loads(fila.carta_json).get("impresion") or {}).get("nombre_alterno"),
+        "estado": fila.estado,
+        "tiendas": fila.tiendas,
+        "mejor_tienda": fila.mejor_tienda,
+        "mejor_precio_total": fila.mejor_precio_total,
+        "mejor_dolar_efectivo": fila.mejor_dolar_efectivo,
+        "ofertas": fila.ofertas,
+    }
+
+
+@router.get("/busquedas/historial")
+def historial(
+    carta: Optional[str] = None,
+    set_code: Optional[str] = None,
+    numero: Optional[str] = None,
+    misma_impresion: bool = False,
+    limite: int = Query(50, ge=1, le=500),
+    cache: CacheDatos = Depends(obtener_cache),
+) -> List[dict]:
+    """Las búsquedas guardadas, la más reciente primero.
+
+    Con `misma_impresion` solo las de esa carta e impresión pedida: son las
+    que tiene sentido comparar entre sí.
+    """
+    with cache.sesiones() as sesion:
+        filas = listar_busquedas(
+            sesion, limite=limite, carta_nombre=carta, set_code=set_code, numero=numero,
+            misma_impresion=misma_impresion,
+        )
+        return [_resumen_historial(f) for f in filas]
+
+
+# Lo que identifica a una oferta entre dos búsquedas: la publicación (`Clave`,
+# la URL sin query o el título) y la variante idioma/estado/acabado.
+LLAVE_OFERTA = ["Tienda", "Clave", "Idioma", "Estado", "Acabado"]
+
+
+def _medidas(guardada: dict, canasta: int, tolerancia: float, cache: CacheDatos):
+    if guardada["extraccion"] is None:
+        raise HTTPException(409, "Una de las dos búsquedas falló: no hay ofertas que comparar.")
+    resultado = busqueda_puntual.medir(
+        guardada["carta"], guardada["extraccion"], guardada["tasa"], cache.engine, canasta=canasta, tolerancia=tolerancia,
+    )
+    ofertas = resultado.ofertas
+    if not ofertas.empty:
+        ofertas = ofertas[~ofertas["Tienda"].str.contains("cardkingdom", case=False)]
+        ofertas = ofertas[ofertas["Elegible"].astype(bool)]
+        # La misma publicación puede aparecer dos veces (dos consultas): la más barata.
+        ofertas = ofertas.sort_values("Precio_Total_CLP").drop_duplicates(LLAVE_OFERTA)
+    return resultado, ofertas
+
+
+def _mejor_json(resultado) -> Optional[dict]:
+    m = resultado.mejor
+    if m is None:
+        return None
+    return {
+        "tienda": m.get("Tienda"), "precio_total": valor_json(m.get("Precio_Total_CLP")),
+        "dolar_efectivo": valor_json(m.get("Dolar_Efectivo")), "idioma": m.get("Idioma"), "estado": m.get("Estado"),
+        "acabado": m.get("Acabado"), "evaluacion": CODIGO_EVALUACION.get(m.get("Evaluación")),
+    }
+
+
+@router.get("/busquedas/{antes}/comparar/{despues}")
+def comparar(
+    antes: str,
+    despues: str,
+    canasta: int = Query(CANASTA_CARTAS, ge=1, le=50),
+    tolerancia: float = Query(TOLERANCIA_PREFERENCIA, ge=0, le=1),
+    cache: CacheDatos = Depends(obtener_cache),
+) -> dict:
+    """Las ofertas que compiten en dos búsquedas, una al lado de la otra.
+
+    Las dos se miden **con la configuración de hoy** (veredictos, comisión,
+    entrega, canasta), así que la diferencia es del mercado y no de la vara.
+    """
+    vieja, nueva = _guardada_o_404(antes, cache), _guardada_o_404(despues, cache)
+    if (vieja["carta"].nombre, vieja["carta"].impresion) != (nueva["carta"].nombre, nueva["carta"].impresion):
+        raise HTTPException(422, "Solo se comparan búsquedas de la misma carta e impresión.")
+    resultado_viejo, ofertas_viejas = _medidas(vieja, canasta, tolerancia, cache)
+    resultado_nuevo, ofertas_nuevas = _medidas(nueva, canasta, tolerancia, cache)
+
+    columnas = LLAVE_OFERTA + ["Edicion", "Precio_Total_CLP", "URL_Oferta", "Titulo"]
+    izquierda = ofertas_viejas[columnas] if not ofertas_viejas.empty else pd.DataFrame(columns=columnas)
+    derecha = ofertas_nuevas[columnas] if not ofertas_nuevas.empty else pd.DataFrame(columns=columnas)
+    unidas = izquierda.merge(derecha, on=LLAVE_OFERTA, how="outer", suffixes=("_antes", "_ahora"))
+
+    filas = []
+    for _, f in unidas.iterrows():
+        precio_antes, precio_ahora = valor_json(f["Precio_Total_CLP_antes"]), valor_json(f["Precio_Total_CLP_ahora"])
+        if precio_antes is None:
+            cambio, variacion = "nueva", None
+        elif precio_ahora is None:
+            cambio, variacion = "ya_no_esta", None
+        else:
+            variacion = (precio_ahora - precio_antes) / precio_antes if precio_antes else None
+            cambio = "igual" if abs(variacion or 0) < 0.005 else ("baja" if precio_ahora < precio_antes else "alza")
+        filas.append({
+            "tienda": f["Tienda"], "idioma": f["Idioma"], "estado": f["Estado"], "acabado": f["Acabado"],
+            "edicion": valor_json(f["Edicion_ahora"]) or valor_json(f["Edicion_antes"]),
+            "titulo": valor_json(f["Titulo_ahora"]) or valor_json(f["Titulo_antes"]),
+            "url": valor_json(f["URL_Oferta_ahora"]) or valor_json(f["URL_Oferta_antes"]),
+            "precio_antes": precio_antes, "precio_ahora": precio_ahora, "variacion": variacion, "cambio": cambio,
+        })
+    orden = {"baja": 0, "nueva": 1, "alza": 2, "ya_no_esta": 3, "igual": 4}
+    filas.sort(key=lambda f: (orden[f["cambio"]], f["precio_ahora"] or f["precio_antes"] or 0))
+    return {
+        "antes": {"id": antes, "fecha": valor_json(vieja["inicio"]), "mejor": _mejor_json(resultado_viejo)},
+        "ahora": {"id": despues, "fecha": valor_json(nueva["inicio"]), "mejor": _mejor_json(resultado_nuevo)},
+        "ofertas": filas,
+    }
 
 
 @router.get("/busquedas/{id_busqueda}")
@@ -171,7 +336,7 @@ def resultado_busqueda(
     tolerancia: float = Query(TOLERANCIA_PREFERENCIA, ge=0, le=1),
     cache: CacheDatos = Depends(obtener_cache),
 ) -> dict:
-    guardada = _guardada_o_404(id_busqueda)
+    guardada = _guardada_o_404(id_busqueda, cache)
     carta = guardada["carta"]
     base = {
         "id": id_busqueda,
@@ -179,6 +344,9 @@ def resultado_busqueda(
         "tiendas": guardada["tiendas"],
         "inicio": valor_json(guardada["inicio"]),
         "error": guardada["error"],
+        "origen": guardada.get("origen"),
+        "pedido": guardada.get("pedido"),
+        "tasa": guardada["tasa"],
     }
     if guardada["error"] is not None:
         return {**base, "estado": "fallida"}
@@ -244,7 +412,7 @@ def anotar_veredicto(
     id_busqueda: str, veredicto: Veredicto, cache: CacheDatos = Depends(obtener_cache)
 ) -> Dict[str, bool]:
     """Lo que dice el usuario manda sobre la clasificación (`dim_oferta_impresion`)."""
-    carta = _guardada_o_404(id_busqueda)["carta"]
+    carta = _guardada_o_404(id_busqueda, cache)["carta"]
     if carta.impresion is None:
         raise HTTPException(409, "Se pidió cualquier impresión: no hay una impresión que confirmar.")
     with cache.sesiones() as sesion:
