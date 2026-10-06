@@ -2,6 +2,19 @@ import re
 import html # <-- IMPORTANTE: Agregamos esta librería nativa
 import unicodedata
 
+# Idiomas que las tiendas declaran y el pipeline no acepta (solo EN y ES): basta
+# con reconocerlos para que la carga los descarte. Las formas en español son las
+# que escriben cardnexus ("Italiano") y cartasmagicsur al armar su título.
+# "Phyrexian" queda fuera a propósito: es parte del nombre de muchas cartas.
+_OTROS_IDIOMAS = [
+    ("IT", re.compile(r"\b(ITALIAN|ITALIANO)\b")),
+    ("PT", re.compile(r"\b(PORTUGUESE|PORTUGU[EÉ]S)\b")),
+    ("DE", re.compile(r"\b(GERMAN|DEUTSCH|ALEM[AÁ]N)\b")),
+    ("FR", re.compile(r"\b(FRENCH|FRAN[CÇ]AIS|FRANC[EÉ]S)\b")),
+    ("RU", re.compile(r"\b(RUSSIAN|RUSO)\b")),
+    ("KO", re.compile(r"\b(KOREAN|COREANO)\b")),
+]
+
 def parsear_atributos_carta(titulo_tienda: str) -> dict:
     # Decodificar entidades HTML (Convierte '&#8211;' en '-')
     titulo_limpio = html.unescape(titulo_tienda)
@@ -22,7 +35,16 @@ def parsear_atributos_carta(titulo_tienda: str) -> dict:
     # como CN, que la carga descarta en silencio.
     elif re.search(r"\bCHIN", titulo_upper) or "/ CN " in titulo_upper:
         idioma = "CN"
-        
+    else:
+        # Sin esto caían al idioma por defecto y pasaban el filtro de la carga
+        # como inglesas: cardnexus publica `Demonic Tutor [Revised Edition] -
+        # Italiano NM` y Game of Magic `Sol Ring [FINAL FANTASY Commander] - NM
+        # Italian`. Palabra entera y no subcadena, por lo de "Machine" arriba.
+        for codigo, patron in _OTROS_IDIOMAS:
+            if patron.search(titulo_upper):
+                idioma = codigo
+                break
+
     # 3. Identificar Acabado (El orden importa: Primero descartar 'No Foil')
     acabado = "Normal"
     if "NO FOIL" in titulo_upper or "NON FOIL" in titulo_upper or "NON-FOIL" in titulo_upper:

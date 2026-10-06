@@ -1483,11 +1483,18 @@ proceso viejo. Decisiones que conviene no deshacer:
   queda abierto: una oferta de la carta publicada con la edición del set de tokens (error
   del vendedor) seguiría ganando, y un token homónimo con impresión en un set mixto (`PLST`,
   donde también está la carta) no se puede separar por set. El rechazo a mano cubre eso.
-* `parsear_atributos_carta` solo reconoce español, japonés y chino: una impresión en
-  portugués o italiano cae al idioma por defecto (EN) y pasa el filtro del pipeline como si
-  fuera inglesa. Afecta a todas las tiendas que declaran el idioma, no solo a la nueva.
-  Caso vivo: cardnexus publica un `Demonic Tutor` de Revised **en italiano** a $85.990
-  (`Demonic Tutor [Revised Edition] - Italiano NM`, 2026-09-22) y entra como EN/NM.
+* `parsear_atributos_carta` reconocía solo español, japonés y chino: una impresión en
+  portugués o italiano caía al idioma por defecto (EN) y pasaba el filtro del pipeline como
+  si fuera inglesa. Caso vivo: cardnexus publica un `Demonic Tutor` de Revised **en
+  italiano** a $85.990 (`Demonic Tutor [Revised Edition] - Italiano NM`, 2026-09-22) y
+  entraba como EN/NM. **Corregido el 2026-10-06**, al sumar gameofmagicsingles, que declara
+  el idioma de cada copia (`Sol Ring [FINAL FANTASY Commander] - NM Italian`): ahora se
+  reconocen italiano, portugués, alemán, francés, ruso y coreano, en inglés y en español,
+  como **palabra entera** (`_OTROS_IDIOMAS`). También cerró una fuga que nadie había visto:
+  cartasmagicsur arma su título con "Italiano", "Portugués"... y esas copias también
+  entraban como inglesas. Contra las 152.177 filas del pricelist de Card Kingdom ningún
+  nombre de carta ni de edición calza con esas palabras; "Phyrexian" queda fuera a
+  propósito porque está en el nombre de muchas cartas.
   El error inverso ya está corregido (2026-09-25): el chino se detectaba con la subcadena
   `CHIN`, que calza con "Ma**chin**e", así que una copia inglesa de `[March of the Machine]`
   quedaba como CN y la carga la descartaba en silencio. Ahora es `\bCHIN` (palabra que empieza
