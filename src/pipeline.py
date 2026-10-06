@@ -64,6 +64,10 @@ TIENDAS_SEMILLA: List[str] = [
     "https://rhysticbazaar.cl",
     "https://gamequest.cl",
     "https://marketplace.scry.cl",  # marketplace: agrega el stock de decenas de vendedores
+    "https://lacripta.cl",
+    "https://www.cartaslafortaleza.cl",
+    "https://gameofmagicsingles.cl",
+    "https://www.tiendalacomarca.cl",
     "https://www.cardkingdom.com",
 ]
 

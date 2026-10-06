@@ -215,6 +215,48 @@ def test_sin_bloqueo_las_tiendas_no_se_esperan_entre_si(dormidas):
     assert dormidas == []
 
 
+def test_las_tiendas_de_la_plataforma_comparten_un_solo_ritmo(dormidas):
+    """Con tres tiendas la plataforma recibe lo mismo que con dos.
+
+    El `delay` es por tienda, así que cada tienda nueva sumaba su ritmo al total
+    contra un límite que es de Jumpseller (medido el 2026-10-06: dos tiendas ya
+    sumaban 0,39 peticiones/s y 16 respuestas 429 en 40 cartas). Pedidas a la
+    vez, la segunda y la tercera esperan su hueco, en orden de llegada.
+    """
+    extractor = JumpsellerExtractor(delay_entre_peticiones=2.0)
+    intervalo = extractor.INTERVALO_PLATAFORMA
+
+    async def escenario():
+        for url in ("https://www.magic4ever.cl/search?q=x", "https://gamequest.cl/search?q=x",
+                    "https://www.cartaslafortaleza.cl/search?q=x"):
+            await extractor._antes_de_pedir(url)
+
+    _correr(escenario())
+
+    # El reloj de la prueba no avanza al dormir: la espera de cada una es la
+    # distancia a su hueco reservado.
+    assert len(dormidas) == 2
+    assert intervalo - 0.1 < dormidas[0] <= intervalo
+    assert 2 * intervalo - 0.1 < dormidas[1] <= 2 * intervalo
+
+
+def test_un_bloqueo_corre_tambien_los_turnos_ya_reservados(dormidas):
+    """Tras un 429 el próximo turno no puede caer dentro de la pausa."""
+    extractor = JumpsellerExtractor(delay_entre_peticiones=2.0)
+
+    async def escenario():
+        await extractor._antes_de_pedir("https://gamequest.cl/search?q=x")
+        await extractor._al_bloquearse("https://gamequest.cl/search?q=x", 30.0)
+        await extractor._antes_de_pedir("https://www.cartaslafortaleza.cl/search?q=y")
+        await extractor._antes_de_pedir("https://www.magic4ever.cl/search?q=z")
+
+    _correr(escenario())
+
+    assert len(dormidas) == 2
+    assert 29.0 < dormidas[0] <= 30.0
+    assert 29.0 + extractor.INTERVALO_PLATAFORMA < dormidas[1] <= 30.0 + extractor.INTERVALO_PLATAFORMA
+
+
 def test_la_carta_sobrevive_a_un_bloqueo_y_no_desaparece_de_la_tienda(dormidas):
     """La regresión completa, de punta a punta.
 

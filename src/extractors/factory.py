@@ -20,9 +20,12 @@ class ExtractorFactory:
         url = url_tienda.lower()
 
         # Clasificación manual basada en la auditoría
-        tiendas_shopify = ["oasisgames.cl", "paytowin.cl", "reino-eldrazi.cl"]
+        tiendas_shopify = [
+            "oasisgames.cl", "paytowin.cl", "reino-eldrazi.cl",
+            "gameofmagicsingles.cl", "tiendalacomarca.cl",
+        ]
         tiendas_woocommerce = ["huntercardtcg.com", "rhysticbazaar.cl", "lacripta.cl", "cardnexus.cl"]
-        tiendas_jumpseller = ["magic4ever.cl", "gamequest.cl"]
+        tiendas_jumpseller = ["magic4ever.cl", "gamequest.cl", "cartaslafortaleza.cl"]
 
         if "cardkingdom.com" in url:
             return CardKingdomExtractor(delay_entre_peticiones=0, tasa_usd_clp=tasa_usd_clp)

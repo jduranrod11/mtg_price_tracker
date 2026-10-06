@@ -228,10 +228,10 @@ si agregas un import, decláralo; si eliminas el último uso de un paquete, sác
 
 | Plataforma | Tiendas | Fuente de datos |
 |---|---|---|
-| Shopify | oasisgames, paytowin, reino-eldrazi | `/search/suggest.json` + `/products/{handle}.js` |
+| Shopify | oasisgames, paytowin, reino-eldrazi, gameofmagicsingles, tiendalacomarca | `/search/suggest.json` + `/products/{handle}.js` |
 | WooCommerce | cardnexus, huntercardtcg, rhysticbazaar, lacripta | `/wp-json/wc/store/products` |
 | Cat Lotus | catlotus | API nativa `/api/cards` (paginada) |
-| Jumpseller | magic4ever, gamequest | HTML de `/search?q=`; magic4ever además la ficha (`product-json`) por sus variantes |
+| Jumpseller | magic4ever, gamequest, cartaslafortaleza | HTML de `/search?q=`; magic4ever además la ficha (`product-json`) por sus variantes |
 | A medida (Next.js) | cartasmagicsur | Datos RSC de `/catalogo?q=` (subcadena sobre el nombre), una oferta por variante con stock |
 | Marketplace | marketplace.scry.cl | HTML de `/filtros?nombre_carta=&pagina=N` (tarjetas `article.scry-search-listing`) |
 | Card Kingdom | cardkingdom | `ck_pricelist_cache.json` (ver Reglas de Negocio #1) |
@@ -381,8 +381,28 @@ De ahí salen las dos decisiones del extractor:
   búsquedas caídas en las dos últimas corridas completas, sobre 126 cartas por tienda.
 * Un 429 en una tienda frena también a la otra, con una pausa compartida en la instancia
   del extractor (`_al_bloquearse` / `_antes_de_pedir`). El pipeline crea **una sola**
-  instancia por motor y le pasa las dos URLs, así que el estado se comparte solo. No es un
-  cerrojo permanente: fuera de un bloqueo ambas siguen en paralelo al ritmo de siempre.
+  instancia por motor y le pasa todas sus URLs, así que el estado se comparte solo. No es un
+  cerrojo permanente: fuera de un bloqueo siguen en paralelo, al ritmo de abajo.
+* **La plataforma tiene un solo ritmo, no uno por tienda** (`INTERVALO_PLATAFORMA` = 2,5 s
+  entre dos peticiones cualesquiera, por orden de llegada). El `delay` es por tienda, así que
+  cada tienda nueva sumaba su ritmo al total contra un límite que es de Jumpseller. Se agregó
+  al sumar cartaslafortaleza (2026-10-06), con la medición antes de tocar nada, sobre las
+  mismas 40 cartas:
+
+  | | 2 tiendas, sin ritmo | 3 tiendas, con ritmo |
+  |---|---|---|
+  | Peticiones/s a la plataforma | 0,39 | 0,37 |
+  | Respuestas 429 | 16 | 7 |
+  | Búsquedas perdidas | 0 | 0 |
+  | Duración | 5,0 min | 6,7 min |
+
+  Las dos de antes ya estaban en el borde (24-29 peticiones por minuto y ~25 respuestas 429
+  por tienda en cada corrida completa). Con el ritmo la plataforma recibe **lo mismo o menos
+  aunque se agreguen tiendas**, y se bloquea menos porque la carga llega pareja en vez de a
+  ráfagas; magic4ever y gamequest trajeron exactamente las mismas ofertas. Lo que crece es lo
+  que tarda el motor (~19 → ~25 min proyectado sobre la wishlist): **sumar otra tienda
+  Jumpseller cuesta tiempo de corrida, no carga**. Bajar el intervalo es subir la carga, y
+  no se hace sin medir.
 
 Ojo al medir: el buscador cachea la consulta repetida, así que golpear mil veces el mismo
 `q=Sol+Ring` no reproduce nada. Con consultas distintas el `x-runtime` del servidor llega a
@@ -1438,6 +1458,13 @@ proceso viejo. Decisiones que conviene no deshacer:
   Falta el `gratis_desde` de las cuatro que cobran despacho: vacío significa **"nunca hay
   envío gratis"**, así que hoy se las trata como si nunca alcanzaras el umbral y quedan
   castigadas de más. La comisión sigue igual: solo marketplace.scry.cl tiene su 5%.
+  **Las cuatro sumadas el 2026-10-06** (lacripta, cartaslafortaleza, gameofmagicsingles,
+  tiendalacomarca) entraron con despacho a domicilio de **$4.000, el peor caso y no el
+  real**: ninguna publica el costo base, lo calcula el checkout. Sí se cargó el envío gratis
+  que publican (lacripta desde $50.000, cartaslafortaleza desde $100.000 por Chilexpress).
+  gameofmagicsingles despacha desde Concepción (Chilexpress) y tiendalacomarca tiene local
+  en San Bernardo (Bluexpress); si alguna resulta tener retiro a mano, se agrega como
+  modalidad en *Ajustes → Tiendas y entregas*.
 * **El marketplace sigue cargado con el despacho completo ($4.000) como valor por defecto**,
   no con el esperado (la mezcla declarada es 1/2 despacha, 1/4 entrega en PiedraBruja y 1/4 en
   persona, ~$2.000). El zoom por vendedor ya existe (`dim_vendedor_entrega`, Reglas #7), pero

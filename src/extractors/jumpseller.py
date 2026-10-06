@@ -66,7 +66,7 @@ _ACABADOS_FICHA = {"foil": "Foil", "no foil": "No Foil", "non foil": "No Foil", 
 
 class JumpsellerExtractor(BaseExtractor):
     """
-    Extractor para tiendas Jumpseller (magic4ever.cl, gamequest.cl).
+    Extractor para tiendas Jumpseller (magic4ever.cl, gamequest.cl, cartaslafortaleza.cl).
 
     A diferencia de Shopify o WooCommerce, acá no hay JSON: se parsea el HTML de
     `/search?q=`. Sigue siendo asíncrono con httpx (CLAUDE.md #3) — nada de
@@ -103,10 +103,22 @@ class JumpsellerExtractor(BaseExtractor):
     BACKOFF_BASE = 4.0
     BACKOFF_MAX = 45.0
 
+    # Separación mínima entre dos peticiones cualesquiera a la plataforma, sea
+    # de la tienda que sea. El límite es de Jumpseller y no de cada sitio (ver
+    # `_al_bloquearse`), así que el `delay` por tienda no alcanza: cada tienda
+    # nueva sumaba su propio ritmo al total. Medido el 2026-10-06 con las dos de
+    # entonces sobre 40 cartas: 0,39 peticiones/s en total (24-29 por minuto) y
+    # 16 respuestas 429, o sea que ya estaban en el borde. Con este tope la
+    # plataforma recibe lo mismo que antes aunque se agreguen tiendas; lo que
+    # crece es lo que tarda el motor, no la carga. Las peticiones se reparten
+    # por orden de llegada, así que ninguna tienda acapara el cupo.
+    INTERVALO_PLATAFORMA = 2.5
+
     def __init__(self, delay_entre_peticiones: float = 2.0):
-        # Pausa compartida por TODAS las tiendas Jumpseller de esta instancia
-        # (el pipeline crea una sola por motor y le pasa las dos URLs).
+        # Pausa y turno compartidos por TODAS las tiendas Jumpseller de esta
+        # instancia (el pipeline crea una sola por motor y le pasa sus URLs).
         self._pausa_hasta = 0.0
+        self._proximo_turno = 0.0
         self._cerrojo = asyncio.Lock()
 
         super().__init__(
@@ -125,13 +137,23 @@ class JumpsellerExtractor(BaseExtractor):
     # ---------- Ritmo compartido entre las tiendas de la plataforma ----------
 
     async def _antes_de_pedir(self, url: str) -> None:
-        """Respeta la pausa que haya dejado un bloqueo, sea de la tienda que sea."""
-        async with self._cerrojo:
-            restante = self._pausa_hasta - time.monotonic()
+        """Respeta la pausa que haya dejado un bloqueo y el ritmo de la plataforma.
 
-        if restante > 0:
-            logger.debug(f"En pausa por bloqueo de la plataforma: {restante:.1f}s antes de pedir {url}")
-            await asyncio.sleep(restante)
+        Cada petición reserva el siguiente hueco libre, separado del anterior por
+        `INTERVALO_PLATAFORMA` y nunca antes de que venza la pausa de un bloqueo
+        (un 429 de cualquier tienda frena a todas). Reservar en vez de esperar y
+        volver a mirar hace que el orden sea el de llegada y que dos tiendas no
+        tomen el mismo hueco.
+        """
+        async with self._cerrojo:
+            ahora = time.monotonic()
+            turno = max(ahora, self._proximo_turno, self._pausa_hasta)
+            self._proximo_turno = turno + self.INTERVALO_PLATAFORMA
+
+        espera = turno - ahora
+        if espera > 0:
+            logger.debug(f"Turno de la plataforma: {espera:.1f}s antes de pedir {url}")
+            await asyncio.sleep(espera)
 
     async def _al_bloquearse(self, url: str, espera: float) -> None:
         """Un 429 en una tienda frena también a la otra.
