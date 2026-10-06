@@ -243,6 +243,34 @@ def test_lanzar_la_corrida_es_exclusivo_y_se_puede_cancelar(base, entorno):
     assert not runner.obtener_ejecutor().esta_corriendo()
 
 
+def test_cancelar_cierra_la_corrida_que_el_pipeline_dejo_abierta(base, entorno):
+    """Regresión del 2026-10-06: cancelada a los 2 s, quedó `en_curso` en la base
+    (en Windows `terminate()` no deja correr el `finally` del pipeline) y la
+    portada siguió mostrando "actualizando (corrida programada)" con 0/11 tiendas,
+    aun reiniciando el servidor."""
+    from src.db.ejecuciones import abrir_ejecucion, obtener_ejecucion
+
+    _, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        cliente.post("/api/corridas", json={"tiendas": None})
+        # Lo que hace el pipeline real al arrancar, antes de que lo maten.
+        with Sesion() as sesion:
+            abrir_ejecucion(sesion, "20261006_214430", tasa_usd_clp=800.0, tiendas_pedidas=11)
+        cliente.delete("/api/corridas/actual")
+        avance = cliente.get("/api/corridas/actual").json()
+        estado = cliente.get("/api/estado").json()
+        relanzada = cliente.post("/api/corridas", json={"tiendas": None})
+
+    with Sesion() as sesion:
+        assert obtener_ejecucion(sesion, "20261006_214430").estado == "fallida"
+        # La corrida de la siembra, que ya estaba cerrada, no se toca.
+        assert obtener_ejecucion(sesion, "20260915_120000").estado == "ok"
+    assert avance["corriendo"] is False
+    assert avance["externa"] is None
+    assert estado["flujo"]["corrida"] != "en_curso"
+    assert relanzada.status_code == 202
+
+
 def test_una_corrida_acotada_pasa_las_tiendas_como_tienda(base, entorno):
     _, runner = entorno
     with _cliente(base, entorno) as cliente:

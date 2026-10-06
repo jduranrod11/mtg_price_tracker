@@ -26,7 +26,7 @@ from src.analytics import DIAS_BENCHMARK_VIEJO
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import valor_json
-from src.db import corrida_en_curso, listar_tiendas, listar_wishlist, normalizar_url
+from src.db import cerrar_corridas_cortadas, corrida_en_curso, listar_tiendas, listar_wishlist, normalizar_url
 from src.extractors.cardkingdom import ARCHIVO_CLEARANCE, HORAS_VIDA_PASE, leer_pase
 from src.programacion import LOG_CORRIDA_PROGRAMADA, NOMBRE_TAREA, estado_tarea
 from src.progreso import analizar_log, marcar_pendientes
@@ -378,8 +378,16 @@ def registro_completo(cache: CacheDatos = Depends(obtener_cache)) -> PlainTextRe
 
 @router.delete("/corridas/actual")
 def cancelar_corrida(cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    if not obtener_ejecutor().cancelar():
+    ejecutor = obtener_ejecutor()
+    if not ejecutor.cancelar():
         raise HTTPException(409, "No hay una corrida lanzada desde la interfaz que cancelar.")
+    # El proceso murió sin cerrar su corrida (Windows no deja correr el
+    # `finally`): sin esto queda `en_curso` y se ve como una corrida ajena viva.
+    inicio = ejecutor.estado().inicio
+    if inicio is not None:
+        with cache.sesiones() as sesion:
+            cerrar_corridas_cortadas(sesion, inicio)
+        cache.invalidar()
     return avance_corrida(cache)
 
 

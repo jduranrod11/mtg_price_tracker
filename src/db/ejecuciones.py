@@ -156,6 +156,30 @@ def cerrar_ejecucion(
     return ejecucion
 
 
+def cerrar_corridas_cortadas(session: Session, desde: datetime) -> List[str]:
+    """Marca `fallida` las corridas `en_curso` que empezaron desde `desde`.
+
+    Es para cuando el proceso se mató desde afuera: en Windows `terminate()` es
+    un `TerminateProcess`, sin `finally` ni `atexit`, así que el pipeline nunca
+    llega a cerrar su corrida. Quedaba `en_curso` y durante `HORAS_CORRIDA_VIVA`
+    la API la tomaba por una corrida ajena viva, bloqueando la siguiente
+    (2026-10-06: cancelada a los 2 s, la portada siguió "actualizando" con 0/11
+    tiendas aun reiniciando el servidor). Devuelve los ids que cerró.
+    """
+    if desde.tzinfo is not None:
+        # SQLite guarda la marca sin zona: se compara en UTC ingenuo.
+        desde = desde.astimezone(timezone.utc).replace(tzinfo=None)
+    cortadas = (
+        session.query(Ejecucion)
+        .filter(Ejecucion.estado == EN_CURSO, Ejecucion.inicio_utc >= desde)
+        .all()
+    )
+    ids = [c.ejecucion_id for c in cortadas]
+    for ejecucion_id in ids:
+        cerrar_ejecucion(session, ejecucion_id, estado=FALLIDA)
+    return ids
+
+
 def obtener_ejecucion(session: Session, ejecucion_id: str) -> Optional[Ejecucion]:
     """La corrida pedida, o None si no está registrada."""
     return session.get(Ejecucion, ejecucion_id)

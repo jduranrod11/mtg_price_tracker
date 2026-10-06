@@ -25,6 +25,7 @@ from .ejecuciones import (
     HORAS_CORRIDA_VIVA,
     CorridaEnCurso,
     abrir_ejecucion,
+    cerrar_corridas_cortadas,
     cerrar_ejecucion,
     corrida_en_curso,
     ejecucion_anterior,
