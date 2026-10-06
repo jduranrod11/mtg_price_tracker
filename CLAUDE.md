@@ -60,6 +60,7 @@ exactamente el mismo `main.py` como subproceso.
 | `src/api/serializar.py` | De DataFrame a JSON (NaN, numpy, marcas de tiempo) |
 | `scripts/servidor.py` | Levanta la app web en 127.0.0.1 (`--abrir`, `--compilar`, `--puerto`) |
 | `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Evolución, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
+| `marca/` | Logo: el medallón (`medallon.svg`, y `medallon-1024.png` para la foto del bot). El sello chico es `web/public/sello.svg` |
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
 | `src/runner.py` | Dispara y vigila el pipeline y el asistente del pase como subprocesos (para la app web) |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |
@@ -110,7 +111,8 @@ exactamente el mismo `main.py` como subproceso.
 * **App web:** `FastAPI` + `uvicorn` (API JSON sobre `src/analytics`) y un front en `web/` con
   **React + TypeScript + Vite**, `@tanstack/react-query` (caché y sondeo), `react-router-dom`,
   **Tailwind CSS v4** (tokens de color en `web/src/index.css`, tema claro y oscuro) y
-  `lucide-react` (íconos). Los gráficos son SVG propios (`GraficoLineas.tsx`), sin librería.
+  `lucide-react` (íconos) y `@fontsource/cinzel` (solo el nombre de la barra, empaquetada: la app no
+  depende de internet). Los gráficos son SVG propios (`GraficoLineas.tsx`), sin librería.
   Compilar el front pide Node.js; servirlo no (lo sirve la misma app de Python).
 * **Optimización:** `scipy` solo por `scipy.optimize.milp` (HiGHS), para el optimizador de pedido
 * **Pruebas:** `pytest`
@@ -1054,6 +1056,15 @@ historial tarda ~2 s.
 * **Rutas del front con comodín (`ajustes/*`) usan enlaces absolutos.** En React Router 7 un enlace
   relativo dentro de una ruta comodín se resuelve contra la URL completa: `tokens` desde
   `/ajustes/wishlist` llevaba a `/ajustes/wishlist/tokens`. Hay una prueba que lo fija.
+* **Logo (2026-10-05):** Urza con la Mightstone y la Weakstone por ojos, recortado del arte de
+  *Urza, Planeswalker* (Ryan Pancoast, BRO) — uso de fan, no comercial, con crédito al artista; si
+  el sistema se publica, el retrato se reemplaza por arte propio. Dos piezas: el **medallón**
+  (`marca/medallon.svg`, con "MTG PRICE TRACKER" grabado) para donde hay espacio, y el **sello**
+  (`web/public/sello.svg`, solo el retrato encuadrado en los ojos) para el favicon y la barra, porque
+  a 16-32 px el texto sería ruido. Los SVG son autocontenidos: el arte va en base64 (ya limpio de la
+  trama de impresión del escaneo) y **el texto va convertido a trazos**, porque un SVG cargado como
+  `<img>` o favicon no carga fuentes web y caía a Georgia. No hay script que los regenere: se hicieron
+  con Playwright, que en el repo solo puede usar `renovar_pase.py` (Stack).
 * **Gráficos:** un solo eje Y siempre (dos medidas, dos gráficos), cruz guía con tooltip de todas
   las series, leyenda y rótulos directos hasta 4 series, y paleta categórica de **orden fijo**
   (`--serie-1..8`) validada para daltonismo en claro y oscuro. Tres colores del modo claro quedan

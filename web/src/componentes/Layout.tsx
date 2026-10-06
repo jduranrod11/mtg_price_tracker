@@ -16,13 +16,10 @@ const SECCIONES = [
   { ruta: '/ajustes', etiqueta: 'Ajustes' },
 ]
 
+// El sello (Urza con la Mightstone y la Weakstone por ojos) es el mismo archivo
+// que el favicon; el medallón completo vive en `marca/`.
 function Logo() {
-  return (
-    <svg viewBox="0 0 32 32" className="size-7" aria-hidden="true">
-      <rect width="32" height="32" rx="7" className="fill-acento" />
-      <path d="M16 5l3.2 7.3 7.8.7-5.9 5.2 1.8 7.8L16 22l-6.9 4 1.8-7.8L5 13l7.8-.7z" fill="#fde68a" />
-    </svg>
-  )
+  return <img src="/sello.svg" alt="" className="size-8 shrink-0" />
 }
 
 export function Layout() {
@@ -33,9 +30,11 @@ export function Layout() {
     <div className="min-h-screen">
       <header className="sticky top-0 z-20 border-b border-borde bg-superficie/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[1500px] items-center gap-6 px-4">
-          <NavLink to="/" className="flex shrink-0 items-center gap-2 font-semibold">
+          <NavLink to="/" className="flex shrink-0 items-center gap-2.5">
             <Logo />
-            <span className="hidden sm:inline">MTG Price Tracker</span>
+            <span className="hidden font-marca text-[15px] font-bold tracking-[0.08em] uppercase sm:inline">
+              MTG <span className="text-marca">Price</span> Tracker
+            </span>
           </NavLink>
           <nav className="-mb-px flex h-full items-stretch gap-1 overflow-x-auto">
             {SECCIONES.map((s) => (
