@@ -15,7 +15,9 @@ from src.db.wishlist import (
     WishlistVacia,
     agregar_a_wishlist,
     aplicar_cambios_activa,
+    cambiar_mazo_activo,
     desactivar_carta,
+    listar_mazos,
     listar_wishlist,
     obtener_wishlist_activa,
     tipos_wishlist,
@@ -263,3 +265,68 @@ def test_la_grilla_filtrada_mapea_contra_las_filas_visibles(session):
 
     assert desactivadas == ["Solemn Simulacrum"]
     assert session.query(Wishlist).filter_by(carta_nombre="Skullclamp").one().activa is True
+
+
+# ---------- Mazos encendidos y apagados (`dim_mazo`) ----------
+
+SHEOLDRED = "Sheoldred, the Apocalypse"
+SQUIRREL = "The Unbeatable Squirrel Girl"
+
+
+def _dos_mazos(session) -> None:
+    agregar_a_wishlist(session, "Defile", SHEOLDRED)
+    agregar_a_wishlist(session, "Bloodchief's Thirst", SHEOLDRED)
+    agregar_a_wishlist(session, "Skullclamp", SQUIRREL)
+    agregar_a_wishlist(session, "Bird", tipo=TIPO_TOKEN, generado_por="Swan Song")
+
+
+def test_apagar_un_mazo_saca_todas_sus_cartas_de_la_corrida(session):
+    _dos_mazos(session)
+
+    assert cambiar_mazo_activo(session, SHEOLDRED, False) == 2
+
+    # Los tokens no tienen mazo: un mazo apagado no los alcanza.
+    assert obtener_wishlist_activa(session) == {"Skullclamp": SQUIRREL, "Bird Token": None}
+    assert {w.carta_nombre for w in listar_wishlist(session, solo_activas=True)} == {"Skullclamp", "Bird Token"}
+    # Apagar el mazo no toca el interruptor de cada carta ni borra nada.
+    assert all(w.activa for w in listar_wishlist(session))
+
+
+def test_encender_el_mazo_no_revive_la_carta_ya_comprada(session):
+    """Por eso el mazo es un flag aparte: escribirlo sobre las cartas borraba el
+    "ya la compré" de las que se habían apagado una por una."""
+    _dos_mazos(session)
+    desactivar_carta(session, "Defile")
+
+    cambiar_mazo_activo(session, SHEOLDRED, False)
+    cambiar_mazo_activo(session, SHEOLDRED, True)
+
+    assert "Defile" not in obtener_wishlist_activa(session)
+    assert "Bloodchief's Thirst" in obtener_wishlist_activa(session)
+
+
+def test_todos_los_mazos_apagados_equivale_a_wishlist_vacia(session):
+    agregar_a_wishlist(session, "Defile", SHEOLDRED)
+    cambiar_mazo_activo(session, SHEOLDRED, False)
+
+    with pytest.raises(WishlistVacia):
+        obtener_wishlist_activa(session)
+
+
+def test_un_mazo_sin_cartas_no_se_puede_apagar(session):
+    """Un nombre mal escrito no deja una fila que apague un mazo futuro."""
+    agregar_a_wishlist(session, "Defile", SHEOLDRED)
+
+    with pytest.raises(ValueError):
+        cambiar_mazo_activo(session, "Sheoldred the Apocalypse", False)
+
+
+def test_listar_mazos_cuenta_sus_cartas_y_dice_si_esta_encendido(session):
+    _dos_mazos(session)
+    desactivar_carta(session, "Defile")
+    cambiar_mazo_activo(session, SQUIRREL, False)
+
+    assert listar_mazos(session) == [
+        {"nombre": SHEOLDRED, "activo": True, "cartas": 2, "activas": 1},
+        {"nombre": SQUIRREL, "activo": False, "cartas": 1, "activas": 1},
+    ]

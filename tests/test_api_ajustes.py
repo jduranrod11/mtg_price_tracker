@@ -20,7 +20,7 @@ def test_agregar_una_carta_y_un_token(base, entorno):
         repetida = cliente.post("/api/ajustes/wishlist", json={"nombre": "Defile", "mazo": "Otro"})
         lista = cliente.get("/api/ajustes/wishlist").json()
 
-    assert carta.status_code == 201 and carta.json() == {"nombre": "Swords to Plowshares", "ya_estaba": False}
+    assert carta.status_code == 201 and carta.json() == {"nombre": "Swords to Plowshares", "ya_estaba": False, "mazo_apagado": False}
     # El token queda canonizado con la marca, que es lo que activa su filtro.
     assert token.json()["nombre"] == "Bird Token"
     assert repetida.json()["ya_estaba"] is True
@@ -52,6 +52,28 @@ def test_desactivar_una_carta_la_saca_del_carrito(base, entorno):
         # Reactivarla le devuelve su mazo.
         fila = next(w for w in listar_wishlist(sesion) if w.carta_nombre == "Defile")
         assert fila.mazo == "Sheoldred, the Apocalypse"
+
+
+def test_apagar_un_mazo_lo_saca_del_carrito_y_lo_anuncia(base, entorno):
+    mazo = "Sheoldred, the Apocalypse"
+    with _cliente(base, entorno) as cliente:
+        apagado = cliente.patch("/api/ajustes/wishlist/mazos", json={"mazo": mazo, "activo": False})
+        carrito = cliente.get("/api/carrito").json()
+        lista = cliente.get("/api/ajustes/wishlist").json()
+        # Una carta nueva en el mazo apagado queda activa, pero no se busca.
+        alta = cliente.post("/api/ajustes/wishlist", json={"nombre": "Skullclamp", "mazo": mazo}).json()
+        ajeno = cliente.patch("/api/ajustes/wishlist/mazos", json={"mazo": "No existe", "activo": False})
+        cliente.patch("/api/ajustes/wishlist/mazos", json={"mazo": mazo, "activo": True})
+        de_vuelta = cliente.get("/api/carrito").json()
+
+    assert apagado.json() == {"mazo": mazo, "activo": False, "cartas": 2}
+    assert carrito["cartas"] == []
+    assert lista["activas"] == 0
+    assert lista["estado_mazos"] == [{"nombre": mazo, "activo": False, "cartas": 2, "activas": 2}]
+    assert all(c["activa"] and not c["mazo_activo"] for c in lista["cartas"])
+    assert alta["mazo_apagado"] is True
+    assert ajeno.status_code == 404
+    assert len(de_vuelta["cartas"]) == 2
 
 
 def test_importar_un_mazo_pegado(base, entorno):

@@ -17,7 +17,7 @@ from src.analytics.historico import cargar_historial
 from src.db.ejecuciones import abrir_ejecucion, cerrar_ejecucion
 from src.db.models import Base, TasaCambio
 from src.db.tiendas import registrar_tienda
-from src.db.wishlist import agregar_a_wishlist, desactivar_carta
+from src.db.wishlist import agregar_a_wishlist, cambiar_mazo_activo, desactivar_carta
 from src.pipeline import cargar_precios, sincronizar_dimensiones
 
 TIENDA = "https://www.catlotus.cl"
@@ -96,6 +96,22 @@ def test_desactivar_saca_la_carta_aunque_la_ultima_corrida_sea_de_antes(base):
     assert sorted(df["Tienda"].unique()) == sorted(
         cargar_precios_vigentes(engine).query("Carta == 'Defile'")["Tienda"].unique()
     )
+
+
+def test_apagar_el_mazo_saca_sus_cartas_aunque_la_ultima_corrida_sea_de_antes(base):
+    """Mismo caso que desactivar una carta, para el mazo entero: el snapshot
+    vigente todavía trae sus ofertas, y apagado ya no se ofrecen."""
+    engine, Sesion = base
+    with Sesion() as sesion:
+        cambiar_mazo_activo(sesion, MAZO, False)
+
+    df = cargar_precios_vigentes(engine)
+    assert df.groupby("Carta")["Activa"].first().to_dict() == {"Defile": 0, "Skullclamp": 0, "Sol Ring": 0}
+    assert solo_activas(df).empty
+
+    with Sesion() as sesion:
+        cambiar_mazo_activo(sesion, MAZO, True)
+    assert sorted(solo_activas(cargar_precios_vigentes(engine))["Carta"].unique()) == ["Defile", "Skullclamp"]
 
 
 def test_la_historia_conserva_la_marca_pero_no_se_filtra_sola(base):

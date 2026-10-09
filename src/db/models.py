@@ -216,6 +216,30 @@ class Wishlist(Base):
     activa = Column(Boolean, nullable=False, default=True, server_default=text("1"))
 
 
+class Mazo(Base):
+    """Interruptor de un mazo entero de la wishlist: apagarlo saca todas sus cartas.
+
+    Es un flag aparte y no un "desactivar todas sus cartas" en lote porque las
+    dos cosas dicen algo distinto: `dim_wishlist.activa` es "esta ya la compré"
+    o "esta ya no la busco", y apagar el mazo es "este mazo no me importa por
+    ahora". Escribirlo sobre las cartas borraba lo primero: al volver a
+    encender el mazo, las ya compradas habrían vuelto a ofrecerse.
+
+    Una carta se busca si su fila está activa **y** su mazo también. Un mazo
+    **sin fila** está encendido: la fila nace la primera vez que se apaga, así
+    que dar de alta una carta con un mazo nuevo no exige crear nada. Se
+    reconoce por el texto de `dim_wishlist.mazo`, que es como ya se agrupaba.
+    Los tokens no tienen mazo y no los alcanza.
+
+    Como `dim_tiendas.activa`, es configuración y no historial: apagarlo saca
+    sus cartas también del carrito armado con corridas ya cargadas.
+    """
+    __tablename__ = 'dim_mazo'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    nombre = Column(String, unique=True, nullable=False)
+    activo = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+
+
 class TokenImpresion(Base):
     """Qué impresiones **son** el token que busca la wishlist.
 

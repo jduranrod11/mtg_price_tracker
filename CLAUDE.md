@@ -64,7 +64,7 @@ exactamente el mismo `main.py` como subproceso.
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
 | `src/runner.py` | Dispara y vigila el pipeline y el asistente del pase como subprocesos (para la app web) |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |
-| `src/db/wishlist.py` | Catálogo objetivo: lectura y administración de `dim_wishlist` |
+| `src/db/wishlist.py` | Catálogo objetivo: lectura y administración de `dim_wishlist` y del interruptor por mazo (`dim_mazo`) |
 | `src/db/tiendas.py` | Qué tiendas se recorren (`dim_tiendas.activa`), su selección por corrida y sus condiciones comerciales |
 | `src/db/tasas.py` | Tasa CLP/USD vigente por fecha (`dim_tasa_cambio`) |
 | `src/db/ejecuciones.py` | Ciclo de vida de una corrida: abrirla, cerrarla y su estado (`dim_ejecucion`) |
@@ -1117,6 +1117,25 @@ su última corrida sana y puede ser de antes de desactivarla. La consulta de pre
 * Activar o desactivar desde *Ajustes* invalida el caché de la API, porque cambia lo que
   muestra el carrito.
 
+**Un mazo entero se apaga con un interruptor propio (`dim_mazo`, 2026-10-09)**, en *Ajustes →
+Wishlist → Mazos*. Una carta se busca y se ofrece si **su fila y su mazo** están encendidos:
+`obtener_wishlist_activa`, `listar_wishlist(solo_activas=True)` y la columna `Activa` de la
+consulta de precios cruzan con `dim_mazo`, así que lo respetan el pipeline, el carrito, el
+optimizador, el reporte, las alertas y el conteo de cartas activas. Decisiones:
+* **Es un flag aparte y no un "desactivar todas sus cartas"**, porque dicen cosas distintas:
+  `dim_wishlist.activa` es "ya la compré" y el mazo es "este mazo no me importa por ahora".
+  Escribirlo sobre las cartas borraba lo primero, y al encender el mazo las ya compradas
+  volvían a ofrecerse. Encendido de nuevo, cada carta queda como estaba.
+* **Un mazo sin fila está encendido**: la fila nace al apagarlo por primera vez
+  (`cambiar_mazo_activo`), así que dar de alta una carta con un mazo nuevo no pide nada más.
+  Apagar un nombre que no tiene cartas es un error, no una fila huérfana.
+* El mazo se reconoce por el texto de `dim_wishlist.mazo`, como ya se agrupaba. Los tokens
+  no tienen mazo y no los alcanza.
+* Una carta dada de alta en un mazo apagado queda activa pero no se busca, y la app lo avisa.
+* No hay selección de mazos por corrida (como `--tienda`). Si hiciera falta, la cobertura ya
+  se mide como razón sobre las cartas buscadas: acotar la lista no haría ver degradada a una
+  tienda.
+
 La lista de tiendas sigue en `src/pipeline.py` (`TIENDAS_TARGET`), porque el motor de cada una
 lo decide `ExtractorFactory` por dominio.
 
@@ -1342,6 +1361,7 @@ proceso viejo. Decisiones que conviene no deshacer:
   el que existe WAL— y un `busy_timeout` de 30 s, porque el default de 5 s es corto para el
   INSERT masivo del final de la corrida.
 * Tablas de **configuración**, fuera de la estrella: `dim_wishlist` (qué cartas se buscan),
+  `dim_mazo` (qué mazos de la wishlist están encendidos),
   `dim_tasa_cambio` (historial de la tasa CLP/USD por fecha de vigencia),
   `dim_tienda_entrega` (cómo llega la carta y cuánto cuesta, una fila por modalidad),
   `dim_token_impresion` (qué impresiones son el token buscado), `dim_oferta_excluida`

@@ -244,7 +244,10 @@ def _construir_query_precios(
             -- Si la carta se sigue buscando HOY. Es configuración, no historial:
             -- una carta desactivada (ya comprada) deja de ofrecerse también en
             -- las corridas ya cargadas. Sin fila en la wishlist no se busca.
-            COALESCE(w.activa, 0) AS Activa,
+            -- Un mazo apagado (`dim_mazo`) apaga todas sus cartas; sin fila
+            -- está encendido, y un token no tiene mazo.
+            CASE WHEN COALESCE(w.activa, 0) = 1 AND COALESCE(m.activo, 1) = 1
+                 THEN 1 ELSE 0 END AS Activa,
             t.nombre AS Tienda,
             p.edicion AS Edicion,
             p.acabado AS Acabado,
@@ -274,6 +277,7 @@ def _construir_query_precios(
         JOIN dim_cartas c ON p.carta_id = c.id
         JOIN dim_tiendas t ON p.tienda_id = t.id
         LEFT JOIN dim_wishlist w ON w.carta_nombre = c.nombre
+        LEFT JOIN dim_mazo m ON m.nombre = w.mazo
         LEFT JOIN dim_ejecucion e ON e.ejecucion_id = p.ejecucion_id
         LEFT JOIN EntregaPreferida ep ON ep.tienda_id = t.id AND ep.orden = 1
         {join_corridas}

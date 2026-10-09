@@ -101,8 +101,11 @@ from .wishlist import (
     WishlistVacia,
     agregar_a_wishlist,
     aplicar_cambios_activa,
+    cambiar_mazo_activo,
     desactivar_carta,
+    listar_mazos,
     listar_wishlist,
+    mazos_apagados,
     obtener_wishlist_activa,
     tipos_wishlist,
 )
