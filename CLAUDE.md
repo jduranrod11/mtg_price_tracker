@@ -9,7 +9,7 @@ cuántos pesos se están pagando por cada dólar de valor de mercado de la carta
 Flujo completo: `dim_wishlist` + `dim_tasa_cambio` (configuración en la base) → `src/pipeline.py`
 (extracción → carga) → `fact_precios` → `src/analytics/dolar_efectivo.py` (única fuente de la
 lógica de negocio) → la **app web** (`src/api/` + `web/`), `reporte_oportunidades.py` y la
-**foto para el móvil** (`src/movil.py`, publicada en Cloudflare Pages al cerrar cada corrida).
+**foto para el móvil** (`src/movil.py`, publicada en un Worker de Cloudflare al cerrar cada corrida).
 `main.py` solo dispara el pipeline: ya no contiene configuración.
 
 ## Comandos
@@ -91,10 +91,10 @@ exactamente el mismo `main.py` como subproceso.
 | `src/db/exclusiones.py` | Ofertas rechazadas a mano (`dim_oferta_excluida`) |
 | `scripts/enviar_alertas.py` | Prueba el bot, o repite a mano el envío de una corrida |
 | `telegram.env` | `bot_token=` y `chat_id=` del bot (fuera de git, por máquina) |
-| `src/movil.py` | La foto para el móvil: arma `datos.json` con las rutas de la API y la publica en Cloudflare Pages |
+| `src/movil.py` | La foto para el móvil: arma `datos.json` con las rutas de la API y la publica en un Worker de Cloudflare |
 | `scripts/publicar_movil.py` | Consola de la foto: publicarla a mano, compilando antes (`--compilar`) o sin subir (`--local`) |
 | `web/movil/` + `web/src/movil/` | La app del móvil (PWA de solo lectura): `index.html`, manifest, service worker e íconos; el código en `src/movil/` |
-| `cloudflare.env` | `proyecto=` de Cloudflare Pages y, opcional, `api_token=` / `account_id=` (fuera de git, por máquina) |
+| `cloudflare.env` | `worker=` donde se publica la foto y, opcional, `api_token=` / `account_id=` (fuera de git, por máquina) |
 | `src/analytics/dolar_efectivo.py` | Lógica de negocio del Dólar Efectivo (fuente única) |
 | `src/analytics/historico.py` | Series históricas: snapshots as-of por día, resumen del período y movimientos |
 | `src/analytics/salud.py` | Salud de los extractores: cobertura por corrida, tendencia y diagnóstico por tienda |
@@ -122,7 +122,7 @@ exactamente el mismo `main.py` como subproceso.
   depende de internet). Los gráficos son SVG propios (`GraficoLineas.tsx`), sin librería.
   Compilar el front pide Node.js; servirlo no (lo sirve la misma app de Python).
 * **Publicación al móvil:** `wrangler` (devDependency de `web/`) **solo** para subir la foto a
-  Cloudflare Pages desde `src/movil.py`. Pide Node.js en la máquina que corre la corrida.
+  un Worker de Cloudflare desde `src/movil.py`. Pide Node.js en la máquina que corre la corrida.
 * **Optimización:** `scipy` solo por `scipy.optimize.milp` (HiGHS), para el optimizador de pedido
 * **Pruebas:** `pytest`
 * **Navegador:** `playwright` **solo** en `scripts/renovar_pase.py`, para mintear el pase de
@@ -1110,7 +1110,8 @@ búsqueda puntual desde el teléfono ya la cubre el bot.
 
 * **Es una foto, no una conexión.** Al cerrar cada corrida (junto a las alertas, solo si
   `generar_reporte_final`) `publicar_foto` arma `datos.json` y lo sube con el front compilado
-  (`web/dist-movil`) a **Cloudflare Pages**, protegido con **Cloudflare Access** (login por
+  (`web/dist-movil`) como assets estáticos de un **Worker de Cloudflare** (`palta`, en
+  `palta.mtg-price-tracker.workers.dev`), protegido con **Cloudflare Access** (login por
   correo). La app es una PWA instalable que solo lee ese archivo y dice siempre de cuándo es.
 * **La foto se arma con las mismas funciones de las rutas** (`carrito`, `optimizador`,
   `ofertas_de_carta`, llamadas como funciones con un `CacheDatos` propio): es el mismo
@@ -1132,11 +1133,17 @@ búsqueda puntual desde el teléfono ya la cubre el bot.
   Access se entrega tal cual, sin cachearla; un `datos.json` que vuelve como HTML es la sesión
   vencida y la app pide recargar. El manifest va con `crossorigin="use-credentials"`: detrás
   de Access, sin la cookie, rebota al login y Chrome no ofrece instalar la app.
-* **Access tiene que cubrir `<proyecto>.pages.dev` y `*.<proyecto>.pages.dev`.** Cada despliegue
-  queda además en una URL propia (`<hash>.<proyecto>.pages.dev`), y sin el comodín esas
-  quedarían públicas.
-* Se despliega con `wrangler pages deploy` en la rama `main` (la de producción), con la sesión
-  de `npx wrangler login` o, si `cloudflare.env` lo trae, con un `api_token`. Sin
+* **Workers, no Pages, y sin `wrangler.jsonc`.** Se diseñó para Cloudflare Pages, pero el
+  2026-10-19 Pages ya era parte de Workers: `wrangler pages project create` no solo creó el
+  proyecto, sino que generó un `wrangler.jsonc`, registró el subdominio `workers.dev` de la
+  cuenta y **publicó la carpeta `publicacion_movil` sin Access y sin preguntar**. Por eso se
+  publica con `wrangler deploy --name --assets --compatibility-date`, todo por opciones: un
+  archivo de configuración en el repo wrangler lo encuentra subiendo carpetas y lo prefiere.
+  No volver a usar los comandos `wrangler pages`.
+* **Access va sobre `palta.mtg-price-tracker.workers.dev`, y las *Preview URLs* del Worker van
+  apagadas**: cada versión tendría una dirección propia que Access no cubre.
+* Se despliega con la sesión de `npm --prefix web exec -- wrangler login` o, si
+  `cloudflare.env` lo trae, con un `api_token`. Sin
   `cloudflare.env` no publica nada (INFO); un fallo es ERROR y **no** marca la corrida como
   fallida. Si cambia el front del móvil hay que recompilarlo (`npm run build:movil` o
   `publicar_movil.py --compilar`): la corrida sube lo que haya en `web/dist-movil`.

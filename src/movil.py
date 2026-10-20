@@ -3,8 +3,8 @@ La foto para el móvil: el carrito de la última corrida, publicado como sitio e
 
 El teléfono no ve al PC (escucha solo en 127.0.0.1 y muchas veces está
 suspendido), así que en vez de exponer la API se le manda una **foto**: al
-cerrar cada corrida se calcula lo mismo que muestra *Comprar* y se publica en
-Cloudflare Pages, detrás de Cloudflare Access. La app del teléfono es una PWA
+cerrar cada corrida se calcula lo mismo que muestra *Comprar* y se publica como
+sitio estático en un Worker de Cloudflare, detrás de Cloudflare Access. La app del teléfono es una PWA
 de solo lectura que lee `datos.json`; funciona con el PC apagado y muestra
 siempre de cuándo es lo que ve.
 
@@ -28,6 +28,11 @@ Decisiones que conviene no deshacer:
 * Sin `cloudflare.env` no se publica nada (INFO): correr sin Cloudflare es
   normal, como sin Telegram. Un fallo al publicar es ERROR y **no** marca la
   corrida como fallida.
+* **Workers con assets estáticos, no Cloudflare Pages.** Pages pasó a ser parte
+  de Workers (2026-10-19): `wrangler pages project create` ya no solo crea el
+  proyecto, sino que genera un `wrangler.jsonc` y **publica** lo que encuentre
+  sin preguntar. Se publica con `wrangler deploy` y todo por opciones (`--name`,
+  `--assets`), sin archivo de configuración en el repo.
 """
 
 import json
@@ -67,22 +72,24 @@ PREFIJO_MAZO = "mazo:"
 # si wrangler se queda esperando algo (un login, una pregunta).
 SEGUNDOS_PUBLICAR = 300
 
-# wrangler informa la URL del despliegue (`https://<hash>.<subdominio>.pages.dev`).
-# El subdominio no siempre es el nombre del proyecto: si estaba tomado, Pages le
-# agrega un sufijo. La URL de producción es la misma sin el hash.
-_URL_DESPLIEGUE = re.compile(r"https://[0-9a-f]+\.([a-z0-9-]+\.pages\.dev)")
+# Fija el comportamiento del runtime del Worker. Para servir archivos estáticos
+# da igual cuál sea; se fija para que no cambie solo entre publicaciones.
+FECHA_COMPATIBILIDAD = "2026-10-19"
+
+# wrangler informa dónde quedó: `https://<worker>.<subdominio de la cuenta>.workers.dev`.
+_URL_DESPLIEGUE = re.compile(r"https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev")
 
 
 @dataclass(frozen=True)
 class ConfigCloudflare:
-    proyecto: str
+    worker: str
     # Opcionales: sin ellos wrangler usa la sesión de `wrangler login`.
     api_token: Optional[str] = None
     account_id: Optional[str] = None
 
 
 def leer_config(ruta: Path = ARCHIVO_CONFIG) -> Optional[ConfigCloudflare]:
-    """Lee `cloudflare.env`. None si no está o no dice el proyecto."""
+    """Lee `cloudflare.env`. None si no está o no dice el Worker."""
     if not ruta.exists():
         return None
     datos: Dict[str, str] = {}
@@ -98,12 +105,12 @@ def leer_config(ruta: Path = ARCHIVO_CONFIG) -> Optional[ConfigCloudflare]:
         clave, valor = linea.split("=", 1)
         datos[clave.strip()] = valor.strip().strip("'\"")
 
-    proyecto = datos.get("proyecto", "")
-    if not proyecto:
-        logger.error(f"La configuración de Cloudflare en '{ruta}' no dice el 'proyecto' de Pages.")
+    worker = datos.get("worker", "")
+    if not worker:
+        logger.error(f"La configuración de Cloudflare en '{ruta}' no dice el 'worker' donde publicar.")
         return None
     return ConfigCloudflare(
-        proyecto=proyecto,
+        worker=worker,
         api_token=datos.get("api_token") or None,
         account_id=datos.get("account_id") or None,
     )
@@ -215,15 +222,15 @@ def _comando_wrangler() -> List[str]:
     return [npx, "--no-install", "wrangler"]
 
 
-def subir(carpeta: Path, config: ConfigCloudflare) -> str:
-    """Despliega `carpeta` en Cloudflare Pages. Devuelve la URL de producción."""
+def subir(carpeta: Path, config: ConfigCloudflare) -> Optional[str]:
+    """Despliega `carpeta` como assets estáticos del Worker. Devuelve su URL, si wrangler la informa."""
+    # Todo por opciones y sin `wrangler.jsonc`: con un archivo de configuración
+    # en el repo, wrangler lo encuentra subiendo carpetas y lo usa en vez de esto.
     comando = _comando_wrangler() + [
-        "pages", "deploy", str(carpeta),
-        "--project-name", config.proyecto,
-        # La rama de producción del proyecto: así cada foto reemplaza a la anterior
-        # en <proyecto>.pages.dev en vez de quedar como vista previa.
-        "--branch", "main",
-        "--commit-dirty=true",
+        "deploy",
+        "--name", config.worker,
+        "--assets", str(carpeta),
+        "--compatibility-date", FECHA_COMPATIBILIDAD,
     ]
     entorno = dict(os.environ, WRANGLER_SEND_METRICS="false", CI="true")
     if config.api_token:
@@ -239,11 +246,11 @@ def subir(carpeta: Path, config: ConfigCloudflare) -> str:
         salida = (resultado.stderr or resultado.stdout).strip().splitlines()[-15:]
         raise RuntimeError("wrangler falló al publicar:\n" + "\n".join(salida))
     encontrada = _URL_DESPLIEGUE.search(resultado.stdout or "")
-    return f"https://{encontrada.group(1)}" if encontrada else f"https://{config.proyecto}.pages.dev"
+    return encontrada.group(0) if encontrada else None
 
 
 def publicar_foto(engine: Engine) -> Optional[str]:
-    """Arma la foto y la publica. None si no hay `cloudflare.env`."""
+    """Arma la foto y la publica. Devuelve la URL; None si no hay `cloudflare.env` o no se informó."""
     config = leer_config()
     if config is None:
         logger.info(f"Sin `{ARCHIVO_CONFIG.name}`: la corrida no publica la foto para el móvil.")
@@ -253,7 +260,7 @@ def publicar_foto(engine: Engine) -> Optional[str]:
     carpeta = preparar_carpeta(foto)
     url = subir(carpeta, config)
     logger.info(
-        f"Foto para el móvil publicada en {url}: {len(foto['vistas'])} vistas, "
-        f"{len(foto['ofertas'])} cartas."
+        f"Foto para el móvil publicada en {url or f'el Worker {config.worker}'}: "
+        f"{len(foto['vistas'])} vistas, {len(foto['ofertas'])} cartas."
     )
     return url

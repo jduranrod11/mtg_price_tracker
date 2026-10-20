@@ -1,13 +1,13 @@
 """
 Publica a mano la foto del carrito para el móvil (la corrida lo hace sola al cerrar).
 
-    uv run scripts/publicar_movil.py              # arma la foto y la sube a Cloudflare Pages
+    uv run scripts/publicar_movil.py              # arma la foto y la sube al Worker de Cloudflare
     uv run scripts/publicar_movil.py --compilar   # además compila antes el front del móvil
     uv run scripts/publicar_movil.py --local      # solo deja la carpeta lista, sin subir
 
 Configuración: `cloudflare.env` en la raíz del proyecto (fuera de git), con
-`proyecto=` (el nombre del proyecto de Pages). Sin `api_token=` usa la sesión
-de `npx wrangler login`. Ver `src/movil.py`.
+`worker=` (el nombre del Worker donde se publica). Sin `api_token=` usa la
+sesión de `npm --prefix web exec -- wrangler login`. Ver `src/movil.py`.
 """
 import argparse
 import shutil
@@ -37,14 +37,14 @@ def _compilar() -> None:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Foto del carrito para el móvil (Cloudflare Pages).")
+    parser = argparse.ArgumentParser(description="Foto del carrito para el móvil (Cloudflare Workers).")
     parser.add_argument("--compilar", action="store_true", help="Compila antes el front del móvil.")
     parser.add_argument("--local", action="store_true", help="Prepara la carpeta sin subirla.")
     args = parser.parse_args(argv)
 
     config = leer_config()
     if config is None and not args.local:
-        print(f"Falta `{ARCHIVO_CONFIG.name}` con `proyecto=<nombre del proyecto de Pages>`.")
+        print(f"Falta `{ARCHIVO_CONFIG.name}` con `worker=<nombre del Worker>`.")
         return 1
     if args.compilar:
         _compilar()
@@ -56,7 +56,7 @@ def main(argv=None) -> int:
     if args.local:
         print(f"Carpeta lista en {carpeta} (para verla: `uv run python -m http.server -d {carpeta.name}`).")
         return 0
-    print(f"Publicada en {subir(carpeta, config)}")
+    print(f"Publicada en {subir(carpeta, config) or f'el Worker {config.worker}'}")
     return 0
 
 

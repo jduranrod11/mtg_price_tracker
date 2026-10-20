@@ -54,5 +54,7 @@ cache_imagenes.json
 # Front del móvil compilado y la carpeta que se sube a Cloudflare (se regeneran)
 web/dist-movil/
 publicacion_movil/
-# Proyecto de Cloudflare Pages y, opcional, su token (secreto, por máquina)
+# Worker de Cloudflare donde se publica la foto y, opcional, su token (secreto, por máquina)
 cloudflare.env
+# Caché local de wrangler (aparece en web/ al publicar)
+.wrangler/

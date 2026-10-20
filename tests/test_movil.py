@@ -125,17 +125,17 @@ def test_sin_archivo_de_configuracion_no_se_publica(tmp_path):
     assert movil.leer_config(tmp_path / "no-existe.env") is None
 
 
-def test_la_configuracion_exige_el_proyecto(tmp_path):
+def test_la_configuracion_exige_el_worker(tmp_path):
     ruta = tmp_path / "cloudflare.env"
     ruta.write_text("api_token=abc\n", encoding="utf-8")
     assert movil.leer_config(ruta) is None
 
 
-def test_la_configuracion_lee_el_proyecto_y_el_token_opcional(tmp_path):
+def test_la_configuracion_lee_el_worker_y_el_token_opcional(tmp_path):
     ruta = tmp_path / "cloudflare.env"
-    ruta.write_text("# comentario\nproyecto='mtg-movil'\napi_token=secreto\n", encoding="utf-8")
+    ruta.write_text("# comentario\nworker='palta'\napi_token=secreto\n", encoding="utf-8")
     config = movil.leer_config(ruta)
-    assert config == movil.ConfigCloudflare(proyecto="mtg-movil", api_token="secreto", account_id=None)
+    assert config == movil.ConfigCloudflare(worker="palta", api_token="secreto", account_id=None)
 
 
 def test_publicar_sin_configuracion_no_arma_nada(monkeypatch, engine):
@@ -167,35 +167,39 @@ def test_sin_front_compilado_preparar_lo_dice(tmp_path):
         movil.preparar_carpeta({}, destino=tmp_path / "pub", dist=tmp_path / "no-compilado")
 
 
-def test_subir_despliega_en_la_rama_de_produccion_con_el_token(monkeypatch, tmp_path):
+def test_subir_despliega_los_assets_en_el_worker_sin_archivo_de_configuracion(monkeypatch, tmp_path):
     llamadas = []
+    # Salida real de wrangler 4.151 (2026-10-19).
+    salida = (
+        "Uploaded palta (5.94 sec)\n"
+        "Deployed palta triggers (0.74 sec)\n"
+        "  https://palta.mtg-price-tracker.workers.dev\n"
+    )
 
     def _run(comando, **kwargs):
         llamadas.append((comando, kwargs))
-        return subprocess.CompletedProcess(comando, 0, stdout="ok", stderr="")
+        return subprocess.CompletedProcess(comando, 0, stdout=salida, stderr="")
 
     monkeypatch.setattr(movil.shutil, "which", lambda nombre: f"C:/node/{nombre}.cmd")
     monkeypatch.setattr(movil.subprocess, "run", _run)
-    url = movil.subir(tmp_path, movil.ConfigCloudflare(proyecto="mtg-movil", api_token="t0k"))
+    url = movil.subir(tmp_path, movil.ConfigCloudflare(worker="palta", api_token="t0k"))
 
-    assert url == "https://mtg-movil.pages.dev"
+    assert url == "https://palta.mtg-price-tracker.workers.dev"
     comando, kwargs = llamadas[0]
-    assert comando[:3] == ["C:/node/npx.cmd", "--no-install", "wrangler"]
-    assert comando[3:6] == ["pages", "deploy", str(tmp_path)]
-    assert "--project-name" in comando and "mtg-movil" in comando
-    assert comando[comando.index("--branch") + 1] == "main"
+    assert comando[:4] == ["C:/node/npx.cmd", "--no-install", "wrangler", "deploy"]
+    assert comando[comando.index("--name") + 1] == "palta"
+    assert comando[comando.index("--assets") + 1] == str(tmp_path)
+    assert "--compatibility-date" in comando
     assert kwargs["env"]["CLOUDFLARE_API_TOKEN"] == "t0k"
 
 
-def test_la_url_publicada_sale_de_lo_que_informa_wrangler(monkeypatch, tmp_path):
-    # El subdominio "mtg-movil" estaba tomado y Pages le agregó un sufijo.
-    salida = "Deployment complete! Take a peek over at https://3f9a1c2e.mtg-movil-4xk.pages.dev\n"
+def test_si_wrangler_no_informa_la_url_igual_se_publica(monkeypatch, tmp_path):
     monkeypatch.setattr(movil.shutil, "which", lambda nombre: "npx")
     monkeypatch.setattr(
         movil.subprocess, "run",
-        lambda comando, **k: subprocess.CompletedProcess(comando, 0, stdout=salida, stderr=""),
+        lambda comando, **k: subprocess.CompletedProcess(comando, 0, stdout="Uploaded palta", stderr=""),
     )
-    assert movil.subir(tmp_path, movil.ConfigCloudflare(proyecto="mtg-movil")) == "https://mtg-movil-4xk.pages.dev"
+    assert movil.subir(tmp_path, movil.ConfigCloudflare(worker="palta")) is None
 
 
 def test_si_wrangler_falla_se_levanta_con_su_salida(monkeypatch, tmp_path):
@@ -205,4 +209,4 @@ def test_si_wrangler_falla_se_levanta_con_su_salida(monkeypatch, tmp_path):
         lambda comando, **k: subprocess.CompletedProcess(comando, 1, stdout="", stderr="Project not found"),
     )
     with pytest.raises(RuntimeError, match="Project not found"):
-        movil.subir(tmp_path, movil.ConfigCloudflare(proyecto="mtg-movil"))
+        movil.subir(tmp_path, movil.ConfigCloudflare(worker="palta"))
