@@ -187,6 +187,17 @@ def test_subir_despliega_en_la_rama_de_produccion_con_el_token(monkeypatch, tmp_
     assert kwargs["env"]["CLOUDFLARE_API_TOKEN"] == "t0k"
 
 
+def test_la_url_publicada_sale_de_lo_que_informa_wrangler(monkeypatch, tmp_path):
+    # El subdominio "mtg-movil" estaba tomado y Pages le agregó un sufijo.
+    salida = "Deployment complete! Take a peek over at https://3f9a1c2e.mtg-movil-4xk.pages.dev\n"
+    monkeypatch.setattr(movil.shutil, "which", lambda nombre: "npx")
+    monkeypatch.setattr(
+        movil.subprocess, "run",
+        lambda comando, **k: subprocess.CompletedProcess(comando, 0, stdout=salida, stderr=""),
+    )
+    assert movil.subir(tmp_path, movil.ConfigCloudflare(proyecto="mtg-movil")) == "https://mtg-movil-4xk.pages.dev"
+
+
 def test_si_wrangler_falla_se_levanta_con_su_salida(monkeypatch, tmp_path):
     monkeypatch.setattr(movil.shutil, "which", lambda nombre: "npx")
     monkeypatch.setattr(

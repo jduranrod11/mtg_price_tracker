@@ -32,6 +32,7 @@ Decisiones que conviene no deshacer:
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -65,6 +66,11 @@ PREFIJO_MAZO = "mazo:"
 # Subir unos cientos de KB tarda segundos; el tope es para no colgar la corrida
 # si wrangler se queda esperando algo (un login, una pregunta).
 SEGUNDOS_PUBLICAR = 300
+
+# wrangler informa la URL del despliegue (`https://<hash>.<subdominio>.pages.dev`).
+# El subdominio no siempre es el nombre del proyecto: si estaba tomado, Pages le
+# agrega un sufijo. La URL de producción es la misma sin el hash.
+_URL_DESPLIEGUE = re.compile(r"https://[0-9a-f]+\.([a-z0-9-]+\.pages\.dev)")
 
 
 @dataclass(frozen=True)
@@ -232,7 +238,8 @@ def subir(carpeta: Path, config: ConfigCloudflare) -> str:
     if resultado.returncode != 0:
         salida = (resultado.stderr or resultado.stdout).strip().splitlines()[-15:]
         raise RuntimeError("wrangler falló al publicar:\n" + "\n".join(salida))
-    return f"https://{config.proyecto}.pages.dev"
+    encontrada = _URL_DESPLIEGUE.search(resultado.stdout or "")
+    return f"https://{encontrada.group(1)}" if encontrada else f"https://{config.proyecto}.pages.dev"
 
 
 def publicar_foto(engine: Engine) -> Optional[str]:
