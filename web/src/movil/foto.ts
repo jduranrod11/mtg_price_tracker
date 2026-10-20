@@ -72,3 +72,11 @@ export function resolverImagenes(imagenes: Record<string, string>) {
 export function horasDesde(iso: string, ahora: Date = new Date()): number {
   return (ahora.getTime() - new Date(iso).getTime()) / 3_600_000
 }
+
+/**
+ * El mazo por el nombre de su comandante hasta la coma ("Zhulodok, Void Gorger" → "Zhulodok"):
+ * con el nombre completo cabían dos chips a la vista.
+ */
+export function nombreCorto(mazo: string): string {
+  return mazo.split(',')[0].trim()
+}

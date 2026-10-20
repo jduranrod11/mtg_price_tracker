@@ -58,7 +58,7 @@ function FilaOferta({ oferta, carta, ganadora, rechazable }: {
 
   return (
     <tr className={clsx('border-b border-borde/70 last:border-0', !oferta.elegible && 'text-tenue')}>
-      <td className="py-2 pr-2">
+      <td className="py-2 pr-2 [overflow-wrap:anywhere]">
         <p className="flex items-center gap-1.5">
           {tiendaCorta(oferta.pedido)}
           {ganadora && <Insignia tono="acento">elegida</Insignia>}

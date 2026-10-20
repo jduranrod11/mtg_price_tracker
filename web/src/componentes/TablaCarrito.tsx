@@ -62,7 +62,9 @@ export function Impresion({ edicion, idioma, estado, acabado }: {
 }) {
   return (
     <span className="text-xs text-suave">
-      <span className="truncate">{edicion || 'Edición sin declarar'}</span>
+      {/* Sin nowrap: un nombre de edición largo ensanchaba la tabla del detalle más que la
+          pantalla del teléfono. Donde hace falta una sola línea, la recorta el contenedor. */}
+      <span>{edicion || 'Edición sin declarar'}</span>
       {' · '}
       <span className={clsx(idioma !== 'EN' && 'text-medio')}>{idioma}</span>/{estado}
       {acabado && acabado !== 'Normal' && <> · <span className="text-info">{acabado}</span></>}

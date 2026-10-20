@@ -4,7 +4,7 @@ import type { Carrito, CartaCarrito, Optimizacion } from '../api/tipos'
 import { carta } from '../pruebas/datos'
 import { renderizar } from '../pruebas/render'
 import { AppMovil } from './AppMovil'
-import { VERSION_FOTO, resolverImagenes, type Foto, type VistaFoto } from './foto'
+import { VERSION_FOTO, nombreCorto, resolverImagenes, type Foto, type VistaFoto } from './foto'
 
 function carrito(cartas: CartaCarrito[]): Carrito {
   const total = cartas.reduce((s, c) => s + c.precio_total, 0)
@@ -120,5 +120,13 @@ describe('resolverImagenes', () => {
     expect(resolverImagenes({})('Defile', null, 'small')).toBe(
       'https://api.scryfall.com/cards/named?exact=Defile&format=image&version=small',
     )
+  })
+})
+
+describe('nombreCorto', () => {
+  it('deja el nombre del comandante hasta la coma', () => {
+    expect(nombreCorto('Zhulodok, Void Gorger')).toBe('Zhulodok')
+    expect(nombreCorto("K'rrik, Son of Yawgmoth")).toBe("K'rrik")
+    expect(nombreCorto('The Unbeatable Squirrel Girl')).toBe('The Unbeatable Squirrel Girl')
   })
 })

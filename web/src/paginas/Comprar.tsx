@@ -2,6 +2,7 @@
 // ponerlos al día), después el carrito ordenado por Dólar Efectivo y, al lado,
 // cuánto se paga pedido por pedido.
 
+import clsx from 'clsx'
 import { Clock, Download, Search, SlidersHorizontal, Tag } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 
@@ -30,22 +31,34 @@ export function Kpi({ etiqueta, valor, detalle, tono }: {
   )
 }
 
-/** Las de mejor Dólar Efectivo, con su carta a la vista: lo primero que se mira. */
-export function Mejores({ cartas, alElegir, cantidad = 5 }: {
-  cartas: CartaCarrito[]; alElegir: (c: CartaCarrito) => void; cantidad?: number
+/**
+ * Las cinco de mejor Dólar Efectivo, con su carta a la vista: lo primero que se mira.
+ * En el teléfono van en `carrusel`: en grilla ocupaban una pantalla entera antes de la lista.
+ */
+export function Mejores({ cartas, alElegir, carrusel = false }: {
+  cartas: CartaCarrito[]; alElegir: (c: CartaCarrito) => void; carrusel?: boolean
 }) {
-  const top = cartas.filter((c) => c.dolar_efectivo !== null).slice(0, cantidad)
+  const top = cartas.filter((c) => c.dolar_efectivo !== null).slice(0, 5)
   if (!top.length) return null
   return (
-    <section aria-label="Mejores oportunidades" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <section
+      aria-label="Mejores oportunidades"
+      className={carrusel
+        ? '-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none]'
+        : 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5'}
+    >
       {top.map((c, i) => (
         <button
           key={c.carta} type="button" onClick={() => alElegir(c)}
-          className="group overflow-hidden rounded-xl border border-borde bg-superficie text-left transition hover:border-acento/50 hover:shadow-md"
+          className={clsx(
+            'group overflow-hidden rounded-xl border border-borde bg-superficie text-left transition hover:border-acento/50 hover:shadow-md',
+            carrusel && 'w-36 shrink-0 snap-start',
+          )}
         >
           <div className="relative aspect-[5/4] overflow-hidden bg-superficie-2">
             <img src={urlImagen(c.carta, c.edicion, 'normal')} alt="" loading="lazy" className="w-full object-cover object-top transition group-hover:scale-[1.03]" />
-            <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 text-xs font-semibold text-white">#{i + 1}</span>
+            {/* Abajo: arriba tapaba el nombre impreso en la carta. */}
+            <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-1.5 text-xs font-semibold text-white">#{i + 1}</span>
           </div>
           <div className="space-y-0.5 p-3">
             <p className="truncate text-sm font-medium">{c.carta}</p>

@@ -17,7 +17,7 @@ import { TablaCarrito } from '../componentes/TablaCarrito'
 import { Aviso, Cargando, PanelLateral, Tarjeta } from '../componentes/ui/base'
 import { clp, fechaCorta, fechaHora, haceHoras, tiendaCorta } from '../lib/formato'
 import { Kpi, Mejores } from '../paginas/Comprar'
-import { descargarFoto, horasDesde, resolverImagenes, type Foto, type FotoDescargada } from './foto'
+import { descargarFoto, horasDesde, nombreCorto, resolverImagenes, type Foto, type FotoDescargada } from './foto'
 
 // Desde cuántas horas los precios de la foto se anuncian como viejos. La corrida
 // es diaria: más de un día y medio es que el PC no corrió o no pudo publicar.
@@ -155,6 +155,7 @@ export function AppMovil() {
             {foto.vistas.map((v) => (
               <button
                 key={v.id} type="button" onClick={() => elegirVista(v.id)} aria-pressed={v.id === vista?.id}
+                title={v.etiqueta}
                 className={clsx(
                   'shrink-0 rounded-full border px-3 py-1 text-sm whitespace-nowrap transition',
                   v.id === vista?.id
@@ -162,7 +163,7 @@ export function AppMovil() {
                     : 'border-borde bg-superficie text-suave',
                 )}
               >
-                {v.etiqueta} <span className="cifra opacity-70">{v.carrito.cartas.length}</span>
+                {nombreCorto(v.etiqueta)} <span className="cifra opacity-70">{v.carrito.cartas.length}</span>
               </button>
             ))}
           </nav>
@@ -219,10 +220,11 @@ export function AppMovil() {
                 etiqueta="Con oferta" valor={vista.id === 'todo' ? `${datos.cartas.length} / ${datos.cartas_activas}` : String(datos.cartas.length)}
                 detalle={vista.id === 'todo' ? 'de las cartas activas' : vista.etiqueta}
               />
-              <Kpi etiqueta="Tasa" valor={clp(datos.tasa)} detalle={`semáforo < $${datos.umbrales.conveniente} · ≤ $${datos.umbrales.mercado}`} />
+              {/* El umbral de conveniente ya lo dice la tarjeta de al lado; los dos juntos no cabían. */}
+              <Kpi etiqueta="Tasa" valor={clp(datos.tasa)} detalle="pesos por dólar" />
             </div>
 
-            <Mejores cartas={datos.cartas} alElegir={setElegida} cantidad={4} />
+            <Mejores cartas={datos.cartas} alElegir={setElegida} carrusel />
 
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
