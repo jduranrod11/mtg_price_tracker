@@ -1,0 +1,71 @@
+// La foto que publica `src/movil.py`: el carrito de la última corrida, con una
+// vista precalculada por mazo. El móvil no tiene la API detrás, así que todo lo
+// que muestra viene de este archivo.
+
+import type { Carrito, Estado, OfertasCarta, Optimizacion } from '../api/tipos'
+
+// Tiene que coincidir con `VERSION_FOTO` de `src/movil.py`.
+export const VERSION_FOTO = 1
+
+export interface VistaFoto {
+  id: string
+  etiqueta: string
+  carrito: Carrito
+  optimizador: Optimizacion
+}
+
+export interface Foto {
+  version: number
+  generada: string
+  tasa: number
+  canasta: number
+  tolerancia: number
+  frescura: Estado['frescura']
+  promociones: Estado['promociones']
+  vistas: VistaFoto[]
+  ofertas: Record<string, OfertasCarta>
+  imagenes: Record<string, string>
+}
+
+export interface FotoDescargada {
+  foto: Foto
+  /** True si no hubo red (o la sesión venció) y es la copia que guardó el service worker. */
+  guardada: boolean
+}
+
+export class ErrorFoto extends Error {}
+
+export async function descargarFoto(ruta = './datos.json'): Promise<FotoDescargada> {
+  let respuesta: Response
+  try {
+    respuesta = await fetch(ruta, { cache: 'no-cache' })
+  } catch {
+    // Sin red y sin copia guardada, o Cloudflare Access pidiendo volver a entrar
+    // (el pedido rebota a otro dominio y el navegador lo corta).
+    throw new ErrorFoto('No se pudo bajar la foto. Revisa la conexión o recarga la página para volver a entrar.')
+  }
+  if (!respuesta.ok) throw new ErrorFoto(`No se pudo bajar la foto (error ${respuesta.status}).`)
+  if (!(respuesta.headers.get('Content-Type') ?? '').includes('json')) {
+    throw new ErrorFoto('La sesión venció: recarga la página para volver a entrar.')
+  }
+  const foto = (await respuesta.json()) as Foto
+  if (foto.version !== VERSION_FOTO) {
+    throw new ErrorFoto('La foto es de otra versión de la app: recarga la página.')
+  }
+  return { foto, guardada: respuesta.headers.get('X-Foto-Guardada') === '1' }
+}
+
+/** URL de la imagen desde las que trae la foto. Solo viene la `normal`; la `small` es la misma con otro segmento. */
+export function resolverImagenes(imagenes: Record<string, string>) {
+  return (carta: string, edicion: string | null | undefined, version: 'small' | 'normal'): string => {
+    const normal =
+      imagenes[`${carta}|${edicion ?? ''}`] ??
+      `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(carta)}&format=image&version=normal`
+    return version === 'normal' ? normal : normal.replace('/normal/', '/small/').replace('version=normal', 'version=small')
+  }
+}
+
+/** Horas desde una marca ISO hasta `ahora`. */
+export function horasDesde(iso: string, ahora: Date = new Date()): number {
+  return (ahora.getTime() - new Date(iso).getTime()) / 3_600_000
+}

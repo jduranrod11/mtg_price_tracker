@@ -8,7 +8,8 @@ cuántos pesos se están pagando por cada dólar de valor de mercado de la carta
 
 Flujo completo: `dim_wishlist` + `dim_tasa_cambio` (configuración en la base) → `src/pipeline.py`
 (extracción → carga) → `fact_precios` → `src/analytics/dolar_efectivo.py` (única fuente de la
-lógica de negocio) → la **app web** (`src/api/` + `web/`) y `reporte_oportunidades.py`.
+lógica de negocio) → la **app web** (`src/api/` + `web/`), `reporte_oportunidades.py` y la
+**foto para el móvil** (`src/movil.py`, publicada en Cloudflare Pages al cerrar cada corrida).
 `main.py` solo dispara el pipeline: ya no contiene configuración.
 
 ## Comandos
@@ -29,6 +30,7 @@ uv run scripts/enviar_alertas.py      # Alertas por Telegram de la última corri
 uv run main.py --forzar               # Corre aunque haya una corrida `en_curso` (si se sabe que murió)
 uv run scripts/buscar_carta.py "Dwight Schrute, Hay King"  # Una carta en todas las tiendas, sin wishlist ni base
 uv run scripts/bot_telegram.py --instalar  # Bot que busca la carta que se le escribe (--estado, --quitar)
+uv run scripts/publicar_movil.py      # Publica a mano la foto para el móvil (--compilar, --local)
 ```
 
 El front vive en `web/` y se maneja con Node (`npm`, desde esa carpeta):
@@ -36,6 +38,7 @@ El front vive en `web/` y se maneja con Node (`npm`, desde esa carpeta):
 ```bash
 npm run dev        # Front en :5173 con recarga en caliente; pasa /api a scripts/servidor.py (:8000)
 npm run build      # Compila a web/dist, que es lo que sirve scripts/servidor.py
+npm run build:movil # Compila la app del móvil a web/dist-movil (la sube src/movil.py)
 npm test           # Vitest (sin red)
 npx tsc -b         # Chequeo de tipos
 ```
@@ -88,6 +91,10 @@ exactamente el mismo `main.py` como subproceso.
 | `src/db/exclusiones.py` | Ofertas rechazadas a mano (`dim_oferta_excluida`) |
 | `scripts/enviar_alertas.py` | Prueba el bot, o repite a mano el envío de una corrida |
 | `telegram.env` | `bot_token=` y `chat_id=` del bot (fuera de git, por máquina) |
+| `src/movil.py` | La foto para el móvil: arma `datos.json` con las rutas de la API y la publica en Cloudflare Pages |
+| `scripts/publicar_movil.py` | Consola de la foto: publicarla a mano, compilando antes (`--compilar`) o sin subir (`--local`) |
+| `web/movil/` + `web/src/movil/` | La app del móvil (PWA de solo lectura): `index.html`, manifest, service worker e íconos; el código en `src/movil/` |
+| `cloudflare.env` | `proyecto=` de Cloudflare Pages y, opcional, `api_token=` / `account_id=` (fuera de git, por máquina) |
 | `src/analytics/dolar_efectivo.py` | Lógica de negocio del Dólar Efectivo (fuente única) |
 | `src/analytics/historico.py` | Series históricas: snapshots as-of por día, resumen del período y movimientos |
 | `src/analytics/salud.py` | Salud de los extractores: cobertura por corrida, tendencia y diagnóstico por tienda |
@@ -114,6 +121,8 @@ exactamente el mismo `main.py` como subproceso.
   `lucide-react` (íconos) y `@fontsource/cinzel` (solo el nombre de la barra, empaquetada: la app no
   depende de internet). Los gráficos son SVG propios (`GraficoLineas.tsx`), sin librería.
   Compilar el front pide Node.js; servirlo no (lo sirve la misma app de Python).
+* **Publicación al móvil:** `wrangler` (devDependency de `web/`) **solo** para subir la foto a
+  Cloudflare Pages desde `src/movil.py`. Pide Node.js en la máquina que corre la corrida.
 * **Optimización:** `scipy` solo por `scipy.optimize.milp` (HiGHS), para el optimizador de pedido
 * **Pruebas:** `pytest`
 * **Navegador:** `playwright` **solo** en `scripts/renovar_pase.py`, para mintear el pase de
@@ -1090,6 +1099,52 @@ historial tarda ~2 s.
   (`--serie-1..8`) validada para daltonismo en claro y oscuro. Tres colores del modo claro quedan
   bajo 3:1 de contraste, por eso los gráficos nunca van sin leyenda ni tabla.
 
+## Foto para el móvil (`src/movil.py` + `web/src/movil/`)
+
+El teléfono (un Samsung S23) ve **la portada *Comprar* de solo lectura**, con el filtro por
+mazo, sin depender de que el PC esté despierto. Se evaluó y se descartó (2026-10-19): la app
+nativa, llevar la extracción al teléfono (pase de Cloudflare, `curl_cffi`, corridas de 30 min)
+o a un servidor (el pase va atado a la IP, Reglas #1), exponer la API por Tailscale (con el
+PC suspendido no hay nada que ver), y llevar al móvil *Buscar*, *Evolución* y *Ajustes*. La
+búsqueda puntual desde el teléfono ya la cubre el bot.
+
+* **Es una foto, no una conexión.** Al cerrar cada corrida (junto a las alertas, solo si
+  `generar_reporte_final`) `publicar_foto` arma `datos.json` y lo sube con el front compilado
+  (`web/dist-movil`) a **Cloudflare Pages**, protegido con **Cloudflare Access** (login por
+  correo). La app es una PWA instalable que solo lee ese archivo y dice siempre de cuándo es.
+* **La foto se arma con las mismas funciones de las rutas** (`carrito`, `optimizador`,
+  `ofertas_de_carta`, llamadas como funciones con un `CacheDatos` propio): es el mismo
+  contrato JSON que consume el front, y la analítica sigue siendo la fuente única (Reglas #4).
+* **Una vista precalculada por mazo**, más "Todo" y "Tokens". Filtrar la tabla en el teléfono
+  sería gratis, pero los pedidos (envío gratis por subtotal) y el optimizador dependen del
+  conjunto de cartas, y recalcularlos allá duplicaría la analítica. Por eso no hay selección
+  de varios mazos ni filtro por tienda (filtrar por tienda cambia la oferta ganadora).
+* **Supuestos por defecto** (canasta y tolerancia), como las alertas. Los ajustes del sistema
+  —comisión, entrega, rechazos, mazos apagados— viajan dentro de la foto, así que el móvil los
+  ve **con el retraso de una corrida**; para verlos antes, `scripts/publicar_movil.py`.
+* **Las imágenes van resueltas** en la foto (`url_imagen`, la misma de `/api/imagen` con su
+  caché en disco), porque allá no hay servidor. Solo la versión `normal`; la `small` la deriva
+  el front cambiando el segmento de la URL (`usarResolverImagen` en `web/src/api/cliente.ts`).
+* Medida el 2026-10-19 con la base real: 11 vistas, 89 cartas, **1,2 MB (95 KB comprimida)**,
+  ~25 s de armado.
+* **Service worker con red primero** (`web/movil/publico/sw.js`): sin señal muestra la última
+  foto guardada y la app lo avisa (`X-Foto-Guardada`). Una navegación que rebota al login de
+  Access se entrega tal cual, sin cachearla; un `datos.json` que vuelve como HTML es la sesión
+  vencida y la app pide recargar. El manifest va con `crossorigin="use-credentials"`: detrás
+  de Access, sin la cookie, rebota al login y Chrome no ofrece instalar la app.
+* **Access tiene que cubrir `<proyecto>.pages.dev` y `*.<proyecto>.pages.dev`.** Cada despliegue
+  queda además en una URL propia (`<hash>.<proyecto>.pages.dev`), y sin el comodín esas
+  quedarían públicas.
+* Se despliega con `wrangler pages deploy` en la rama `main` (la de producción), con la sesión
+  de `npx wrangler login` o, si `cloudflare.env` lo trae, con un `api_token`. Sin
+  `cloudflare.env` no publica nada (INFO); un fallo es ERROR y **no** marca la corrida como
+  fallida. Si cambia el front del móvil hay que recompilarlo (`npm run build:movil` o
+  `publicar_movil.py --compilar`): la corrida sube lo que haya en `web/dist-movil`.
+* Tailwind compila la app del móvil con otra raíz (`movil/`), así que `index.css` declara
+  `@source "."`: sin eso el móvil salía sin la mayoría de las clases.
+* `VERSION_FOTO` (Python) y su copia en `web/src/movil/foto.ts` tienen que coincidir; si el
+  formato cambia, se suben las dos y la app pide recargar en vez de dibujar algo roto.
+
 ## Catálogo de cartas y convenciones de nombres
 El catálogo objetivo vive en la tabla **`dim_wishlist`** (`carta_nombre`, `mazo`, `activa`), no
 en el código: el pipeline la lee al arrancar con `obtener_wishlist_activa()` y aborta con
@@ -1425,7 +1480,8 @@ proceso viejo. Decisiones que conviene no deshacer:
 * **Higiene del repositorio:** no versionar artefactos que se regeneran en cada corrida
   (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `tracker.log`,
   `ultima_corrida_programada.log`, `ultima_renovacion.log`, `cache_imagenes.json`, HTML de
-  depuración, y en `web/` el build `dist/` y `node_modules/`). Van en `.gitignore`.
+  depuración, `publicacion_movil/`, y en `web/` los builds `dist/` y `dist-movil/` y
+  `node_modules/`). Van en `.gitignore`.
 
 ## Deuda conocida (actualizar al resolverla)
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así

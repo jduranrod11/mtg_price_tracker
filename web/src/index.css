@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Las clases se buscan en `src/` de forma explícita: la foto del móvil compila
+   con otra raíz (`movil/`, ver vite.movil.config.ts) y la detección automática
+   no llegaría a los componentes que comparte con la app. */
+@source ".";
+
 /*
  * Tokens de color. Se definen como variables y se redefinen para el tema
  * oscuro, así los componentes usan un solo nombre (`bg-superficie`) y no un

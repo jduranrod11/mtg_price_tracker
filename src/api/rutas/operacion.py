@@ -108,7 +108,7 @@ def _ejecucion_json(estado: EstadoEjecucion) -> dict:
     }
 
 
-def _frescura(df: pd.DataFrame) -> dict:
+def calcular_frescura(df: pd.DataFrame) -> dict:
     """Cuándo se actualizó cada tienda, con Card Kingdom por la fecha de su pricelist."""
     if df.empty:
         return {"tiendas": [], "datos_horas": None, "benchmark_fecha": None, "benchmark_dias": None}
@@ -147,6 +147,19 @@ def _frescura(df: pd.DataFrame) -> dict:
     }
 
 
+def promociones_vigentes(df: pd.DataFrame) -> List[dict]:
+    """Tiendas con descuento vigente: el precio de la etiqueta no lo muestra (Reglas #7)."""
+    promociones = []
+    if not df.empty and "Descuento_Pct" in df.columns:
+        con_promo = df.loc[df["Descuento_Pct"].fillna(0) > 0, ["Tienda", "Descuento_Pct", "Descuento_Nota"]]
+        for _, fila in con_promo.drop_duplicates("Tienda").iterrows():
+            promociones.append({
+                "tienda": fila["Tienda"], "pct": valor_json(fila["Descuento_Pct"]),
+                "nota": valor_json(fila["Descuento_Nota"]),
+            })
+    return promociones
+
+
 def _corrida_externa(cache: CacheDatos) -> Optional[dict]:
     """Una corrida viva que no lanzó esta API: la programada u otra consola."""
     if obtener_ejecutor().esta_corriendo():
@@ -163,21 +176,14 @@ def estado(cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Todo lo que la portada necesita para decir si los datos sirven y qué hacer."""
     _revisar_encadenada()
     df = cache.snapshot()
-    frescura = _frescura(df)
+    frescura = calcular_frescura(df)
     pase = _estado_pase()
     horas_cache = antiguedad_cache_ck()
     corrida = obtener_ejecutor().estado()
     renovacion = obtener_ejecutor_pase().estado()
     externa = _corrida_externa(cache)
 
-    promociones = []
-    if not df.empty and "Descuento_Pct" in df.columns:
-        con_promo = df.loc[df["Descuento_Pct"].fillna(0) > 0, ["Tienda", "Descuento_Pct", "Descuento_Nota"]]
-        for _, fila in con_promo.drop_duplicates("Tienda").iterrows():
-            promociones.append({
-                "tienda": fila["Tienda"], "pct": valor_json(fila["Descuento_Pct"]),
-                "nota": valor_json(fila["Descuento_Nota"]),
-            })
+    promociones = promociones_vigentes(df)
 
     cache_desactualizada = horas_cache is None or horas_cache > HORAS_FRESCURA_CK
     benchmark_viejo = frescura["benchmark_dias"] is not None and frescura["benchmark_dias"] > DIAS_BENCHMARK_VIEJO

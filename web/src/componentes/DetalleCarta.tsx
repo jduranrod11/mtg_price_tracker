@@ -8,7 +8,7 @@ import { useState } from 'react'
 
 import { urlImagen } from '../api/cliente'
 import { useOfertas, useRechazarOferta } from '../api/consultas'
-import type { CartaCarrito, Oferta } from '../api/tipos'
+import type { CartaCarrito, Oferta, OfertasCarta } from '../api/tipos'
 import { clp, entero, tiendaCorta, usd } from '../lib/formato'
 import { ETIQUETA_EVALUACION, Impresion, TONO_EVALUACION } from './TablaCarrito'
 import { Boton, Cargando, EnlaceBoton, Insignia, PanelLateral } from './ui/base'
@@ -50,7 +50,9 @@ function Desglose({ carta, canasta }: { carta: CartaCarrito; canasta: number }) 
   )
 }
 
-function FilaOferta({ oferta, carta, ganadora }: { oferta: Oferta; carta: string; ganadora: boolean }) {
+function FilaOferta({ oferta, carta, ganadora, rechazable }: {
+  oferta: Oferta; carta: string; ganadora: boolean; rechazable: boolean
+}) {
   const rechazar = useRechazarOferta()
   const [confirmar, setConfirmar] = useState(false)
 
@@ -83,7 +85,7 @@ function FilaOferta({ oferta, carta, ganadora }: { oferta: Oferta; carta: string
               <ExternalLink className="size-4" />
             </a>
           )}
-          {oferta.elegible && !confirmar && (
+          {rechazable && oferta.elegible && !confirmar && (
             <button
               type="button" title="No es esta carta: sacarla del ranking"
               onClick={() => setConfirmar(true)}
@@ -116,6 +118,14 @@ export function DetalleCarta({ carta, canasta, alCerrar }: {
 }) {
   const { data, isLoading } = useOfertas(carta?.carta ?? null, canasta)
   if (!carta) return null
+  return <FichaCarta carta={carta} canasta={canasta} datos={data} cargando={isLoading} alCerrar={alCerrar} rechazable />
+}
+
+/** El panel en sí, con las ofertas ya en la mano: lo comparten la app y la foto del móvil. */
+export function FichaCarta({ carta, canasta, datos: data, cargando: isLoading, alCerrar, rechazable }: {
+  carta: CartaCarrito; canasta: number; datos: OfertasCarta | undefined; cargando: boolean
+  alCerrar: () => void; rechazable: boolean
+}) {
 
   const locales = data?.ofertas.filter((o) => !o.es_benchmark) ?? []
   const referencia = data?.ofertas.filter((o) => o.es_benchmark) ?? []
@@ -181,7 +191,10 @@ export function DetalleCarta({ carta, canasta, alCerrar }: {
           </thead>
           <tbody>
             {locales.map((o, i) => (
-              <FilaOferta key={`${o.pedido}-${o.url}-${i}`} oferta={o} carta={carta.carta} ganadora={esGanadora(o)} />
+              <FilaOferta
+                key={`${o.pedido}-${o.url}-${i}`} oferta={o} carta={carta.carta}
+                ganadora={esGanadora(o)} rechazable={rechazable}
+              />
             ))}
           </tbody>
         </table>

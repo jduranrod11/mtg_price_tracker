@@ -4,7 +4,7 @@
 // ese pedido alcanza el envío gratis o se evita abrir uno nuevo.
 
 import { Download, ExternalLink } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import { useOptimizador } from '../api/consultas'
 import type { Optimizacion, ParametrosCarrito } from '../api/tipos'
@@ -66,111 +66,125 @@ export function Optimizador({ abierto, alCerrar, parametros }: {
       {!data && isFetching && <Cargando texto="Resolviendo…" />}
       {data && (
         <div className={isFetching ? 'opacity-60 transition' : 'transition'}>
-          {!data.factible ? (
-            <Aviso tono="medio" titulo={`No se pueden comprar todas en ${tope} pedidos`}>Sube el tope.</Aviso>
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <Metrica
-                  etiqueta="Total optimizado" valor={clp(data.total)}
-                  detalle={data.ahorro ? `ahorras ${clp(data.ahorro)}` : 'igual que carta por carta'}
-                />
-                <Metrica etiqueta="Carta por carta" valor={clp(data.total_ranking)} />
-                <Metrica etiqueta="Pedidos" valor={String(data.pedidos.length)} />
-                <Metrica etiqueta="Cartas que cambian" valor={String(data.cambios)} />
-              </div>
-              {!data.optimo && (
-                <p className="mt-2 text-xs text-medio">El solver no cerró con óptimo probado; es la mejor asignación encontrada.</p>
-              )}
-            </>
-          )}
-
-          <div className="mt-5">
-            <label className="flex items-center justify-between text-sm">
-              <span>Máximo de pedidos distintos</span>
-              <span className="cifra font-medium">{valorSlider >= posibles ? 'sin tope' : valorSlider}</span>
-            </label>
-            <input
-              type="range" min={1} max={Math.max(posibles, 1)} value={valorSlider}
-              onChange={(e) => setTopeVisible(Number(e.target.value))}
-              onPointerUp={() => setTope(topeVisible !== null && topeVisible < posibles ? topeVisible : null)}
-              onKeyUp={() => setTope(topeVisible !== null && topeVisible < posibles ? topeVisible : null)}
-              className="mt-2 w-full accent-[var(--acento)]"
-            />
-            <p className="text-xs text-tenue">Coordinar con veinte vendedores no es gratis aunque el despacho lo sea: bajar el tope muestra cuánto cuesta la comodidad.</p>
-          </div>
-
-          {data.factible && (
-            <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
-              <section>
-                <h3 className="mb-2 font-semibold">Pedidos</h3>
-                <ul className="divide-y divide-borde/70 text-sm">
-                  {data.pedidos.map((p) => (
-                    <li key={p.pedido} className="flex justify-between gap-3 py-1.5">
-                      <span className="truncate">{tiendaCorta(p.pedido)} <span className="text-tenue">· {p.cartas}</span></span>
-                      <span className="cifra">{clp(p.total)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-              <section>
-                <h3 className="mb-2 font-semibold">Qué cambia respecto del carrito</h3>
-                {data.cambios === 0 ? (
-                  <p className="text-sm text-bueno">Nada: el carrito carta por carta ya es el óptimo.</p>
-                ) : (
-                  <ul className="divide-y divide-borde/70 text-sm">
-                    {data.asignacion.filter((a) => a.cambio).map((a) => (
-                      <li key={a.carta} className="py-1.5">
-                        <p className="flex justify-between gap-2">
-                          <span className="truncate font-medium">{a.carta}</span>
-                          <span className="cifra">{clp(a.precio_efectivo)}</span>
-                        </p>
-                        <p className="text-xs text-suave">
-                          {tiendaCorta(a.pedido_ranking ?? '—')} → <span className="text-texto">{tiendaCorta(a.pedido)}</span>
-                          {a.sobreprecio ? <span className="text-medio"> · paga {clp(a.sobreprecio)} más</span> : null}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+          <ResultadoOptimizacion data={data} tope={tope} control={
+            <div className="mt-5">
+              <label className="flex items-center justify-between text-sm">
+                <span>Máximo de pedidos distintos</span>
+                <span className="cifra font-medium">{valorSlider >= posibles ? 'sin tope' : valorSlider}</span>
+              </label>
+              <input
+                type="range" min={1} max={Math.max(posibles, 1)} value={valorSlider}
+                onChange={(e) => setTopeVisible(Number(e.target.value))}
+                onPointerUp={() => setTope(topeVisible !== null && topeVisible < posibles ? topeVisible : null)}
+                onKeyUp={() => setTope(topeVisible !== null && topeVisible < posibles ? topeVisible : null)}
+                className="mt-2 w-full accent-[var(--acento)]"
+              />
+              <p className="text-xs text-tenue">Coordinar con veinte vendedores no es gratis aunque el despacho lo sea: bajar el tope muestra cuánto cuesta la comodidad.</p>
             </div>
-          )}
-
-          {data.factible && (
-            <section className="mt-6">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="font-semibold">Lista de compra</h3>
-                <button
-                  type="button" onClick={() => descargarCsv(data)}
-                  className="inline-flex items-center gap-1.5 text-sm text-acento hover:underline"
-                >
-                  <Download className="size-4" /> Descargar CSV
-                </button>
-              </div>
-              <table className="w-full text-sm">
-                <tbody>
-                  {data.asignacion.map((a) => (
-                    <tr key={a.carta} className="border-b border-borde/70 last:border-0">
-                      <td className="py-1.5 pr-2 text-suave">{tiendaCorta(a.pedido)}</td>
-                      <td className="py-1.5 pr-2">{a.carta}</td>
-                      <td className="py-1.5 pr-2 text-xs text-suave">{a.idioma}/{a.estado}</td>
-                      <td className="cifra py-1.5 pr-2 text-right">{clp(a.precio_efectivo)}</td>
-                      <td className="py-1.5 text-right">
-                        {a.url && (
-                          <a href={a.url} target="_blank" rel="noreferrer" className="text-suave hover:text-acento">
-                            <ExternalLink className="inline size-4" />
-                          </a>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          )}
+          } />
         </div>
       )}
     </PanelLateral>
+  )
+}
+
+/** El resultado del solver, sin pedirlo: lo comparten la app y la foto del móvil. */
+export function ResultadoOptimizacion({ data, tope, control }: {
+  data: Optimizacion; tope: number | null; control?: ReactNode
+}) {
+  return (
+    <>
+      {!data.factible ? (
+        <Aviso tono="medio" titulo={`No se pueden comprar todas en ${tope} pedidos`}>Sube el tope.</Aviso>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Metrica
+              etiqueta="Total optimizado" valor={clp(data.total)}
+              detalle={data.ahorro ? `ahorras ${clp(data.ahorro)}` : 'igual que carta por carta'}
+            />
+            <Metrica etiqueta="Carta por carta" valor={clp(data.total_ranking)} />
+            <Metrica etiqueta="Pedidos" valor={String(data.pedidos.length)} />
+            <Metrica etiqueta="Cartas que cambian" valor={String(data.cambios)} />
+          </div>
+          {!data.optimo && (
+            <p className="mt-2 text-xs text-medio">El solver no cerró con óptimo probado; es la mejor asignación encontrada.</p>
+          )}
+        </>
+      )}
+
+
+      {control}
+
+      {data.factible && (
+        <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+          <section>
+            <h3 className="mb-2 font-semibold">Pedidos</h3>
+            <ul className="divide-y divide-borde/70 text-sm">
+              {data.pedidos.map((p) => (
+                <li key={p.pedido} className="flex justify-between gap-3 py-1.5">
+                  <span className="truncate">{tiendaCorta(p.pedido)} <span className="text-tenue">· {p.cartas}</span></span>
+                  <span className="cifra">{clp(p.total)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h3 className="mb-2 font-semibold">Qué cambia respecto del carrito</h3>
+            {data.cambios === 0 ? (
+              <p className="text-sm text-bueno">Nada: el carrito carta por carta ya es el óptimo.</p>
+            ) : (
+              <ul className="divide-y divide-borde/70 text-sm">
+                {data.asignacion.filter((a) => a.cambio).map((a) => (
+                  <li key={a.carta} className="py-1.5">
+                    <p className="flex justify-between gap-2">
+                      <span className="truncate font-medium">{a.carta}</span>
+                      <span className="cifra">{clp(a.precio_efectivo)}</span>
+                    </p>
+                    <p className="text-xs text-suave">
+                      {tiendaCorta(a.pedido_ranking ?? '—')} → <span className="text-texto">{tiendaCorta(a.pedido)}</span>
+                      {a.sobreprecio ? <span className="text-medio"> · paga {clp(a.sobreprecio)} más</span> : null}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+
+      {data.factible && (
+        <section className="mt-6">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="font-semibold">Lista de compra</h3>
+            <button
+              type="button" onClick={() => descargarCsv(data)}
+              className="inline-flex items-center gap-1.5 text-sm text-acento hover:underline"
+            >
+              <Download className="size-4" /> Descargar CSV
+            </button>
+          </div>
+          <table className="w-full text-sm">
+            <tbody>
+              {data.asignacion.map((a) => (
+                <tr key={a.carta} className="border-b border-borde/70 last:border-0">
+                  <td className="py-1.5 pr-2 text-suave">{tiendaCorta(a.pedido)}</td>
+                  <td className="py-1.5 pr-2">{a.carta}</td>
+                  <td className="py-1.5 pr-2 text-xs text-suave">{a.idioma}/{a.estado}</td>
+                  <td className="cifra py-1.5 pr-2 text-right">{clp(a.precio_efectivo)}</td>
+                  <td className="py-1.5 text-right">
+                    {a.url && (
+                      <a href={a.url} target="_blank" rel="noreferrer" className="text-suave hover:text-acento">
+                        <ExternalLink className="inline size-4" />
+                      </a>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </>
   )
 }

@@ -429,6 +429,20 @@ def _enviar_alertas(run_id: str) -> None:
         logger.error(f"No se pudieron enviar las alertas por Telegram: {e}", exc_info=True)
 
 
+def _publicar_foto_movil() -> None:
+    """Publica en Cloudflare la foto del carrito para el móvil (`src/movil.py`).
+
+    Igual que las alertas: un fallo acá no marca como fallida una corrida que ya
+    cargó bien. Sin `cloudflare.env` no publica nada.
+    """
+    try:
+        from src.movil import publicar_foto
+
+        publicar_foto(engine)
+    except Exception as e:
+        logger.error(f"No se pudo publicar la foto para el móvil: {e}", exc_info=True)
+
+
 def _marcar_fallida(session: Session, run_id: str, corrida_abierta: bool) -> None:
     """Deja la corrida como `fallida` sin tapar el error que la tumbó.
 
@@ -536,6 +550,7 @@ def ejecutar_pipeline(
         if generar_reporte_final:
             _generar_reporte_del_dia()
             _enviar_alertas(run_id)
+            _publicar_foto_movil()
 
     except (
         WishlistVacia, SinTiendasActivas, TasaCambioNoDisponible, BenchmarkNoDisponible,

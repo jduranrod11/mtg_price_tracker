@@ -154,12 +154,12 @@ def resolver_imagen(carta: str, edicion: Optional[str], version: str = "normal")
     return _url_por_nombre(carta, version), True
 
 
-@router.get("/imagen", response_class=RedirectResponse)
-def imagen(
-    carta: str,
-    edicion: Optional[str] = None,
-    version: str = Query("normal", pattern="^(small|normal|large|art_crop)$"),
-) -> RedirectResponse:
+def url_imagen(carta: str, edicion: Optional[str] = None, version: str = "normal") -> str:
+    """URL de la imagen en el CDN de Scryfall, del caché en disco o resuelta ahora.
+
+    La usa también la foto para el móvil (`src/movil.py`), que no tiene este
+    servidor detrás y necesita las URLs ya resueltas.
+    """
     clave = _clave(carta, edicion, version)
     ahora = time.time()
     with _lock_cache:
@@ -173,5 +173,15 @@ def imagen(
                 resueltas = _cargar()
                 resueltas[clave] = (ahora, url)
                 _guardar(resueltas)
+    return url
+
+
+@router.get("/imagen", response_class=RedirectResponse)
+def imagen(
+    carta: str,
+    edicion: Optional[str] = None,
+    version: str = Query("normal", pattern="^(small|normal|large|art_crop)$"),
+) -> RedirectResponse:
+    url = url_imagen(carta, edicion, version)
     # El navegador también la recuerda: la misma carta no vuelve a pasar por acá.
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=86400"})

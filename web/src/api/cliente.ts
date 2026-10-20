@@ -50,6 +50,16 @@ export const api = {
     pedir<T>(ruta, { method: metodo, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) }),
 }
 
+type ResolverImagen = (carta: string, edicion: string | null | undefined, version: 'small' | 'normal') => string
+
+let resolverImagen: ResolverImagen | null = null
+
+/** La app del móvil no tiene `/api/imagen` detrás: trae las URLs ya resueltas en la foto. */
+export function usarResolverImagen(resolver: ResolverImagen | null) {
+  resolverImagen = resolver
+}
+
 export function urlImagen(carta: string, edicion?: string | null, version: 'small' | 'normal' = 'normal'): string {
+  if (resolverImagen) return resolverImagen(carta, edicion, version)
   return `/api/imagen${construirConsulta({ carta, edicion, version })}`
 }

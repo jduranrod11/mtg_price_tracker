@@ -18,7 +18,7 @@ import { Desplegable, SeleccionMultiple } from '../componentes/ui/desplegable'
 import { clp, entero, haceHoras, tiendaCorta } from '../lib/formato'
 import { PARAMETROS_POR_DEFECTO, useParametros } from '../lib/parametros'
 
-function Kpi({ etiqueta, valor, detalle, tono }: {
+export function Kpi({ etiqueta, valor, detalle, tono }: {
   etiqueta: string; valor: string; detalle?: string; tono?: 'bueno'
 }) {
   return (
@@ -30,9 +30,11 @@ function Kpi({ etiqueta, valor, detalle, tono }: {
   )
 }
 
-/** Las cinco de mejor Dólar Efectivo, con su carta a la vista: lo primero que se mira. */
-function Mejores({ cartas, alElegir }: { cartas: CartaCarrito[]; alElegir: (c: CartaCarrito) => void }) {
-  const top = cartas.filter((c) => c.dolar_efectivo !== null).slice(0, 5)
+/** Las de mejor Dólar Efectivo, con su carta a la vista: lo primero que se mira. */
+export function Mejores({ cartas, alElegir, cantidad = 5 }: {
+  cartas: CartaCarrito[]; alElegir: (c: CartaCarrito) => void; cantidad?: number
+}) {
+  const top = cartas.filter((c) => c.dolar_efectivo !== null).slice(0, cantidad)
   if (!top.length) return null
   return (
     <section aria-label="Mejores oportunidades" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">

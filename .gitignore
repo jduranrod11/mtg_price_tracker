@@ -50,3 +50,9 @@ reportes/
 
 # URLs de imágenes resueltas en Scryfall por la app web (se regenera sola)
 cache_imagenes.json
+
+# Front del móvil compilado y la carpeta que se sube a Cloudflare (se regeneran)
+web/dist-movil/
+publicacion_movil/
+# Proyecto de Cloudflare Pages y, opcional, su token (secreto, por máquina)
+cloudflare.env
