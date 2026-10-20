@@ -94,7 +94,7 @@ exactamente el mismo `main.py` como subproceso.
 | `src/movil.py` | La foto para el móvil: arma `datos.json` con las rutas de la API y la publica en un Worker de Cloudflare |
 | `scripts/publicar_movil.py` | Consola de la foto: publicarla a mano, compilando antes (`--compilar`) o sin subir (`--local`) |
 | `web/movil/` + `web/src/movil/` | La app del móvil (PWA de solo lectura): `index.html`, manifest, service worker e íconos; el código en `src/movil/` |
-| `cloudflare.env` | `worker=` donde se publica la foto y, opcional, `api_token=` / `account_id=` (fuera de git, por máquina) |
+| `cloudflare.env` | `worker=` donde se publica la foto, `clave=` (la contraseña del sitio) y, opcional, `api_token=` / `account_id=` (fuera de git, por máquina) |
 | `src/analytics/dolar_efectivo.py` | Lógica de negocio del Dólar Efectivo (fuente única) |
 | `src/analytics/historico.py` | Series históricas: snapshots as-of por día, resumen del período y movimientos |
 | `src/analytics/salud.py` | Salud de los extractores: cobertura por corrida, tendencia y diagnóstico por tienda |
@@ -1111,8 +1111,8 @@ búsqueda puntual desde el teléfono ya la cubre el bot.
 * **Es una foto, no una conexión.** Al cerrar cada corrida (junto a las alertas, solo si
   `generar_reporte_final`) `publicar_foto` arma `datos.json` y lo sube con el front compilado
   (`web/dist-movil`) como assets estáticos de un **Worker de Cloudflare** (`palta`, en
-  `palta.mtg-price-tracker.workers.dev`), protegido con **Cloudflare Access** (login por
-  correo). La app es una PWA instalable que solo lee ese archivo y dice siempre de cuándo es.
+  `palta.mtg-price-tracker.workers.dev`), protegido con **contraseña**. La app es una PWA
+  instalable que solo lee ese archivo y dice siempre de cuándo es.
 * **La foto se arma con las mismas funciones de las rutas** (`carrito`, `optimizador`,
   `ofertas_de_carta`, llamadas como funciones con un `CacheDatos` propio): es el mismo
   contrato JSON que consume el front, y la analítica sigue siendo la fuente única (Reglas #4).
@@ -1128,20 +1128,33 @@ búsqueda puntual desde el teléfono ya la cubre el bot.
   el front cambiando el segmento de la URL (`usarResolverImagen` en `web/src/api/cliente.ts`).
 * Medida el 2026-10-19 con la base real: 11 vistas, 89 cartas, **1,2 MB (95 KB comprimida)**,
   ~25 s de armado.
+* **La contraseña la pide el propio Worker** (`web/movil/worker.js`, HTTP Basic Auth: el cuadro
+  nativo del navegador), no Cloudflare Access: Access pidió registrar una tarjeta aunque el plan
+  sea gratis, y el usuario prefirió no hacerlo (2026-10-19). Decisiones:
+  - El script corre **antes** que los archivos (`assets.run_worker_first`); sin eso los archivos
+    se sirven directo y la contraseña no protege nada.
+  - Es el secret `CLAVE` del Worker. Va en `cloudflare.env` (`clave=`) y se sube en cada
+    publicación con `--secrets-file`, desde una carpeta temporal que se borra al terminar. Sin
+    `clave=` local no se toca el secret (sirve si se cargó en el panel). **Sin secret el Worker
+    responde 503 a todo**: mejor cerrado que abierto por olvido.
+  - Compara resúmenes SHA-256 byte a byte, en tiempo constante. El usuario del cuadro da igual.
+  - Es más débil que Access (una contraseña fija, sin límite de intentos): tiene que ser larga.
 * **Service worker con red primero** (`web/movil/publico/sw.js`): sin señal muestra la última
-  foto guardada y la app lo avisa (`X-Foto-Guardada`). Una navegación que rebota al login de
-  Access se entrega tal cual, sin cachearla; un `datos.json` que vuelve como HTML es la sesión
-  vencida y la app pide recargar. El manifest va con `crossorigin="use-credentials"`: detrás
-  de Access, sin la cookie, rebota al login y Chrome no ofrece instalar la app.
+  foto guardada y la app lo avisa (`X-Foto-Guardada`). **Con conexión no toca las
+  navegaciones**: es el navegador el que muestra el cuadro de la contraseña ante un 401, y una
+  respuesta que pasa por el service worker podría llegar como página de error sin cuadro. La
+  página para abrir sin señal se guarda al instalarlo y con cada foto nueva. Un `datos.json`
+  con 401 es que el navegador olvidó la contraseña, y la app pide recargar. El manifest va con
+  `crossorigin="use-credentials"`: sin credenciales da 401 y Chrome no ofrece instalar la app.
 * **Workers, no Pages, y sin `wrangler.jsonc`.** Se diseñó para Cloudflare Pages, pero el
   2026-10-19 Pages ya era parte de Workers: `wrangler pages project create` no solo creó el
   proyecto, sino que generó un `wrangler.jsonc`, registró el subdominio `workers.dev` de la
-  cuenta y **publicó la carpeta `publicacion_movil` sin Access y sin preguntar**. Por eso se
-  publica con `wrangler deploy --name --assets --compatibility-date`, todo por opciones: un
-  archivo de configuración en el repo wrangler lo encuentra subiendo carpetas y lo prefiere.
-  No volver a usar los comandos `wrangler pages`.
-* **Access va sobre `palta.mtg-price-tracker.workers.dev`, y las *Preview URLs* del Worker van
-  apagadas**: cada versión tendría una dirección propia que Access no cubre.
+  cuenta y **publicó la carpeta `publicacion_movil` sin protección y sin preguntar**. Por eso
+  `subir` genera la configuración (`configuracion_wrangler`) en una carpeta temporal y la pasa
+  con `--config`: un archivo de configuración en el repo wrangler lo encuentra subiendo
+  carpetas y lo usaría en cualquier comando. No volver a usar los comandos `wrangler pages`.
+* **Las *Preview URLs* van apagadas** (`preview_urls: false`): cada versión tendría una
+  dirección propia, y no hay motivo para tenerlas.
 * Se despliega con la sesión de `npm --prefix web exec -- wrangler login` o, si
   `cloudflare.env` lo trae, con un `api_token`. Sin
   `cloudflare.env` no publica nada (INFO); un fallo es ERROR y **no** marca la corrida como

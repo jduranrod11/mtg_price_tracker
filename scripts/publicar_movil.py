@@ -6,8 +6,9 @@ Publica a mano la foto del carrito para el móvil (la corrida lo hace sola al ce
     uv run scripts/publicar_movil.py --local      # solo deja la carpeta lista, sin subir
 
 Configuración: `cloudflare.env` en la raíz del proyecto (fuera de git), con
-`worker=` (el nombre del Worker donde se publica). Sin `api_token=` usa la
-sesión de `npm --prefix web exec -- wrangler login`. Ver `src/movil.py`.
+`worker=` (el nombre del Worker donde se publica) y `clave=` (la contraseña
+que pide el sitio). Sin `api_token=` usa la sesión de
+`npm --prefix web exec -- wrangler login`. Ver `src/movil.py`.
 """
 import argparse
 import shutil

@@ -102,10 +102,10 @@ describe('AppMovil', () => {
     expect(await screen.findByText('Precios viejos')).toBeInTheDocument()
   })
 
-  it('si Cloudflare responde con su página de login, pide recargar', async () => {
-    responder('<html>Sign in</html>', { 'Content-Type': 'text/html' })
+  it('si el navegador olvidó la contraseña, pide recargar para volver a ingresarla', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('Hace falta la contraseña.', { status: 401 })))
     renderizar(<AppMovil />)
-    expect(await screen.findByText(/sesión venció/)).toBeInTheDocument()
+    expect(await screen.findByText(/contraseña de nuevo/)).toBeInTheDocument()
   })
 })
 

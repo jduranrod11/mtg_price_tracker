@@ -31,8 +31,13 @@ Decisiones que conviene no deshacer:
 * **Workers con assets estáticos, no Cloudflare Pages.** Pages pasó a ser parte
   de Workers (2026-10-19): `wrangler pages project create` ya no solo crea el
   proyecto, sino que genera un `wrangler.jsonc` y **publica** lo que encuentre
-  sin preguntar. Se publica con `wrangler deploy` y todo por opciones (`--name`,
-  `--assets`), sin archivo de configuración en el repo.
+  sin preguntar. Se publica con `wrangler deploy` y una configuración generada
+  en una carpeta temporal, nunca un `wrangler.jsonc` en el repo.
+* **Protegida con contraseña en el propio Worker** (`web/movil/worker.js`, HTTP
+  Basic Auth), no con Cloudflare Access: Access exige registrar una tarjeta
+  aunque el plan sea gratis. La contraseña va en `cloudflare.env` (`clave=`) y
+  se sube como secret en cada publicación; el Worker corre antes que los
+  archivos (`run_worker_first`) y sin secret no sirve nada.
 """
 
 import json
@@ -40,6 +45,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -59,6 +65,8 @@ ARCHIVO_CONFIG = RAIZ_PROYECTO / "cloudflare.env"
 DIST_MOVIL = RAIZ_PROYECTO / "web" / "dist-movil"
 # Lo que se sube: el front compilado más `datos.json`. Se rehace en cada publicación.
 CARPETA_PUBLICACION = RAIZ_PROYECTO / "publicacion_movil"
+# El script del Worker: pide la contraseña antes de servir los archivos.
+SCRIPT_WORKER = RAIZ_PROYECTO / "web" / "movil" / "worker.js"
 ARCHIVO_DATOS = "datos.json"
 
 # Versión del formato de `datos.json`: el front la compara y avisa si no la conoce.
@@ -83,6 +91,9 @@ _URL_DESPLIEGUE = re.compile(r"https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev")
 @dataclass(frozen=True)
 class ConfigCloudflare:
     worker: str
+    # La contraseña del sitio. Sin ella no se toca el secret del Worker: sirve si
+    # ya se cargó en el panel, y si no, el Worker no entrega nada.
+    clave: Optional[str] = None
     # Opcionales: sin ellos wrangler usa la sesión de `wrangler login`.
     api_token: Optional[str] = None
     account_id: Optional[str] = None
@@ -111,6 +122,7 @@ def leer_config(ruta: Path = ARCHIVO_CONFIG) -> Optional[ConfigCloudflare]:
         return None
     return ConfigCloudflare(
         worker=worker,
+        clave=datos.get("clave") or None,
         api_token=datos.get("api_token") or None,
         account_id=datos.get("account_id") or None,
     )
@@ -222,26 +234,48 @@ def _comando_wrangler() -> List[str]:
     return [npx, "--no-install", "wrangler"]
 
 
+def configuracion_wrangler(carpeta: Path, config: ConfigCloudflare) -> dict:
+    """La configuración del Worker: el script con la contraseña delante de los archivos."""
+    return {
+        "name": config.worker,
+        "main": str(SCRIPT_WORKER),
+        "compatibility_date": FECHA_COMPATIBILIDAD,
+        "workers_dev": True,
+        # Cada versión tendría además su propia URL de vista previa; no se usan.
+        "preview_urls": False,
+        "assets": {
+            "directory": str(carpeta),
+            "binding": "ASSETS",
+            # Sin esto los archivos se sirven directo y el script no protege nada.
+            "run_worker_first": True,
+        },
+    }
+
+
 def subir(carpeta: Path, config: ConfigCloudflare) -> Optional[str]:
-    """Despliega `carpeta` como assets estáticos del Worker. Devuelve su URL, si wrangler la informa."""
-    # Todo por opciones y sin `wrangler.jsonc`: con un archivo de configuración
-    # en el repo, wrangler lo encuentra subiendo carpetas y lo usa en vez de esto.
-    comando = _comando_wrangler() + [
-        "deploy",
-        "--name", config.worker,
-        "--assets", str(carpeta),
-        "--compatibility-date", FECHA_COMPATIBILIDAD,
-    ]
+    """Despliega `carpeta` en el Worker, detrás de su contraseña. Devuelve su URL, si wrangler la informa."""
     entorno = dict(os.environ, WRANGLER_SEND_METRICS="false", CI="true")
     if config.api_token:
         entorno["CLOUDFLARE_API_TOKEN"] = config.api_token
     if config.account_id:
         entorno["CLOUDFLARE_ACCOUNT_ID"] = config.account_id
 
-    resultado = subprocess.run(
-        comando, cwd=RAIZ_PROYECTO / "web", env=entorno, capture_output=True,
-        text=True, encoding="utf-8", errors="replace", timeout=SEGUNDOS_PUBLICAR,
-    )
+    # La configuración (y la contraseña, si va) se escriben en una carpeta
+    # temporal que se borra al terminar: un `wrangler.jsonc` en el repo,
+    # wrangler lo encontraría solo y lo usaría en cualquier otro comando.
+    with tempfile.TemporaryDirectory(prefix="mtg-movil-", ignore_cleanup_errors=True) as temporal:
+        ruta_config = Path(temporal) / "wrangler.json"
+        ruta_config.write_text(json.dumps(configuracion_wrangler(carpeta, config)), encoding="utf-8")
+        comando = _comando_wrangler() + ["deploy", "--config", str(ruta_config)]
+        if config.clave:
+            ruta_secretos = Path(temporal) / "secretos.json"
+            ruta_secretos.write_text(json.dumps({"CLAVE": config.clave}), encoding="utf-8")
+            comando += ["--secrets-file", str(ruta_secretos)]
+
+        resultado = subprocess.run(
+            comando, cwd=RAIZ_PROYECTO / "web", env=entorno, capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=SEGUNDOS_PUBLICAR,
+        )
     if resultado.returncode != 0:
         salida = (resultado.stderr or resultado.stdout).strip().splitlines()[-15:]
         raise RuntimeError("wrangler falló al publicar:\n" + "\n".join(salida))

@@ -8,6 +8,7 @@ Cloudflare (wrangler se reemplaza).
 import json
 import subprocess
 from datetime import date
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -133,9 +134,9 @@ def test_la_configuracion_exige_el_worker(tmp_path):
 
 def test_la_configuracion_lee_el_worker_y_el_token_opcional(tmp_path):
     ruta = tmp_path / "cloudflare.env"
-    ruta.write_text("# comentario\nworker='palta'\napi_token=secreto\n", encoding="utf-8")
+    ruta.write_text("# comentario\nworker='palta'\nclave=una clave larga\napi_token=secreto\n", encoding="utf-8")
     config = movil.leer_config(ruta)
-    assert config == movil.ConfigCloudflare(worker="palta", api_token="secreto", account_id=None)
+    assert config == movil.ConfigCloudflare(worker="palta", clave="una clave larga", api_token="secreto")
 
 
 def test_publicar_sin_configuracion_no_arma_nada(monkeypatch, engine):
@@ -167,8 +168,8 @@ def test_sin_front_compilado_preparar_lo_dice(tmp_path):
         movil.preparar_carpeta({}, destino=tmp_path / "pub", dist=tmp_path / "no-compilado")
 
 
-def test_subir_despliega_los_assets_en_el_worker_sin_archivo_de_configuracion(monkeypatch, tmp_path):
-    llamadas = []
+def test_subir_pone_la_contrasena_delante_de_los_archivos(monkeypatch, tmp_path):
+    vistos = {}
     # Salida real de wrangler 4.151 (2026-10-19).
     salida = (
         "Uploaded palta (5.94 sec)\n"
@@ -177,20 +178,48 @@ def test_subir_despliega_los_assets_en_el_worker_sin_archivo_de_configuracion(mo
     )
 
     def _run(comando, **kwargs):
-        llamadas.append((comando, kwargs))
+        # La configuración y el secret viven en una carpeta temporal que se borra
+        # al terminar: se leen mientras wrangler "corre".
+        config = Path(comando[comando.index("--config") + 1])
+        secretos = Path(comando[comando.index("--secrets-file") + 1])
+        vistos.update(
+            comando=comando, env=kwargs["env"], temporal=config.parent,
+            config=json.loads(config.read_text(encoding="utf-8")),
+            secretos=json.loads(secretos.read_text(encoding="utf-8")),
+        )
         return subprocess.CompletedProcess(comando, 0, stdout=salida, stderr="")
 
     monkeypatch.setattr(movil.shutil, "which", lambda nombre: f"C:/node/{nombre}.cmd")
     monkeypatch.setattr(movil.subprocess, "run", _run)
-    url = movil.subir(tmp_path, movil.ConfigCloudflare(worker="palta", api_token="t0k"))
+    url = movil.subir(tmp_path, movil.ConfigCloudflare(worker="palta", clave="ñandú", api_token="t0k"))
 
     assert url == "https://palta.mtg-price-tracker.workers.dev"
-    comando, kwargs = llamadas[0]
-    assert comando[:4] == ["C:/node/npx.cmd", "--no-install", "wrangler", "deploy"]
-    assert comando[comando.index("--name") + 1] == "palta"
-    assert comando[comando.index("--assets") + 1] == str(tmp_path)
-    assert "--compatibility-date" in comando
-    assert kwargs["env"]["CLOUDFLARE_API_TOKEN"] == "t0k"
+    assert vistos["comando"][:4] == ["C:/node/npx.cmd", "--no-install", "wrangler", "deploy"]
+    config = vistos["config"]
+    assert config["name"] == "palta"
+    assert config["main"] == str(movil.SCRIPT_WORKER)
+    # Sin run_worker_first los archivos se sirven directo y la contraseña no protege nada.
+    assert config["assets"] == {"directory": str(tmp_path), "binding": "ASSETS", "run_worker_first": True}
+    assert config["preview_urls"] is False
+    assert vistos["secretos"] == {"CLAVE": "ñandú"}
+    assert vistos["env"]["CLOUDFLARE_API_TOKEN"] == "t0k"
+    # Ni la configuración ni la contraseña quedan en disco.
+    assert not vistos["temporal"].exists()
+
+
+def test_sin_clave_local_no_se_toca_el_secret_del_worker(monkeypatch, tmp_path):
+    comandos = []
+    monkeypatch.setattr(movil.shutil, "which", lambda nombre: "npx")
+    monkeypatch.setattr(
+        movil.subprocess, "run",
+        lambda comando, **k: comandos.append(comando) or subprocess.CompletedProcess(comando, 0, stdout="", stderr=""),
+    )
+    movil.subir(tmp_path, movil.ConfigCloudflare(worker="palta"))
+    assert "--secrets-file" not in comandos[0]
+
+
+def test_el_script_del_worker_esta_donde_lo_busca_la_configuracion():
+    assert movil.SCRIPT_WORKER.exists()
 
 
 def test_si_wrangler_no_informa_la_url_igual_se_publica(monkeypatch, tmp_path):

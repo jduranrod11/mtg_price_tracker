@@ -40,13 +40,16 @@ export async function descargarFoto(ruta = './datos.json'): Promise<FotoDescarga
   try {
     respuesta = await fetch(ruta, { cache: 'no-cache' })
   } catch {
-    // Sin red y sin copia guardada, o Cloudflare Access pidiendo volver a entrar
-    // (el pedido rebota a otro dominio y el navegador lo corta).
-    throw new ErrorFoto('No se pudo bajar la foto. Revisa la conexión o recarga la página para volver a entrar.')
+    // Sin red y sin copia guardada.
+    throw new ErrorFoto('No se pudo bajar la foto. Revisa la conexión y vuelve a intentarlo.')
+  }
+  if (respuesta.status === 401) {
+    // El navegador olvidó la contraseña (`movil/worker.js`): al recargar la vuelve a pedir.
+    throw new ErrorFoto('Hace falta la contraseña de nuevo: recarga la página.')
   }
   if (!respuesta.ok) throw new ErrorFoto(`No se pudo bajar la foto (error ${respuesta.status}).`)
   if (!(respuesta.headers.get('Content-Type') ?? '').includes('json')) {
-    throw new ErrorFoto('La sesión venció: recarga la página para volver a entrar.')
+    throw new ErrorFoto('La respuesta no es la foto: recarga la página.')
   }
   const foto = (await respuesta.json()) as Foto
   if (foto.version !== VERSION_FOTO) {
