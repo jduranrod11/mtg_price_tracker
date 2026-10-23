@@ -25,30 +25,55 @@ con esa carta; dos en paralelo serían el doble de peticiones simultáneas contr
 las mismas tiendas, que es justo lo que el pipeline evita (Arquitectura #5).
 Lo que llega mientras tanto espera su turno en la cola de Telegram.
 
+**Responde con una imagen** (`src/imagenes_telegram.py`): la carta, la mejor
+compra en grande y las ofertas con su semáforo, más una leyenda corta y botones
+para ir a comprar, porque la imagen no lleva enlaces. Si dibujarla o mandarla
+falla, responde con el texto de siempre (`formatear_resultado`).
+
 El proceso lo mantiene vivo una tarea del Programador de tareas
 (`src/programacion.py`, `scripts/bot_telegram.py --instalar`).
 """
 import html
+import json
 import logging
 import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 import httpx
 import pandas as pd
+from PIL import Image
 
-from src.alertas import API_TELEGRAM, ConfigTelegram, _clp, _enlace, _recortar, leer_config
+from src.alertas import (
+    API_TELEGRAM,
+    ConfigTelegram,
+    _clp,
+    _corto,
+    _enlace,
+    _recortar,
+    _recortar_leyenda,
+    leer_config,
+    teclado,
+)
 from src.analytics.dolar_efectivo import EVAL_SIN_REFERENCIA, MOTIVO_IMPRESION
 from src.busqueda import (
-    MOTIVO_SIN_NUMERO,
     CartaNoEncontrada,
     ResultadoBusqueda,
     extraer,
     medir,
     registrar_busqueda,
     resolver_carta,
+)
+from src.imagenes_telegram import (
+    con_decimales,
+    dibujar_busqueda,
+    duracion,
+    imagen_de_busqueda,
+    impresion_corta,
+    referencias_ck,
+    separar_ofertas,
 )
 from src.db import (
     SessionLocal,
@@ -79,6 +104,8 @@ PAUSA_CONFLICTO = 60.0
 # Ofertas que se listan; el resto se cuenta. El mensaje es para el teléfono.
 MAXIMO_OFERTAS = 6
 MAXIMO_DUDOSAS = 3
+# Botones para ir a comprar bajo la imagen: la mejor y las que le siguen.
+MAXIMO_BOTONES = 3
 LARGO_MAXIMO_NOMBRE = 150
 # Un pedido más viejo que esto se respondió tarde (el equipo dormía) y se dice.
 MINUTOS_PEDIDO_ATRASADO = 5
@@ -127,8 +154,14 @@ class ClienteTelegram:
     def cerrar(self) -> None:
         self._cliente.close()
 
-    def _llamar(self, metodo: str, datos: dict) -> dict:
-        respuesta = self._cliente.post(f"/{metodo}", json=datos)
+    def _llamar(self, metodo: str, datos: dict, archivos: Optional[dict] = None) -> dict:
+        if archivos:
+            # Una foto va en multipart: los campos van como texto y los
+            # objetos (botones, a quién responde) como JSON.
+            campos = {k: v if isinstance(v, str) else json.dumps(v) for k, v in datos.items()}
+            respuesta = self._cliente.post(f"/{metodo}", data=campos, files=archivos)
+        else:
+            respuesta = self._cliente.post(f"/{metodo}", json=datos)
         if respuesta.status_code == 401:
             raise TokenInvalido("Telegram rechazó el token del bot (401): revisa `telegram.env`.")
         cuerpo = respuesta.json() if respuesta.headers.get("content-type", "").startswith("application/json") else {}
@@ -156,6 +189,18 @@ class ClienteTelegram:
         if responder_a is not None:
             datos["reply_parameters"] = {"message_id": responder_a, "allow_sending_without_reply": True}
         self._llamar("sendMessage", datos)
+
+    def enviar_foto(
+        self, chat_id, png: bytes, leyenda: str, botones: List[Tuple[str, str]],
+        responder_a: Optional[int] = None,
+    ) -> None:
+        datos: Dict = {"chat_id": str(chat_id), "caption": leyenda, "parse_mode": "HTML"}
+        marcado = teclado(botones)
+        if marcado:
+            datos["reply_markup"] = marcado
+        if responder_a is not None:
+            datos["reply_parameters"] = {"message_id": responder_a, "allow_sending_without_reply": True}
+        self._llamar("sendPhoto", datos, archivos={"photo": ("busqueda.png", png, "image/png")})
 
 
 # --- Qué pidió --------------------------------------------------------------
@@ -194,13 +239,7 @@ def _de(valor) -> str:
 
 
 def _impresion(o: pd.Series) -> str:
-    """"SLD EN/NM Foil": edición, idioma/estado y el acabado solo si es foil."""
-    idioma = {"Inglés": "EN", "Español": "ES"}.get(o["Idioma"], o["Idioma"])
-    partes = [str(o["Edicion"])] if isinstance(o["Edicion"], str) and o["Edicion"] else []
-    partes.append(f"{idioma}/{o['Estado']}")
-    if o["Acabado"] == "Foil":
-        partes.append("Foil")
-    return html.escape(" ".join(partes))
+    return html.escape(impresion_corta(o))
 
 
 def _linea_oferta(o: pd.Series, con_medida: bool) -> str:
@@ -227,7 +266,7 @@ def formatear_resultado(resultado: ResultadoBusqueda, pedido_hace_min: Optional[
         alcance = "cualquier impresión"
     partes = [f"🔎 <b>{html.escape(carta.nombre)}</b> — {alcance}"]
     if pedido_hace_min is not None and pedido_hace_min >= MINUTOS_PEDIDO_ATRASADO:
-        partes.append(f"<i>Pedida hace {_duracion(pedido_hace_min)}: el equipo no estaba despierto.</i>")
+        partes.append(f"<i>Pedida hace {duracion(pedido_hace_min)}: el equipo no estaba despierto.</i>")
     for error in resultado.errores:
         partes.append(f"⚠️ {html.escape(error)}")
 
@@ -236,10 +275,8 @@ def formatear_resultado(resultado: ResultadoBusqueda, pedido_hace_min: Optional[
         partes += ["", "Ninguna tienda la tiene en stock (EN/ES, NM/LP)."]
         return _recortar("\n".join(partes))
 
-    es_ck = df["Tienda"].str.contains("cardkingdom", case=False)
-    elegible = df["Elegible"].astype(bool)
-    locales = df[~es_ck]
-    candidatas = locales[elegible[~es_ck]].sort_values("Precio_Total_CLP")
+    partes_ofertas = separar_ofertas(resultado)
+    candidatas = partes_ofertas["candidatas"]
 
     mejor = resultado.mejor
     if mejor is not None:
@@ -267,48 +304,64 @@ def formatear_resultado(resultado: ResultadoBusqueda, pedido_hace_min: Optional[
         if len(candidatas) > MAXIMO_OFERTAS:
             partes.append(f"  … y {len(candidatas) - MAXIMO_OFERTAS} más")
 
-    dudosas = locales[locales["Motivo_Descarte"] == MOTIVO_SIN_NUMERO].sort_values("Precio_CLP")
+    dudosas = partes_ofertas["dudosas"]
     if not dudosas.empty:
         partes += ["", f"<b>Puede ser esta impresión ({len(dudosas)})</b> — sin número, abre el enlace"]
         partes += [_linea_oferta(o, con_medida=False) for _, o in dudosas.head(MAXIMO_DUDOSAS).iterrows()]
         if len(dudosas) > MAXIMO_DUDOSAS:
             partes.append(f"  … y {len(dudosas) - MAXIMO_DUDOSAS} más")
 
-    otras = locales[~elegible[~es_ck] & (locales["Motivo_Descarte"] != MOTIVO_SIN_NUMERO)]
+    otras = partes_ofertas["otras"]
     if not otras.empty:
         de_otra = int((otras["Motivo_Descarte"] == MOTIVO_IMPRESION).sum())
         detalle = f", {de_otra} de otra impresión" if de_otra else ""
         partes.append(f"<i>{len(otras)} oferta(s) más no compiten{detalle}.</i>")
 
-    # La más barata por acabado y estado: contra esa mide el benchmark.
-    ck = (
-        df[es_ck & elegible].sort_values("Precio_CLP")
-        .drop_duplicates(["Acabado", "Estado"]).sort_values(["Acabado", "Estado"])
-    )
-    if not ck.empty:
-        referencias = " · ".join(
-            f"{'Foil ' if o['Acabado'] == 'Foil' else ''}{o['Estado']} "
-            f"US${_decimal(o['Precio_CLP'] / resultado.tasa_usd_clp)}"
-            for _, o in ck.iterrows()
-        )
+    referencias = referencias_ck(resultado, partes_ofertas["ck"])
+    if referencias:
         partes += ["", f"<b>Card Kingdom</b>: {referencias}"]
     else:
         partes += ["", "<b>Card Kingdom</b>: sin precio para esta impresión."]
 
     fecha = resultado.benchmark_fecha.strftime("%d-%m") if resultado.benchmark_fecha else "sin pricelist"
-    partes.append(f"<i>Tasa {_decimal(resultado.tasa_usd_clp)} · pricelist de CK del {fecha}</i>")
+    partes.append(f"<i>Tasa {con_decimales(resultado.tasa_usd_clp)} · pricelist de CK del {fecha}</i>")
     return _recortar("\n".join(partes))
 
 
-def _decimal(valor: float) -> str:
-    """Dos decimales en formato chileno: 1234.5 -> "1.234,50"."""
-    return f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+def leyenda_busqueda(resultado: ResultadoBusqueda) -> str:
+    """El texto bajo la imagen: la respuesta en una línea, para leerla en la notificación."""
+    partes = [f"🔎 <b>{html.escape(resultado.carta.nombre)}</b>"]
+    mejor = resultado.mejor
+    if mejor is not None:
+        de = mejor.get("Dolar_Efectivo")
+        medida = f" · pagas {_clp(de)} por US$1" if de is not None and pd.notna(de) else ""
+        partes.append(
+            f"{_icono(mejor['Evaluación'])} {_clp(mejor['Precio_Total_CLP'])} en "
+            f"{_enlace(mejor['Tienda'], mejor.get('URL_Oferta'))}{medida}"
+        )
+    elif resultado.ofertas.empty:
+        partes.append("Ninguna tienda la tiene en stock.")
+    else:
+        partes.append("Ninguna oferta de esta impresión en las tiendas.")
+    return _recortar_leyenda("\n".join(partes))
 
 
-def _duracion(minutos: float) -> str:
-    if minutos < 60:
-        return f"{minutos:.0f} min"
-    return f"{minutos / 60:.1f} h".replace(".", ",")
+def botones_busqueda(resultado: ResultadoBusqueda) -> List[Tuple[str, str]]:
+    """(texto, url) para ir a comprar: la mejor compra primero y después las que
+    compiten, de la más barata en costo real hacia arriba."""
+    candidatas = separar_ofertas(resultado)["candidatas"]
+    mejor = resultado.mejor
+    if mejor is not None:
+        candidatas = pd.concat([mejor.to_frame().T, candidatas], ignore_index=True)
+    botones: List[Tuple[str, str]] = []
+    for _, o in candidatas.iterrows():
+        url = o.get("URL_Oferta")
+        if not (isinstance(url, str) and url.startswith("http")) or url in {u for _, u in botones}:
+            continue
+        botones.append((f"🛒 {_clp(o['Precio_Total_CLP'])} · {_corto(o['Tienda'])}", url))
+        if len(botones) == MAXIMO_BOTONES:
+            break
+    return botones
 
 
 # --- Atender un mensaje -----------------------------------------------------
@@ -339,15 +392,39 @@ def buscar_en_tiendas_activas(nombre: str) -> ResultadoBusqueda:
     return resultado
 
 
+def _responder_con_imagen(
+    telegram: ClienteTelegram, chat_id, resultado: ResultadoBusqueda, hace_min: Optional[float],
+    responder_a: Optional[int], portada: Callable[[ResultadoBusqueda], Optional[Image.Image]],
+) -> bool:
+    """Manda el resultado como imagen. False si no se pudo, para responder con texto."""
+    try:
+        png = dibujar_busqueda(resultado, portada(resultado), hace_min, MINUTOS_PEDIDO_ATRASADO)
+        telegram.enviar_foto(
+            chat_id, png, leyenda_busqueda(resultado), botones_busqueda(resultado), responder_a=responder_a,
+        )
+        return True
+    except TokenInvalido:
+        raise
+    except Exception as e:  # noqa: BLE001 — la respuesta sale igual, como texto
+        logger.error(f"Bot: no se pudo responder con imagen; va como texto: {e}", exc_info=True)
+        return False
+
+
 def atender(
     mensaje: dict,
     config: ConfigTelegram,
     telegram: ClienteTelegram,
     buscar: Callable[[str], ResultadoBusqueda] = buscar_en_tiendas_activas,
     ahora: Optional[datetime] = None,
+    portada: Optional[Callable[[ResultadoBusqueda], Optional[Image.Image]]] = None,
 ) -> None:
     """Responde un mensaje. Nunca levanta por culpa de la búsqueda: un error se
-    contesta y se anota, y el bot sigue con el siguiente."""
+    contesta y se anota, y el bot sigue con el siguiente.
+
+    `portada` baja la imagen de la carta (por defecto, `imagen_de_busqueda`);
+    existe para que las pruebas no salgan a Scryfall.
+    """
+    portada = portada or imagen_de_busqueda
     chat_id = (mensaje.get("chat") or {}).get("id")
     if str(chat_id) != str(config.chat_id):
         remitente = (mensaje.get("from") or {}).get("username") or "sin usuario"
@@ -370,6 +447,7 @@ def atender(
 
     logger.info(f"Bot: búsqueda de '{pedido.nombre}'.")
     inicio = time.monotonic()
+    resultado = None
     try:
         resultado = buscar(pedido.nombre)
         texto = formatear_resultado(resultado, hace_min)
@@ -380,8 +458,11 @@ def atender(
     except Exception as e:  # noqa: BLE001 — el bot no puede morir por una búsqueda
         logger.exception(f"Bot: falló la búsqueda de '{pedido.nombre}'.")
         texto = f"❌ Falló la búsqueda de <b>{html.escape(pedido.nombre)}</b>: {html.escape(type(e).__name__)}."
+    if resultado is None or not _responder_con_imagen(
+        telegram, chat_id, resultado, hace_min, id_mensaje, portada,
+    ):
+        telegram.enviar(chat_id, texto, responder_a=id_mensaje)
     logger.info(f"Bot: '{pedido.nombre}' respondida en {time.monotonic() - inicio:.0f} s.")
-    telegram.enviar(chat_id, texto, responder_a=id_mensaje)
 
 
 # --- El bucle ---------------------------------------------------------------
@@ -399,12 +480,13 @@ def escuchar(
     buscar: Callable[[str], ResultadoBusqueda] = buscar_en_tiendas_activas,
     vueltas: Optional[int] = None,
     dormir: Callable[[float], None] = time.sleep,
+    portada: Optional[Callable[[ResultadoBusqueda], Optional[Image.Image]]] = None,
 ) -> None:
     """Escucha y responde hasta que lo maten.
 
-    `vueltas` y `dormir` existen para las pruebas. El `offset` vive en memoria:
-    al arrancar se pide sin él, así que llega lo que Telegram retuvo mientras
-    el bot no corría, que es justo lo que se escribió con el equipo dormido.
+    `vueltas`, `dormir` y `portada` existen para las pruebas. El `offset` vive
+    en memoria: al arrancar se pide sin él, así que llega lo que Telegram
+    retuvo mientras el bot no corría, que es justo lo que se escribió con el equipo dormido.
     Un mensaje se confirma recién en el pedido siguiente, después de
     responderlo: si el proceso muere a mitad de una búsqueda, al volver la
     repite en vez de perderla.
@@ -449,7 +531,7 @@ def escuchar(
             mensaje = actualizacion.get("message")
             if mensaje:
                 try:
-                    atender(mensaje, config, telegram, buscar)
+                    atender(mensaje, config, telegram, buscar, portada=portada)
                 except TokenInvalido:
                     raise
                 except httpx.HTTPError as e:

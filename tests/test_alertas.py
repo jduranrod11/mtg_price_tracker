@@ -7,6 +7,8 @@ suite no toca la red.
 
 import json
 from datetime import date, timedelta
+from email import policy
+from email.parser import BytesParser
 
 import httpx
 import numpy as np
@@ -19,9 +21,12 @@ from src.alertas import (
     ConfigTelegram,
     ResumenCorrida,
     armar_alertas,
+    botones_corrida,
     enviar_telegram,
     formatear_mensaje,
     leer_config,
+    leyenda_corrida,
+    mandar_alerta,
 )
 
 
@@ -313,3 +318,141 @@ def test_un_rechazo_de_telegram_levanta():
     transporte = httpx.MockTransport(lambda r: httpx.Response(400, json={"ok": False, "description": "chat not found"}))
     with pytest.raises(RuntimeError, match="400"):
         enviar_telegram(ConfigTelegram("123:ABC", "42"), "hola", transporte=transporte)
+
+
+# --- La alerta como imagen --------------------------------------------------
+
+def _campos_multipart(request: httpx.Request) -> dict:
+    """Los campos de texto de un POST multipart, y el nombre del archivo si va uno."""
+    mensaje = BytesParser(policy=policy.default).parsebytes(
+        b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n" + request.content
+    )
+    campos = {}
+    for parte in mensaje.iter_parts():
+        nombre = parte.get_param("name", header="content-disposition")
+        archivo = parte.get_filename()
+        contenido = parte.get_payload(decode=True)
+        # httpx manda los campos en UTF-8 sin declararlo, que es lo que lee Telegram.
+        campos[nombre] = contenido.decode("utf-8") if archivo is None else (archivo, contenido)
+    return campos
+
+
+def _alertas_completas() -> Alertas:
+    serie = _serie(
+        (AYER, "Dark Deal", "paytowin.cl", 3900, 878, "🔴 Sobreprecio", None),
+        (HOY, "Dark Deal", "paytowin.cl", 2600, 592, "🟢 Conveniente", "https://paytowin.cl/dark-deal"),
+        (AYER, "Fog", "catlotus.cl", 400, 700, "🟢 Conveniente", None),
+        (HOY, "Fog", "catlotus.cl", 400, 700, "🟢 Conveniente", "https://catlotus.cl/fog"),
+        (AYER, "Mystic Remora", "gamequest.cl", 52000, 3400, "🔴 Sobreprecio", None),
+        (HOY, "Mystic Remora", "gamequest.cl", 16800, 1121, "🔴 Sobreprecio", "https://gamequest.cl/remora"),
+        (AYER, "Mutilate", "catlotus.cl", 950, 1610, "🔴 Sobreprecio", None),
+    )
+    salud = pd.DataFrame([
+        {"Tienda": "huntercardtcg.com", "Diagnostico": "caída", "Tendencia_Pct": -0.9},
+        {"Tienda": "reino-eldrazi.cl", "Diagnostico": "en baja", "Tendencia_Pct": -0.28},
+    ])
+    corrida = ResumenCorrida(
+        "20260915_120000", estado="ok", tiendas_pedidas=11, tiendas_con_datos=10, duracion_min=32.0,
+        benchmark_fecha=date(2026, 9, 1), tasa_usd_clp=950.0,
+    )
+    return armar_alertas(serie, salud, corrida, hoy=HOY, cartas_seguidas=4)
+
+
+def test_la_leyenda_dice_la_respuesta_y_lo_que_pide_hacer_algo():
+    leyenda = leyenda_corrida(_alertas_completas())
+
+    assert "🟢 2 cartas a buen precio hoy" in leyenda
+    assert "1 nueva a buen precio · 1 bajó · 1 se agotó desde el 14-09" in leyenda
+    assert "🚨 Tienda caída: huntercardtcg.com" in leyenda
+    assert "Card Kingdom tiene 14 días" in leyenda
+    # Lo crónico (una tienda en baja) va solo al pie de la imagen.
+    assert "reino-eldrazi" not in leyenda
+    assert len(leyenda) <= 1024
+
+
+def test_un_dia_sin_cambios_lo_dice_en_la_leyenda():
+    serie = _serie(
+        (AYER, "Fog", "catlotus.cl", 400, 700, "🟢 Conveniente", None),
+        (HOY, "Fog", "catlotus.cl", 400, 700, "🟢 Conveniente", None),
+    )
+    leyenda = leyenda_corrida(armar_alertas(serie, pd.DataFrame(), CORRIDA, hoy=HOY))
+    assert "🟢 1 carta a buen precio hoy" in leyenda
+    assert "Sin cambios desde el 14-09" in leyenda
+
+
+def test_los_botones_llevan_a_comprar_lo_nuevo_primero_y_al_carrito():
+    """La imagen no tiene enlaces: los botones son la forma de ir a comprar."""
+    botones = botones_corrida(_alertas_completas(), "https://palta.ejemplo.workers.dev")
+
+    assert botones == [
+        ("🛒 Dark Deal · $2.600", "https://paytowin.cl/dark-deal"),
+        ("🛒 Fog · $400", "https://catlotus.cl/fog"),
+        ("🛒 Mystic Remora · $16.800", "https://gamequest.cl/remora"),
+        ("📱 Abrir el carrito", "https://palta.ejemplo.workers.dev"),
+    ]
+    # Sin enlace no hay botón, y sin URL del móvil no hay carrito.
+    assert botones_corrida(armar_alertas(_serie(
+        (HOY, "Fog", "catlotus.cl", 400, 700, "🟢 Conveniente", None),
+    ), pd.DataFrame(), CORRIDA, hoy=HOY)) == []
+
+
+def test_la_alerta_va_como_foto_con_leyenda_y_botones():
+    recibido = {}
+
+    def manejador(request: httpx.Request) -> httpx.Response:
+        recibido['url'] = str(request.url)
+        recibido['campos'] = _campos_multipart(request)
+        return httpx.Response(200, json={"ok": True})
+
+    alertas = _alertas_completas()
+    como = mandar_alerta(
+        ConfigTelegram("123:ABC", "42"), alertas, "https://palta.ejemplo.workers.dev",
+        dibujar=lambda a: b"\x89PNG falsa", transporte=httpx.MockTransport(manejador),
+    )
+
+    assert como == "imagen"
+    assert recibido['url'] == "https://api.telegram.org/bot123:ABC/sendPhoto"
+    campos = recibido['campos']
+    assert campos['chat_id'] == "42" and campos['parse_mode'] == "HTML"
+    assert campos['photo'] == ("corrida.png", b"\x89PNG falsa")
+    assert campos['caption'] == leyenda_corrida(alertas)
+    teclado = json.loads(campos['reply_markup'])['inline_keyboard']
+    assert teclado[0] == [{"text": "🛒 Dark Deal · $2.600", "url": "https://paytowin.cl/dark-deal"}]
+    assert teclado[-1] == [{"text": "📱 Abrir el carrito", "url": "https://palta.ejemplo.workers.dev"}]
+
+
+def test_si_la_imagen_falla_la_alerta_sale_como_texto():
+    """La imagen no puede costar la alerta."""
+    metodos = []
+
+    def manejador(request: httpx.Request) -> httpx.Response:
+        metodos.append(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(200, json={"ok": True})
+
+    def dibujar_roto(alertas):
+        raise OSError("sin fuentes")
+
+    como = mandar_alerta(
+        ConfigTelegram("123:ABC", "42"), _alertas_completas(), dibujar=dibujar_roto,
+        transporte=httpx.MockTransport(manejador),
+    )
+    assert como == "texto"
+    assert metodos == ["sendMessage"]
+
+
+def test_si_telegram_rechaza_la_foto_la_alerta_sale_como_texto():
+    metodos = []
+
+    def manejador(request: httpx.Request) -> httpx.Response:
+        metodo = request.url.path.rsplit("/", 1)[-1]
+        metodos.append(metodo)
+        if metodo == "sendPhoto":
+            return httpx.Response(400, json={"ok": False, "description": "PHOTO_INVALID_DIMENSIONS"})
+        return httpx.Response(200, json={"ok": True})
+
+    como = mandar_alerta(
+        ConfigTelegram("123:ABC", "42"), _alertas_completas(), dibujar=lambda a: b"png",
+        transporte=httpx.MockTransport(manejador),
+    )
+    assert como == "texto"
+    assert metodos == ["sendPhoto", "sendMessage"]

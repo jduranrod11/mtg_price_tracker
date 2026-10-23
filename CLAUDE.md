@@ -26,7 +26,7 @@ uv run alembic upgrade head           # Migraciones de esquema
 uv run scripts/sembrar_catalogo.py    # Siembra inicial de wishlist y tasa (idempotente)
 uv run scripts/renovar_pase.py        # Renueva el pase de Cloudflare de Card Kingdom
 uv run scripts/programar_corrida.py   # Corrida diaria en el Programador de tareas (--estado, --quitar)
-uv run scripts/enviar_alertas.py      # Alertas por Telegram de la última corrida (--prueba, --ver)
+uv run scripts/enviar_alertas.py      # Alertas por Telegram de la última corrida (--prueba, --ver, --imagen a.png)
 uv run main.py --forzar               # Corre aunque haya una corrida `en_curso` (si se sabe que murió)
 uv run scripts/buscar_carta.py "Dwight Schrute, Hay King"  # Una carta en todas las tiendas, sin wishlist ni base
 uv run scripts/bot_telegram.py --instalar  # Bot que busca la carta que se le escribe (--estado, --quitar)
@@ -79,6 +79,7 @@ exactamente el mismo `main.py` como subproceso.
 | `scripts/programar_corrida.py` | Consola de la corrida diaria; la lógica está en `src/programacion.py` |
 | `src/programacion.py` | Tarea diaria del Programador de tareas (PowerShell) y su ejecutor con log propio |
 | `src/alertas.py` | Alertas por Telegram al cerrar la corrida: qué cambió contra el snapshot anterior |
+| `src/imagenes_telegram.py` | Las alertas y las respuestas del bot dibujadas como imagen (Pillow) |
 | `src/busqueda.py` | Búsqueda puntual de una carta en todas las tiendas, sin wishlist y sin escribir en la base |
 | `scripts/buscar_carta.py` | Consola de la búsqueda puntual (`--tienda`, `--todas`, `--canasta`) |
 | `src/bot_telegram.py` | Bot de Telegram: recibe el nombre de una carta y responde con la búsqueda puntual |
@@ -94,7 +95,7 @@ exactamente el mismo `main.py` como subproceso.
 | `src/movil.py` | La foto para el móvil: arma `datos.json` con las rutas de la API y la publica en un Worker de Cloudflare |
 | `scripts/publicar_movil.py` | Consola de la foto: publicarla a mano, compilando antes (`--compilar`) o sin subir (`--local`) |
 | `web/movil/` + `web/src/movil/` | La app del móvil (PWA de solo lectura): `index.html`, manifest, service worker e íconos; el código en `src/movil/` |
-| `cloudflare.env` | `worker=` donde se publica la foto, `clave=` (la contraseña del sitio) y, opcional, `api_token=` / `account_id=` (fuera de git, por máquina) |
+| `cloudflare.env` | `worker=` donde se publica la foto, `clave=` (la contraseña del sitio) y, opcional, `api_token=` / `account_id=` y `url=` (para el botón del carrito de una alerta mandada a mano) (fuera de git, por máquina) |
 | `src/analytics/dolar_efectivo.py` | Lógica de negocio del Dólar Efectivo (fuente única) |
 | `src/analytics/historico.py` | Series históricas: snapshots as-of por día, resumen del período y movimientos |
 | `src/analytics/salud.py` | Salud de los extractores: cobertura por corrida, tendencia y diagnóstico por tienda |
@@ -124,6 +125,10 @@ exactamente el mismo `main.py` como subproceso.
 * **Publicación al móvil:** `wrangler` (devDependency de `web/`) **solo** para subir la foto a
   un Worker de Cloudflare desde `src/movil.py`. Pide Node.js en la máquina que corre la corrida.
 * **Optimización:** `scipy` solo por `scipy.optimize.milp` (HiGHS), para el optimizador de pedido
+* **Imágenes de Telegram:** `Pillow` solo para dibujar las alertas y las respuestas del bot
+  (`src/imagenes_telegram.py`), con las fuentes de Windows (Segoe UI) y la Cinzel del front
+  (`web/node_modules/@fontsource/cinzel`, leída del `.woff`). Sin ellas cae a la fuente de
+  Pillow: fea, pero no se rompe
 * **Pruebas:** `pytest`
 * **Navegador:** `playwright` **solo** en `scripts/renovar_pase.py`, para mintear el pase de
   Cloudflare. Es su único uso legítimo en el repo y por eso la dependencia se queda; sigue
@@ -1032,6 +1037,32 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
       Telegram corta en 4.096. **El recorte es por líneas enteras**: cortar por caracteres
       partía una etiqueta `<a>` al medio y Telegram rechazaba el mensaje completo con 400, o
       sea que el aviso se perdía entero justo los días con más para contar.
+    * **El aviso va como imagen** (2026-10-22, `src/imagenes_telegram.py`) y el texto de arriba
+      quedó de respaldo. El usuario lo pidió porque el texto "no se entendía": todas las líneas
+      pesaban lo mismo, lo accionable (qué comprar) iba al final y la jerga ("DE $419", "lote",
+      "snapshot") no se explicaba. La imagen ordena por importancia: cuántas convienen con la
+      barra del semáforo, las mejores con su carta, qué cambió y al pie lo que no pide nada.
+      Decisiones que conviene no deshacer:
+      - **Una imagen no tiene enlaces**, así que va con una **leyenda corta** (lo que se lee en
+        la notificación, `leyenda_corrida`, tope de 1.024) y **botones con URL**
+        (`botones_corrida`): comprar las nuevas oportunidades y las mejores (hasta
+        `MAXIMO_BOTONES`, 3) y abrir el carrito del móvil.
+      - **El Dólar Efectivo se dice en palabras** ("pagas $419 por US$1") y la imagen explica
+        el umbral; la sigla no se entendía.
+      - **Lo crónico va al pie, chico.** Las tiendas *en baja* aparecían casi todos los días
+        (siete el 2026-10-22) y gastaban la atención; destacadas solo quedan la tienda caída y
+        el benchmark viejo, que piden hacer algo. Decisión del usuario.
+      - **Si la imagen no sale, sale el texto** (`mandar_alerta`): dibujar o mandar la foto que
+        falla deja un ERROR y manda `formatear_mensaje`. La alerta no se pierde por la imagen.
+      - **Pillow y no una captura de HTML con Chrome**: el bot corre sin consola y abrir un
+        navegador por búsqueda sería frágil; además Playwright solo vale en `renovar_pase.py`.
+        Tema oscuro fijo con los tokens del front, sin emojis (el semáforo son círculos), y a
+        escala 2 sobre 540 puntos (1.080 px de ancho), que Telegram muestra sin recomprimir.
+      - **La foto del móvil se publica antes que la alerta**, y su URL (la que informa wrangler)
+        es la del botón del carrito: así el botón abre los precios de esta corrida.
+      - Las imágenes de las cartas salen de `url_imagen` (mismo caché en disco que la app web)
+        y se bajan del CDN de Scryfall; una que no baja se dibuja como un hueco. Bajar las cinco
+        tarda ~5 s la primera vez.
 
 ## App web (`src/api/` + `web/`)
 
@@ -1155,6 +1186,9 @@ búsqueda puntual desde el teléfono ya la cubre el bot.
   carpetas y lo usaría en cualquier comando. No volver a usar los comandos `wrangler pages`.
 * **Las *Preview URLs* van apagadas** (`preview_urls: false`): cada versión tendría una
   dirección propia, y no hay motivo para tenerlas.
+* **Se publica antes que la alerta de Telegram**, y su URL es la del botón *Abrir el
+  carrito* de la alerta. Para una alerta mandada a mano (`enviar_alertas.py`) el botón sale
+  de `url=` en `cloudflare.env`, si está.
 * Se despliega con la sesión de `npm --prefix web exec -- wrangler login` o, si
   `cloudflare.env` lo trae, con un `api_token`. Sin
   `cloudflare.env` no publica nada (INFO); un fallo es ERROR y **no** marca la corrida como
@@ -1413,6 +1447,12 @@ proceso viejo. Decisiones que conviene no deshacer:
 * `escuchar()` baja a WARNING los loggers de los extractores (el avance por carta es ruido
   acá), y eso vale para todo el proceso: las pruebas lo neutralizan para no romper las que
   leen el avance del log.
+* **Responde con una imagen** (2026-10-22, `dibujar_busqueda`): la carta de Scryfall (la
+  impresión pedida, o la de la mejor compra), la mejor compra en grande con su semáforo y la
+  referencia de Card Kingdom, y las ofertas en tabla. Igual que la alerta: leyenda corta
+  (`leyenda_busqueda`), botones para ir a comprar (`botones_busqueda`, la mejor primero) y, si
+  la imagen falla, el texto de siempre (`formatear_resultado`). La imagen de la carta se baja
+  con `portada`, que las pruebas reemplazan para no salir a Scryfall.
 
 ## Base de datos y migraciones
 * Esquema en estrella: `fact_precios` (hechos) + `dim_cartas` / `dim_tiendas` (dimensiones).

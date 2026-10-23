@@ -415,7 +415,7 @@ def _generar_reporte_del_dia() -> None:
         logger.error(f"No se pudo generar el reporte de oportunidades: {e}", exc_info=True)
 
 
-def _enviar_alertas(run_id: str) -> None:
+def _enviar_alertas(run_id: str, url_movil: Optional[str] = None) -> None:
     """Avisa por Telegram lo que cambió con esta corrida (`src/alertas.py`).
 
     Igual que el reporte: un fallo acá no marca como fallida una extracción y
@@ -424,23 +424,24 @@ def _enviar_alertas(run_id: str) -> None:
     try:
         from src.alertas import enviar_alertas_de_corrida
 
-        enviar_alertas_de_corrida(engine, run_id)
+        enviar_alertas_de_corrida(engine, run_id, url_movil=url_movil)
     except Exception as e:
         logger.error(f"No se pudieron enviar las alertas por Telegram: {e}", exc_info=True)
 
 
-def _publicar_foto_movil() -> None:
+def _publicar_foto_movil() -> Optional[str]:
     """Publica en Cloudflare la foto del carrito para el móvil (`src/movil.py`).
 
     Igual que las alertas: un fallo acá no marca como fallida una corrida que ya
-    cargó bien. Sin `cloudflare.env` no publica nada.
+    cargó bien. Sin `cloudflare.env` no publica nada. Devuelve dónde quedó.
     """
     try:
         from src.movil import publicar_foto
 
-        publicar_foto(engine)
+        return publicar_foto(engine)
     except Exception as e:
         logger.error(f"No se pudo publicar la foto para el móvil: {e}", exc_info=True)
+        return None
 
 
 def _marcar_fallida(session: Session, run_id: str, corrida_abierta: bool) -> None:
@@ -549,8 +550,10 @@ def ejecutar_pipeline(
 
         if generar_reporte_final:
             _generar_reporte_del_dia()
-            _enviar_alertas(run_id)
-            _publicar_foto_movil()
+            # La foto va antes que la alerta: el botón "Abrir el carrito" de
+            # la alerta tiene que llevar a los precios de esta corrida.
+            url_movil = _publicar_foto_movil()
+            _enviar_alertas(run_id, url_movil)
 
     except (
         WishlistVacia, SinTiendasActivas, TasaCambioNoDisponible, BenchmarkNoDisponible,

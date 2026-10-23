@@ -19,9 +19,11 @@ from src.bot_telegram import (
     Pedido,
     TokenInvalido,
     atender,
+    botones_busqueda,
     escuchar,
     formatear_resultado,
     interpretar,
+    leyenda_busqueda,
 )
 from src.busqueda import (
     CartaNoEncontrada,
@@ -109,11 +111,24 @@ def test_interpretar(texto, pedido):
 # --- A quién se le responde --------------------------------------------------------
 
 class TelegramFalso:
-    def __init__(self):
+    def __init__(self, foto_rota=False):
         self.enviados = []
+        self.fotos = []
+        self.foto_rota = foto_rota
 
     def enviar(self, chat_id, texto, responder_a=None):
         self.enviados.append((chat_id, texto, responder_a))
+
+    def enviar_foto(self, chat_id, png, leyenda, botones, responder_a=None):
+        if self.foto_rota:
+            raise httpx.HTTPStatusError("400", request=None, response=None)
+        self.fotos.append((chat_id, png, leyenda, botones, responder_a))
+
+
+@pytest.fixture(autouse=True)
+def _sin_scryfall(monkeypatch):
+    """La imagen de la carta se baja de Scryfall: en la suite no hay red."""
+    monkeypatch.setattr("src.bot_telegram.imagen_de_busqueda", lambda resultado: None)
 
 
 def _mensaje(texto, chat_id=42, fecha=None):
@@ -149,9 +164,20 @@ def test_una_busqueda_avisa_y_despues_responde_con_el_resultado():
     atender(_mensaje("Dwight Schrute, Hay King"), CONFIG, telegram, buscar=buscar)
 
     assert pedidos == ["Dwight Schrute, Hay King"]
-    (_, aviso, _), (_, respuesta, responde_a) = telegram.enviados
+    [(_, aviso, _)] = telegram.enviados
     assert "Buscando" in aviso
-    assert responde_a == 7
+    [(chat_id, png, leyenda, _, responde_a)] = telegram.fotos
+    assert (chat_id, responde_a) == (42, 7)
+    assert png.startswith(b"\x89PNG")
+    assert "$35.850 en catlotus.cl" in leyenda
+
+
+def test_si_la_imagen_no_sale_responde_con_texto():
+    """La imagen no puede costar la respuesta."""
+    telegram = TelegramFalso(foto_rota=True)
+    atender(_mensaje("Dwight Schrute, Hay King"), CONFIG, telegram, buscar=lambda n: _resultado(REGISTROS_DWIGHT))
+
+    respuesta = telegram.enviados[-1][1]
     assert "Mejor compra" in respuesta and "catlotus.cl" in respuesta
 
 
@@ -210,6 +236,49 @@ def test_el_nombre_se_escapa():
     assert "R&amp;D&#x27;s &lt;Secret&gt; Lair" in formatear_resultado(resultado)
 
 
+def _resultado_con_enlaces() -> ResultadoBusqueda:
+    """Rhystic Study en tres tiendas, cada una con su enlace."""
+    carta = CartaResuelta(nombre="Rhystic Study")
+    registros = [
+        {"tienda_url": tienda, "carta_nombre": "Rhystic Study", "titulo_tienda": titulo,
+         "precio_clp": precio, "stock": 1, "url_oferta": url}
+        for tienda, titulo, precio, url in [
+            ("https://www.catlotus.cl", "Rhystic Study [Prophecy] - Inglés NM No Foil", 66000,
+             "https://www.catlotus.cl/rhystic-en"),
+            ("https://www.catlotus.cl", "Rhystic Study [Prophecy] - Español NM No Foil", 60000,
+             "https://www.catlotus.cl/rhystic-es"),
+            ("https://www.paytowin.cl", "Rhystic Study [Prophecy] - Inglés LP No Foil", 70000,
+             "https://www.paytowin.cl/rhystic"),
+            ("https://www.cardkingdom.com", "Rhystic Study [Prophecy] - EN NM No Foil", 90 * TASA, None),
+        ]
+    ]
+    df, _ = armar_ofertas(registros, carta, CONDICIONES)
+    df["Elegible"] = True
+    df["Motivo_Descarte"] = ""
+    mejor = calcular_benchmark_dolar_efectivo(df, TASA, canasta=6, tolerancia=0.15).iloc[0]
+    ofertas = dolar_efectivo_por_oferta(df, TASA, canasta=6, tolerancia=0.15)
+    return ResultadoBusqueda(carta, ofertas, mejor, TASA, date(2026, 9, 30))
+
+
+def test_los_botones_llevan_a_la_mejor_compra_primero():
+    """La preferida (inglesa NM) va primero aunque la española sea más barata."""
+    assert botones_busqueda(_resultado_con_enlaces()) == [
+        ("🛒 $66.000 · catlotus.cl", "https://www.catlotus.cl/rhystic-en"),
+        ("🛒 $60.000 · catlotus.cl", "https://www.catlotus.cl/rhystic-es"),
+        ("🛒 $70.000 · paytowin.cl", "https://www.paytowin.cl/rhystic"),
+    ]
+    # Una oferta sin enlace no tiene a dónde llevar.
+    assert botones_busqueda(_resultado(REGISTROS_DWIGHT)) == []
+
+
+def test_la_leyenda_es_la_respuesta_en_una_linea():
+    leyenda = leyenda_busqueda(_resultado_con_enlaces())
+    assert leyenda.startswith("🔎 <b>Rhystic Study</b>")
+    assert '$66.000 en <a href="https://www.catlotus.cl/rhystic-en">catlotus.cl</a>' in leyenda
+    assert "pagas $733 por US$1" in leyenda
+    assert "Ninguna tienda la tiene" in leyenda_busqueda(_resultado([]))
+
+
 # --- El bucle ------------------------------------------------------------------
 
 class TelegramMock:
@@ -221,7 +290,9 @@ class TelegramMock:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         metodo = request.url.path.rsplit("/", 1)[-1]
-        cuerpo = json.loads(request.content or b"{}")
+        # Las fotos van en multipart: se guarda el cuerpo crudo.
+        es_json = request.headers.get("content-type", "").startswith("application/json")
+        cuerpo = json.loads(request.content or b"{}") if es_json else request.content
         self.pedidos.append((metodo, cuerpo))
         if metodo == "getUpdates":
             lote = self.lotes.pop(0) if self.lotes else []
@@ -259,6 +330,18 @@ def test_responde_y_confirma_el_mensaje_en_el_pedido_siguiente():
     assert pedidos[1]["offset"] == 501
     assert pedidos[0]["timeout"] == 50
     assert [e["chat_id"] for e in mock.metodos("sendMessage")] == [42]
+
+
+def test_una_busqueda_se_responde_con_una_foto_que_cita_el_mensaje():
+    mock = TelegramMock([[{"update_id": 500, "message": _mensaje("Rhystic Study")}]])
+    _escuchar(mock, vueltas=1, buscar=lambda nombre: _resultado_con_enlaces())
+
+    [aviso] = mock.metodos("sendMessage")
+    assert "Buscando" in aviso["text"]
+    [foto] = mock.metodos("sendPhoto")
+    assert b'filename="busqueda.png"' in foto and b"\x89PNG" in foto
+    assert b'"message_id": 7' in foto  # responde citando el pedido
+    assert b"inline_keyboard" in foto and b"https://www.catlotus.cl/rhystic-en" in foto
 
 
 def test_un_error_de_red_espera_y_sigue():

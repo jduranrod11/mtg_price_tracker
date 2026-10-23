@@ -25,6 +25,12 @@ quedaba en dos líneas de tiendas.
 Cuando hoy ya hubo otra corrida, el mensaje lo dice: la serie es diaria, así
 que los cambios se miden igual contra ayer y pueden repetir lo ya avisado.
 
+**Va como imagen** (`src/imagenes_telegram.py`), con una leyenda corta y
+botones para comprar: el texto decía todo pero no se entendía, porque todas
+las líneas pesaban lo mismo. La imagen no lleva enlaces, y por eso los botones.
+El mensaje de texto (`formatear_mensaje`) sigue existiendo como respaldo: si
+dibujar o mandar la foto falla, se manda el texto y la alerta no se pierde.
+
 Nada de esto recalcula el indicador: la fuente sigue siendo
 `calcular_benchmark_dolar_efectivo` con los parámetros por defecto (canasta,
 tolerancia), que son los del ranking cuando nadie movió los sliders.
@@ -39,10 +45,11 @@ Sin archivo no se manda nada y se anota como INFO: correr sin Telegram es un
 caso normal, no un error.
 """
 import html
+import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 import httpx
 import pandas as pd
@@ -98,6 +105,11 @@ MAXIMO_MEJORES = 5
 # cero porque el mínimo se repite con diferencias de pesos según qué copia quedó
 # primera, y decir "+1% sobre su mínimo" no informa nada.
 MARGEN_MINIMO = 0.02
+
+# Telegram corta la leyenda de una foto en 1024 caracteres.
+LARGO_MAXIMO_LEYENDA = 1000
+# Botones para comprar bajo la imagen. Más de tres ya es reproducir la lista.
+MAXIMO_BOTONES = 3
 
 ICONO_ESTADO = {"ok": "✅", "parcial": "⚠️", "fallida": "❌", "en_curso": "⏳"}
 
@@ -605,7 +617,109 @@ def formatear_mensaje(alertas: Alertas) -> str:
     return _recortar("\n".join(partes))
 
 
+def _resumen_cambios(alertas: Alertas) -> str:
+    """'1 nueva a buen precio · 3 bajaron desde el 21-10', o que no hubo cambios."""
+    m = alertas.mercado
+    if m.fecha_anterior is None:
+        return ""
+    conteos = [
+        (len(alertas.nuevas_oportunidades), "nueva a buen precio", "nuevas a buen precio"),
+        (len(alertas.bajas), "bajó", "bajaron"),
+        (len(alertas.vuelven), "volvió a tener oferta", "volvieron a tener oferta"),
+        (len(alertas.sin_oferta), "se agotó", "se agotaron"),
+    ]
+    partes = [f"{n} {uno if n == 1 else varios}" for n, uno, varios in conteos if n]
+    desde = f"desde el {_fecha_corta(m.fecha_anterior)}"
+    return f"{' · '.join(partes)} {desde}" if partes else f"Sin cambios {desde}"
+
+
+def leyenda_corrida(alertas: Alertas) -> str:
+    """El texto bajo la imagen: lo que se lee en la notificación, sin abrirla.
+
+    Por eso dice la respuesta (cuántas convienen) y lo que pide hacer algo; el
+    resto está en la imagen.
+    """
+    c, m = alertas.corrida, alertas.mercado
+    lineas = [f"🃏 <b>Corrida del {_fecha_corrida(c.ejecucion_id)}</b>"]
+    if m.hay_datos:
+        n = m.por_evaluacion.get(EVAL_CONVENIENTE, 0)
+        if n:
+            lineas.append(f"🟢 {n} carta{'s' if n != 1 else ''} a buen precio hoy")
+        else:
+            lineas.append("Ninguna carta a buen precio hoy")
+    cambios = _resumen_cambios(alertas)
+    if cambios:
+        lineas.append(cambios)
+    if alertas.tiendas_caidas:
+        lineas.append("🚨 Tienda caída: " + ", ".join(html.escape(t) for t in alertas.tiendas_caidas))
+    if alertas.dias_benchmark is not None and alertas.dias_benchmark > DIAS_BENCHMARK_VIEJO:
+        lineas.append(
+            f"📅 Card Kingdom tiene {alertas.dias_benchmark} días: renueva el pase desde <b>Actualizar</b>."
+        )
+    return _recortar_leyenda("\n".join(lineas))
+
+
+def botones_corrida(alertas: Alertas, url_movil: Optional[str] = None) -> List[Tuple[str, str]]:
+    """(texto, url) de los botones: comprar las mejores de hoy y abrir el carrito.
+
+    Primero las que cruzaron a conveniente hoy (son la noticia) y después las
+    mejores por Dólar Efectivo; solo las que la tienda publica con enlace.
+    """
+    candidatas = [df for df in (alertas.nuevas_oportunidades, alertas.mercado.mejores) if not df.empty]
+    botones: List[Tuple[str, str]] = []
+    vistas = set()
+    for _, fila in (pd.concat(candidatas, ignore_index=True) if candidatas else pd.DataFrame()).iterrows():
+        url = fila.get('URL_Oferta')
+        if fila['Carta'] in vistas or not (isinstance(url, str) and url.startswith("http")):
+            continue
+        vistas.add(fila['Carta'])
+        botones.append((f"🛒 {_corto(fila['Carta'])} · {_clp(fila['Precio_Total_CLP'])}", url))
+        if len(botones) == MAXIMO_BOTONES:
+            break
+    if url_movil:
+        botones.append(("📱 Abrir el carrito", url_movil))
+    return botones
+
+
+def _corto(texto, largo: int = 28) -> str:
+    """Un botón de Telegram corta el texto largo sin avisar; mejor cortarlo acá."""
+    texto = str(texto)
+    return texto if len(texto) <= largo else texto[: largo - 1].rstrip() + "…"
+
+
+def _recortar_leyenda(leyenda: str) -> str:
+    """La leyenda de una foto tiene su propio tope, más corto que el de un mensaje."""
+    lineas = leyenda.split("\n")
+    while len("\n".join(lineas)) > LARGO_MAXIMO_LEYENDA and len(lineas) > 1:
+        lineas.pop()
+    return "\n".join(lineas)
+
+
 # --- Envío ------------------------------------------------------------------
+
+def teclado(botones: List[Tuple[str, str]]) -> Optional[str]:
+    """Los botones como `reply_markup` de Telegram: uno por fila, con su URL."""
+    if not botones:
+        return None
+    return json.dumps({"inline_keyboard": [[{"text": texto, "url": url}] for texto, url in botones]})
+
+
+def enviar_foto(
+    config: ConfigTelegram, png: bytes, leyenda: str, botones: List[Tuple[str, str]], transporte=None,
+) -> None:
+    """Manda una imagen con su leyenda HTML y sus botones. Levanta si Telegram la rechaza."""
+    datos = {"chat_id": config.chat_id, "caption": leyenda, "parse_mode": "HTML"}
+    marcado = teclado(botones)
+    if marcado:
+        datos["reply_markup"] = marcado
+    with httpx.Client(base_url=API_TELEGRAM, timeout=60, transport=transporte) as cliente:
+        respuesta = cliente.post(
+            f"/bot{config.bot_token}/sendPhoto", data=datos,
+            files={"photo": ("corrida.png", png, "image/png")},
+        )
+    if respuesta.status_code != 200:
+        raise RuntimeError(f"Telegram respondió {respuesta.status_code}: {respuesta.text[:200]}")
+
 
 def enviar_telegram(config: ConfigTelegram, texto: str, transporte=None) -> None:
     """Manda un mensaje HTML al chat configurado. Levanta si Telegram lo rechaza.
@@ -627,12 +741,50 @@ def enviar_telegram(config: ConfigTelegram, texto: str, transporte=None) -> None
         raise RuntimeError(f"Telegram respondió {respuesta.status_code}: {respuesta.text[:200]}")
 
 
+def url_app_movil() -> Optional[str]:
+    """Dónde está publicada la foto para el móvil (`url=` de `cloudflare.env`), si se sabe."""
+    from src.movil import leer_config as leer_config_movil
+
+    config = leer_config_movil()
+    return config.url if config else None
+
+
+def mandar_alerta(
+    config: ConfigTelegram, alertas: Alertas, url_movil: Optional[str] = None,
+    dibujar: Optional[Callable[[Alertas], bytes]] = None, transporte=None,
+) -> str:
+    """Manda la alerta como imagen; si no se puede, como texto. Devuelve cómo salió.
+
+    La imagen es lo que se quiere mandar, pero no puede costar la alerta: si
+    dibujarla o mandarla falla, se manda el texto de siempre. Si también eso
+    falla (sin red), el error se propaga.
+    """
+    if dibujar is None:
+        # Import diferido: el módulo de imágenes importa este.
+        from src.imagenes_telegram import dibujar_corrida, imagenes_de_cartas
+
+        def dibujar(a: Alertas) -> bytes:
+            return dibujar_corrida(a, imagenes_de_cartas(a.mercado.mejores))
+
+    try:
+        png = dibujar(alertas)
+        enviar_foto(config, png, leyenda_corrida(alertas), botones_corrida(alertas, url_movil), transporte)
+        return "imagen"
+    except Exception as e:  # noqa: BLE001 — la alerta sale igual, como texto
+        logger.error(f"No se pudo mandar la alerta como imagen; va como texto: {e}", exc_info=True)
+    enviar_telegram(config, formatear_mensaje(alertas), transporte)
+    return "texto"
+
+
 def enviar_alertas_de_corrida(
     engine: Engine, ejecucion_id: str, config: Optional[ConfigTelegram] = None,
-    solo_con_novedades: bool = False,
-) -> Optional[str]:
-    """Arma y manda las alertas de una corrida. Devuelve el mensaje enviado, o
+    solo_con_novedades: bool = False, url_movil: Optional[str] = None,
+) -> Optional[Alertas]:
+    """Arma y manda las alertas de una corrida. Devuelve las alertas enviadas, o
     None si no había configuración (o no había novedades y no se quería ruido).
+
+    `url_movil` es la dirección de la foto recién publicada, para el botón del
+    carrito; sin ella se usa la de `cloudflare.env`, si la dice.
 
     Es lo que llama el pipeline al cerrar. Los errores se propagan: quien lo
     llama decide si tumban algo (el pipeline no deja que tumben la corrida).
@@ -647,12 +799,11 @@ def enviar_alertas_de_corrida(
         logger.info("Sin novedades para avisar por Telegram.")
         return None
 
-    mensaje = formatear_mensaje(alertas)
-    enviar_telegram(config, mensaje)
+    como = mandar_alerta(config, alertas, url_movil or url_app_movil())
     logger.info(
-        f"Alertas enviadas por Telegram: {len(alertas.nuevas_oportunidades)} oportunidad(es) "
+        f"Alertas enviadas por Telegram ({como}): {len(alertas.nuevas_oportunidades)} oportunidad(es) "
         f"nueva(s), {len(alertas.bajas)} baja(s), {len(alertas.vuelven)} con oferta nueva, "
         f"{len(alertas.sin_oferta)} sin oferta, sobre {alertas.mercado.cartas_con_oferta} "
         "carta(s) con oferta hoy."
     )
-    return mensaje
+    return alertas

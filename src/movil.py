@@ -97,6 +97,9 @@ class ConfigCloudflare:
     # Opcionales: sin ellos wrangler usa la sesión de `wrangler login`.
     api_token: Optional[str] = None
     account_id: Optional[str] = None
+    # Dónde queda publicada. Opcional: la corrida la saca de la salida de
+    # wrangler; sirve para el botón del carrito cuando la alerta se manda a mano.
+    url: Optional[str] = None
 
 
 def leer_config(ruta: Path = ARCHIVO_CONFIG) -> Optional[ConfigCloudflare]:
@@ -125,6 +128,7 @@ def leer_config(ruta: Path = ARCHIVO_CONFIG) -> Optional[ConfigCloudflare]:
         clave=datos.get("clave") or None,
         api_token=datos.get("api_token") or None,
         account_id=datos.get("account_id") or None,
+        url=datos.get("url") or None,
     )
 
 
