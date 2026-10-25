@@ -83,3 +83,55 @@ def test_idioma_se_emite_como_palabra_y_el_parser_lo_reconoce(idioma_api, palabr
 
     titulo = f"Sol Ring [3rd Edition] - {palabra} NM No Foil #269"
     assert parsear_atributos_carta(titulo)["idioma"] == codigo
+
+
+# --- Estado de la copia ------------------------------------------------------
+# Los códigos son los del front de Cat Lotus (0 NM, 1 SP, 2 MP, 3 HP, 4 DMG,
+# 5 ALT). Caso real del 2026-10-25: `Master of the Feast` de Journey into Nyx
+# viene con `state: 2` y la página la muestra MP; se cargaba como LP.
+
+from src.utils.parsers import parsear_atributos_carta  # noqa: E402
+
+
+@pytest.mark.parametrize("codigo, estado", [
+    (0, "NM"), (1, "LP"), (2, "MP"), (3, "HP"), (4, "DM"), ("2", "MP"),
+])
+def test_estado_con_la_tabla_del_sitio(codigo, estado):
+    assert CatLotusExtractor._estado(codigo) == estado
+
+
+@pytest.mark.parametrize("codigo", [5, 9, None, "x"])
+def test_estado_desconocido_o_alterada_se_descarta(codigo):
+    assert CatLotusExtractor._estado(codigo) is None
+
+
+@pytest.mark.parametrize("codigo, estado", [(0, "NM"), (1, "LP"), (2, "MP"), (3, "HP"), (4, "DM")])
+def test_el_titulo_armado_se_lee_con_el_mismo_estado(codigo, estado):
+    # El estado viaja dentro del título que arma el extractor y lo vuelve a leer el parser:
+    # "DMG" no lo reconocería y caería a NM.
+    titulo = f"Master of the Feast [Journey into Nyx] - Inglés {CatLotusExtractor._estado(codigo)} No Foil"
+    assert parsear_atributos_carta(titulo)["estado"] == estado
+
+
+def test_master_of_the_feast_mp_no_entra_como_lp():
+    import asyncio
+
+    import httpx
+
+    respuesta = {"totalPages": 1, "data": [{
+        "name": "Master of the Feast", "set_name": "Journey into Nyx", "collector_number": "",
+        "items": [
+            {"language": "eng", "quantity": 1, "state": 2, "foil": 0, "price_int": 4150},
+            {"language": "chi", "quantity": 3, "state": 0, "foil": 0, "price_int": 5500},
+        ],
+    }]}
+    transporte = httpx.MockTransport(lambda pedido: httpx.Response(200, json=respuesta))
+    extractor = CatLotusExtractor(delay_entre_peticiones=0)
+
+    async def buscar():
+        async with httpx.AsyncClient(transport=transporte) as cliente:
+            return await extractor._fetch_single_card(cliente, "https://www.catlotus.cl", "Master of the Feast")
+
+    titulos = [r["titulo_tienda"] for r in asyncio.run(buscar())]
+    assert "Master of the Feast [Journey into Nyx] - Inglés MP No Foil" in titulos
+    assert not any(" LP " in t for t in titulos)

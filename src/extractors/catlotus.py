@@ -2,7 +2,7 @@ import asyncio
 import httpx
 import urllib.parse
 import re
-from typing import List, Dict
+from typing import List, Dict, Optional
 from src.extractors.base import BaseExtractor
 from src.utils.logger import get_logger
 
@@ -33,6 +33,27 @@ class CatLotusExtractor(BaseExtractor):
         if "chi" in codigo or "zho" in codigo:
             return "Chino"
         return "Inglés"
+
+    # El código `state` de la API, con la tabla del propio front de Cat Lotus
+    # (chunk `5527-*.js`, leída el 2026-10-25): 0 NM, 1 SP, 2 MP, 3 HP, 4 DMG,
+    # 5 ALT. Antes se suponía 1 = NM y 2 = LP, corrido en uno: toda copia SP
+    # entraba como NM y toda MP como LP, así que competía en el ranking una copia
+    # que el pipeline no acepta (`Master of the Feast` de Journey into Nyx, MP en
+    # la página, cargada como EN/LP a $4.150). SP es el LP de nuestra escala; DMG
+    # va como "DM" porque es lo que reconoce `parsear_atributos_carta`.
+    ESTADOS = {0: "NM", 1: "LP", 2: "MP", 3: "HP", 4: "DM"}
+
+    @classmethod
+    def _estado(cls, codigo) -> Optional[str]:
+        """El estado en nuestra escala, o None si no se sabe (ALT, un código nuevo).
+
+        Un código desconocido se descarta en vez de caer a NM: suponer el mejor
+        estado es el error que este mapeo tenía.
+        """
+        try:
+            return cls.ESTADOS.get(int(codigo))
+        except (TypeError, ValueError):
+            return None
 
     async def _fetch_single_card(self, client: httpx.AsyncClient, tienda_url: str, carta_nombre: str) -> List[Dict]:
         termino_busqueda = re.split(r"[',\/]", carta_nombre)[0].strip()
@@ -87,10 +108,12 @@ class CatLotusExtractor(BaseExtractor):
                     es_foil = bool(item.get("foil", 0))
                     acabado = "Foil" if es_foil else "No Foil"
 
-                    estado_raw = str(item.get("state", "1"))
-                    if estado_raw == "2": estado = "LP"
-                    elif estado_raw in ["3", "4", "5"]: estado = "MP"
-                    else: estado = "NM"
+                    estado = self._estado(item.get("state"))
+                    if estado is None:
+                        logger.debug(
+                            f"Descartado '{nombre_db}' [{edicion}]: estado desconocido ({item.get('state')!r})."
+                        )
+                        continue
 
                     titulo_armado = f"{nombre_db} [{edicion}] - {idioma} {estado} {acabado}"
                     if numero_coleccionista:

@@ -330,6 +330,14 @@ hijo y el enlace y la edición de su ficha, que es la de SKU prefijo más largo 
 respuesta (`_ficha_de`). Sin ficha, queda el permalink propio, que en las otras WooCommerce
 es el correcto.
 
+**Cat Lotus declara el estado como un código** (`state`), y la tabla es la de su propio front
+(`ESTADOS` en el extractor, leída del chunk `5527-*.js` el 2026-10-25): 0 NM, 1 SP, 2 MP, 3 HP,
+4 DMG, 5 ALT. El mapeo anterior estaba corrido en uno (1 = NM, 2 = LP), así que toda copia SP
+entraba como NM y toda MP como LP: `Master of the Feast` de Journey into Nyx, MP en la página,
+competía en el ranking como EN/LP. SP es el LP de la escala del proyecto; DMG se escribe "DM"
+porque es lo que lee `parsear_atributos_carta`, y ALT o un código desconocido se descartan en vez
+de caer a NM. Si el sitio cambia la tabla, se vuelve a leer de ahí, no se adivina.
+
 **cartasmagicsur** tiene dos caminos muertos que conviene no volver a explorar. Su backend
 es Supabase, pero el cliente nunca consulta las cartas desde ahí (solo `customers`, `sets`
 y `events_public_view`) y su `robots.txt` declara `Disallow: /api/`: llegar a los precios
