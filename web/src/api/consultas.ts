@@ -22,6 +22,7 @@ import type {
   ParametrosCarrito,
   Renovacion,
   Tienda,
+  Whatsapp,
 } from './tipos'
 
 export const claves = {
@@ -85,6 +86,10 @@ export function useOptimizador(parametros: ParametrosCarrito, maxPedidos: number
     enabled: habilitado,
     placeholderData: (anterior) => anterior,
   })
+}
+
+export function useWhatsapp() {
+  return useQuery({ queryKey: ['whatsapp'], queryFn: () => api.get<Whatsapp>('/api/whatsapp') })
 }
 
 export function useReporte() {

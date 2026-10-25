@@ -6,14 +6,15 @@ import clsx from 'clsx'
 import { Clock, Download, Search, SlidersHorizontal, Tag } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 
-import { urlCatalogo, useCarrito, useEstado } from '../api/consultas'
+import { urlCatalogo, useCarrito, useEstado, useWhatsapp } from '../api/consultas'
 import { ErrorApi, urlImagen } from '../api/cliente'
-import type { CartaCarrito } from '../api/tipos'
+import type { CartaCarrito, CartaWhatsapp } from '../api/tipos'
 import { DetalleCarta } from '../componentes/DetalleCarta'
 import { FlujoDiario } from '../componentes/FlujoDiario'
 import { Optimizador } from '../componentes/Optimizador'
 import { Pedidos } from '../componentes/Pedidos'
-import { TONO_EVALUACION, TablaCarrito } from '../componentes/TablaCarrito'
+import { TONO_EVALUACION, TablaCarrito, type MarcaWhatsapp } from '../componentes/TablaCarrito'
+import { AvisoExportar } from '../componentes/Whatsapp'
 import { Aviso, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { Desplegable, SeleccionMultiple } from '../componentes/ui/desplegable'
 import { clp, entero, haceHoras, tiendaCorta } from '../lib/formato'
@@ -72,6 +73,13 @@ export function Mejores({ cartas, alElegir, carrusel = false }: {
       ))}
     </section>
   )
+}
+
+/** Carta → su mejor oferta en WhatsApp, para marcarla en el carrito. */
+export function marcasDeWhatsapp(cartas: CartaWhatsapp[] | undefined): Record<string, MarcaWhatsapp> {
+  const marcas: Record<string, MarcaWhatsapp> = {}
+  for (const c of cartas ?? []) marcas[c.carta] = { precio: c.mejor.precio, ahorro: c.ahorro }
+  return marcas
 }
 
 function Parametros() {
@@ -141,6 +149,8 @@ export function Comprar() {
   const [elegida, setElegida] = useState<CartaCarrito | null>(null)
   const [optimizando, setOptimizando] = useState(false)
   const busquedaDiferida = useDeferredValue(busqueda)
+  const whatsapp = useWhatsapp()
+  const marcasWhatsapp = useMemo(() => marcasDeWhatsapp(whatsapp.data?.cartas), [whatsapp.data])
 
   const visibles = useMemo(() => {
     const texto = busquedaDiferida.trim().toLowerCase()
@@ -157,6 +167,7 @@ export function Comprar() {
   return (
     <div className="space-y-5">
       {estado.data && <FlujoDiario estado={estado.data} />}
+      {estado.data?.whatsapp && <AvisoExportar grupos={estado.data.whatsapp} compacto />}
 
       {estado.data?.promociones.map((p) => (
         <p key={p.tienda} className="flex items-center gap-2 text-sm text-suave">
@@ -259,6 +270,7 @@ export function Comprar() {
             <Tarjeta className={carrito.isFetching ? 'min-w-0 opacity-70 transition' : 'min-w-0 transition'}>
               <TablaCarrito
                 cartas={visibles} tasa={datos.tasa} alElegir={setElegida} seleccionada={elegida?.carta ?? null}
+                whatsapp={marcasWhatsapp}
               />
             </Tarjeta>
             <div className="xl:sticky xl:top-20">

@@ -29,6 +29,12 @@ export function haceHoras(horas: number | null | undefined): string {
   return `hace ${Math.round(horas / 24)} días`
 }
 
+/** "hace 2 días" desde una marca ISO: la frescura de una publicación. */
+export function hace(iso: string | null | undefined, ahora: Date = new Date()): string {
+  if (!iso) return 'nunca'
+  return haceHoras((ahora.getTime() - new Date(iso).getTime()) / 3_600_000)
+}
+
 export function fechaCorta(iso: string | null | undefined): string {
   if (!iso) return '—'
   // Una fecha sola ("2026-10-04") es un día, no una marca UTC: no se convierte.

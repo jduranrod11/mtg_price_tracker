@@ -60,10 +60,10 @@ exactamente el mismo `main.py` como subproceso.
 | `src/db/models.py` | Modelos SQLAlchemy: estrella + tablas de configuración |
 | `src/api/app.py` | App web (FastAPI): arma la API y sirve el front compilado (`web/dist`) |
 | `src/api/cache.py` | Caché de lo que la API lee, invalidado por `PRAGMA data_version` y precalentado |
-| `src/api/rutas/*.py` | Una ruta por área: `operacion` (estado, corrida, pase), `mercado` (carrito, ofertas, optimizador), `evolucion`, `busqueda`, `ajustes`, `imagenes` |
+| `src/api/rutas/*.py` | Una ruta por área: `operacion` (estado, corrida, pase), `mercado` (carrito, ofertas, optimizador), `evolucion`, `busqueda`, `ajustes`, `imagenes`, `whatsapp` |
 | `src/api/serializar.py` | De DataFrame a JSON (NaN, numpy, marcas de tiempo) |
 | `scripts/servidor.py` | Levanta la app web en 127.0.0.1 (`--abrir`, `--compilar`, `--puerto`) |
-| `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Evolución, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
+| `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Evolución, WhatsApp, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
 | `marca/` | Logo: el medallón (`medallon.svg`, y `medallon-1024.png` para la foto del bot). El sello chico es `web/public/sello.svg` |
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
 | `src/runner.py` | Dispara y vigila el pipeline y el asistente del pase como subprocesos (para la app web) |
@@ -1269,6 +1269,16 @@ Medido el 2026-10-25 sobre una semana de un grupo: 24 listas de venta con precio
   poder escribirle desde la app del PC (`contacto`, enlace `wa.me`) y no viaja a la foto del móvil.
 * El cruce con la wishlist es el del filtro estricto (igualdad exacta, nombre completo o primera
   cara). Los tokens de la wishlist no calzan: las listas los nombran sin la marca " Token".
+* **En la app web es la pestaña *WhatsApp*** (`/api/whatsapp`, `src/api/rutas/whatsapp.py`): tus
+  cartas en venta (la oferta más barata de cada una, con las demás desplegables), cuánto se ahorra
+  contra la mejor tienda del carrito (supuestos por defecto, contra el **costo real** con entrega,
+  porque en WhatsApp se entrega en el metro), la impresión, **hace cuánto se publicó** y los botones
+  para ver la lista y escribirle al vendedor; al lado, los **mazos y lotes completos** con su precio
+  (monto del lote o factor × valor CK) y su valor en Card Kingdom. En el carrito, una carta que está
+  en venta en un grupo lleva la marca "WhatsApp $X" (verde si sale más barata), sin cambiar el
+  ranking. El recordatorio de exportar va en la portada y como un punto en la pestaña
+  (`/api/estado` → `whatsapp`). `privado=true` saca autor, contacto y texto del mensaje: es lo que
+  usa la foto del móvil.
 * Límites conocidos: las copias no declaran **idioma ni estado**; los binders de Moxfield
   (`/binders/`, uno medido: "a $200 cada una") no se leen; ManaBox no dice qué es su
   `boardCategory`, así que se toman todas sus cartas.

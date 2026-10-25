@@ -25,6 +25,7 @@ from pydantic import BaseModel
 from src.analytics import DIAS_BENCHMARK_VIEJO
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
+from src.api.rutas.whatsapp import estado_grupos
 from src.api.serializar import valor_json
 from src.db import cerrar_corridas_cortadas, corrida_en_curso, listar_tiendas, listar_wishlist, normalizar_url
 from src.extractors.cardkingdom import ARCHIVO_CLEARANCE, HORAS_VIDA_PASE, leer_pase
@@ -238,6 +239,8 @@ def estado(cache: CacheDatos = Depends(obtener_cache)) -> dict:
             "ultimo_resultado": tarea.ultimo_resultado,
         },
         "flujo": {"pase": paso_pase, "corrida": paso_corrida},
+        # Los grupos de WhatsApp que toca exportar antes de que sus mensajes se borren.
+        "whatsapp": [g for g in estado_grupos(cache) if g["exportar"]],
     }
 
 

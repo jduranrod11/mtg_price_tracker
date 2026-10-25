@@ -8,6 +8,7 @@ import { Ajustes } from './paginas/ajustes/Ajustes'
 import { Buscar } from './paginas/Buscar'
 import { Comprar } from './paginas/Comprar'
 import { Evolucion } from './paginas/Evolucion'
+import { WhatsApp } from './paginas/WhatsApp'
 
 export function crearClienteConsultas() {
   return new QueryClient({
@@ -33,6 +34,7 @@ export function Rutas() {
         <Route path="actualizar" element={<Actualizar />} />
         <Route path="buscar" element={<Buscar />} />
         <Route path="evolucion" element={<Evolucion />} />
+        <Route path="whatsapp" element={<WhatsApp />} />
         <Route path="ajustes/*" element={<Ajustes />} />
       </Route>
     </Routes>

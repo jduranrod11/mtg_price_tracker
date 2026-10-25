@@ -62,6 +62,8 @@ export interface Estado {
     pase: 'ok' | 'renovar' | 'renovando'
     corrida: 'ok' | 'recomendada' | 'en_curso'
   }
+  /** Grupos de WhatsApp que toca exportar antes de que se borren sus mensajes. */
+  whatsapp?: GrupoWhatsapp[]
 }
 
 export interface Pase {
@@ -394,4 +396,72 @@ export interface Comparacion {
     variacion: number | null
     cambio: 'baja' | 'alza' | 'nueva' | 'ya_no_esta' | 'igual'
   }[]
+}
+
+// --- Ofertas de WhatsApp (`/api/whatsapp`) ------------------------------------
+
+export interface GrupoWhatsapp {
+  grupo: string
+  importado: string
+  dias: number
+  /** Hasta cuándo alcanza: lo publicado después de la importación se borra a los 7 días. */
+  vence: string
+  exportar: boolean
+  perdiendo: boolean
+}
+
+export interface OfertaWhatsapp {
+  /** Factor × precio de CK de la impresión; null si el mensaje no dijo el factor. */
+  precio: number | null
+  factor: number | null
+  ck_usd: number | null
+  set_code: string | null
+  numero: string | null
+  foil: boolean
+  cantidad: number
+  publicada: string
+  lista: string | null
+  url: string
+  grupo: string
+  ahorro: number | null
+  /** Solo en la app del PC: en la foto del móvil no viajan datos de terceros. */
+  autor?: string
+  contacto?: string | null
+}
+
+export interface CartaWhatsapp {
+  carta: string
+  mazo: string | null
+  tienda: { tienda: string; precio_total: number | null; dolar_efectivo: number | null; url: string | null } | null
+  mejor: OfertaWhatsapp
+  ahorro: number | null
+  ofertas: OfertaWhatsapp[]
+}
+
+export interface MazoWhatsapp {
+  nombre: string | null
+  url: string
+  fuente: string
+  grupo: string
+  publicada: string
+  primera_vez: string
+  factor: number | null
+  precio_lote: number | null
+  precio: number | null
+  valor_ck_usd: number | null
+  cartas: number
+  error: string | null
+  autor?: string
+  contacto?: string | null
+  texto?: string | null
+}
+
+export interface Whatsapp {
+  cartas: CartaWhatsapp[]
+  mazos: MazoWhatsapp[]
+  listas: { en_venta: number; sueltas: number; mazos: number; sin_bajar: number; cartas: number }
+  grupos: GrupoWhatsapp[]
+  dias_vigencia: number
+  dias_aviso: number
+  dias_mensajes: number
 }

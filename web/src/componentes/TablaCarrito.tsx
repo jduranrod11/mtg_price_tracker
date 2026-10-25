@@ -24,6 +24,26 @@ export const TONO_EVALUACION = {
   sin_referencia: 'neutro',
 } as const
 
+/** La mejor oferta de la carta en los grupos de WhatsApp (ver `componentes/Whatsapp.tsx`). */
+export interface MarcaWhatsapp {
+  precio: number | null
+  ahorro: number | null
+}
+
+/** "WhatsApp $X": la carta también está en venta en un grupo, en verde si sale más barata. */
+export function InsigniaWhatsapp({ marca }: { marca: MarcaWhatsapp | undefined }) {
+  if (!marca) return null
+  const masBarata = (marca.ahorro ?? 0) > 0
+  return (
+    <Insignia
+      tono={masBarata ? 'bueno' : 'neutro'} className="cifra"
+      title={masBarata ? `En un grupo de WhatsApp sale ${clp(marca.ahorro)} más barata` : 'También en venta en un grupo de WhatsApp'}
+    >
+      WhatsApp {marca.precio !== null ? clp(marca.precio) : 'a consultar'}
+    </Insignia>
+  )
+}
+
 type Columna = 'dolar_efectivo' | 'precio_total' | 'carta' | 'vs_minimo' | 'ck_usd'
 
 function comparar(a: number | string | null, b: number | string | null, asc: boolean): number {
@@ -72,11 +92,13 @@ export function Impresion({ edicion, idioma, estado, acabado }: {
   )
 }
 
-export function TablaCarrito({ cartas, tasa, alElegir, seleccionada }: {
+export function TablaCarrito({ cartas, tasa, alElegir, seleccionada, whatsapp }: {
   cartas: CartaCarrito[]
   tasa: number
   alElegir: (carta: CartaCarrito) => void
   seleccionada: string | null
+  /** Carta → su mejor oferta en WhatsApp, si está en venta en algún grupo. */
+  whatsapp?: Record<string, MarcaWhatsapp>
 }) {
   const [orden, setOrden] = useState<{ columna: Columna; asc: boolean }>({ columna: 'dolar_efectivo', asc: true })
   const [vista, setVista] = useState<{ carta: CartaCarrito; x: number; y: number } | null>(null)
@@ -104,6 +126,7 @@ export function TablaCarrito({ cartas, tasa, alElegir, seleccionada }: {
                 <p className="truncate font-medium">{c.carta}</p>
                 <p className="truncate text-xs text-suave">{tiendaCorta(c.pedido)} · {c.idioma}/{c.estado}</p>
                 <p className="cifra text-sm">{clp(c.precio_total)}</p>
+                {whatsapp?.[c.carta] && <InsigniaWhatsapp marca={whatsapp[c.carta]} />}
               </div>
               <Insignia tono={TONO_EVALUACION[c.evaluacion]} className="cifra shrink-0 text-sm">
                 {c.dolar_efectivo !== null ? entero(c.dolar_efectivo) : ETIQUETA_EVALUACION[c.evaluacion]}
@@ -160,6 +183,7 @@ export function TablaCarrito({ cartas, tasa, alElegir, seleccionada }: {
                 <p className="truncate">
                   <Impresion edicion={c.edicion} idioma={c.idioma} estado={c.estado} acabado={c.acabado} />
                 </p>
+                {whatsapp?.[c.carta] && <InsigniaWhatsapp marca={whatsapp[c.carta]} />}
               </td>
               <td className="cifra px-3 py-2 text-right">
                 <p className="font-medium">{clp(c.precio_total)}</p>

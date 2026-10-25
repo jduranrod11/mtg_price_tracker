@@ -13,6 +13,7 @@ const SECCIONES = [
   { ruta: '/actualizar', etiqueta: 'Actualizar' },
   { ruta: '/buscar', etiqueta: 'Buscar carta' },
   { ruta: '/evolucion', etiqueta: 'Evolución' },
+  { ruta: '/whatsapp', etiqueta: 'WhatsApp' },
   { ruta: '/ajustes', etiqueta: 'Ajustes' },
 ]
 
@@ -25,6 +26,8 @@ function Logo() {
 export function Layout() {
   const { data: estado } = useEstado()
   const corriendo = estado && (estado.corrida.corriendo || estado.corrida_externa || estado.renovacion.corriendo)
+  // Un grupo de WhatsApp por exportar: sus mensajes se borran a los 7 días.
+  const exportar = (estado?.whatsapp?.length ?? 0) > 0
 
   return (
     <div className="min-h-screen">
@@ -51,6 +54,9 @@ export function Layout() {
               >
                 {s.etiqueta}
                 {s.ruta === '/actualizar' && corriendo && <RefreshCw className="ml-1.5 size-3.5 animate-spin text-acento" />}
+                {s.ruta === '/whatsapp' && exportar && (
+                  <span className="ml-1.5 size-1.5 rounded-full bg-medio" title="Hay chats por exportar" />
+                )}
               </NavLink>
             ))}
           </nav>
