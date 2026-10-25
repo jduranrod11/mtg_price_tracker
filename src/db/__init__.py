@@ -7,9 +7,12 @@ from .models import (
     Base,
     Busqueda,
     Carta,
+    CartaListaVenta,
     CorridaTienda,
     Ejecucion,
+    GrupoWhatsapp,
     HistorialPrecio,
+    ListaVenta,
     OfertaExcluida,
     OfertaImpresion,
     TasaCambio,
@@ -108,4 +111,11 @@ from .wishlist import (
     mazos_apagados,
     obtener_wishlist_activa,
     tipos_wishlist,
+)
+from .whatsapp import (
+    guardar_descarga,
+    guardar_publicaciones,
+    listar_grupos,
+    listas_publicadas_desde,
+    registrar_grupo,
 )

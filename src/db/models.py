@@ -586,3 +586,94 @@ class Busqueda(Base):
     __table_args__ = (
         Index('ix_fact_busqueda_creada', 'creada_utc'),
     )
+
+
+class GrupoWhatsapp(Base):
+    """Un grupo de WhatsApp de compra y venta, y cuándo se importó por última vez.
+
+    Los grupos no tienen API: se exporta el chat a mano desde el teléfono
+    ("Exportar chat", sin archivos) y se importa el `.txt` (`src/whatsapp.py`).
+    El grupo se reconoce por el nombre que WhatsApp pone en el archivo exportado.
+
+    `importado_utc` es la base del recordatorio de exportar: los grupos medidos
+    tienen **mensajes temporales de 7 días**, así que un mensaje publicado justo
+    después de una importación se pierde para siempre si la siguiente llega más
+    de una semana después (ver `src/analytics/whatsapp.py`).
+    """
+    __tablename__ = 'dim_grupo_whatsapp'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    nombre = Column(String, unique=True, nullable=False)
+    importado_utc = Column(DateTime(timezone=True), nullable=False)
+    # El mensaje más reciente del archivo: dice hasta cuándo llega lo importado.
+    ultimo_mensaje_utc = Column(DateTime(timezone=True), nullable=True)
+    mensajes = Column(Integer, nullable=False, default=0)
+
+
+class ListaVenta(Base):
+    """Una lista de cartas en venta publicada en un grupo (ManaBox o Moxfield).
+
+    Es una oferta de **otra forma** que las de las tiendas, y por eso no va a
+    `fact_precios`: el precio no viene por carta sino como un factor sobre Card
+    Kingdom ("CK750" = $750 por cada dólar de CK) o, en un mazo completo, como un
+    monto por el lote. Se identifica por su URL, que el vendedor republica casi a
+    diario: cada republicación actualiza `ultima_vez_utc`, que es la frescura de
+    la oferta, y el factor (el vendedor puede cambiarlo).
+
+    `tipo` separa las listas de cartas sueltas (`cartas`) de los mazos y lotes
+    que se venden enteros (`mazo`): una carta de un mazo completo no se puede
+    comprar sola, así que no compite con las tiendas.
+
+    `autor` es como WhatsApp nombra a quien publicó: un teléfono o un nombre de
+    contacto. Es un dato personal de un tercero: se muestra en la app del PC para
+    poder escribirle y **no** viaja a la foto del móvil.
+    """
+    __tablename__ = 'dim_lista_venta'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    url = Column(String, unique=True, nullable=False)
+    # manabox | moxfield
+    fuente = Column(String, nullable=False)
+    grupo_id = Column(Integer, ForeignKey('dim_grupo_whatsapp.id'), nullable=False)
+    autor = Column(String, nullable=False)
+    # cartas | mazo
+    tipo = Column(String, nullable=False)
+    # Pesos por dólar de Card Kingdom ("CK750"). NULL = el mensaje no lo dice.
+    factor_ck = Column(Float, nullable=True)
+    # Monto por el lote completo ("Precon Urza 70k"), solo en los mazos.
+    precio_clp = Column(Float, nullable=True)
+    # El texto del mensaje que la publicó, para entender la oferta sin abrir WhatsApp.
+    texto = Column(Text, nullable=True)
+    primera_vez_utc = Column(DateTime(timezone=True), nullable=False)
+    ultima_vez_utc = Column(DateTime(timezone=True), nullable=False)
+    # Lo que se supo al bajar la lista: su nombre, cuándo y si falló.
+    nombre = Column(String, nullable=True)
+    descargada_utc = Column(DateTime(timezone=True), nullable=True)
+    error = Column(String, nullable=True)
+
+    grupo = relationship("GrupoWhatsapp")
+
+
+class CartaListaVenta(Base):
+    """Las cartas de una lista en venta, tal como estaban en su última descarga.
+
+    Se reemplazan enteras en cada descarga: una carta que el vendedor sacó de la
+    lista es, casi siempre, una carta que ya vendió. `ck_usd` es el precio de
+    Card Kingdom de **esa** impresión y acabado que trae la propia lista
+    (ManaBox y Moxfield lo publican): es el que mira el vendedor al cobrar su
+    factor, así que es la mejor estimación de lo que se va a pagar.
+    """
+    __tablename__ = 'fact_carta_lista_venta'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    lista_id = Column(Integer, ForeignKey('dim_lista_venta.id', ondelete='CASCADE'), nullable=False)
+    carta_nombre = Column(String, nullable=False)
+    set_code = Column(String, nullable=True)
+    numero = Column(String, nullable=True)
+    foil = Column(Boolean, nullable=False, default=False)
+    cantidad = Column(Integer, nullable=False, default=1)
+    ck_usd = Column(Float, nullable=True)
+
+    __table_args__ = (
+        Index('ix_fact_carta_lista_venta_lista', 'lista_id'),
+    )

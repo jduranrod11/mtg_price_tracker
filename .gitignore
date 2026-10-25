@@ -58,3 +58,6 @@ publicacion_movil/
 cloudflare.env
 # Caché local de wrangler (aparece en web/ al publicar)
 .wrangler/
+
+# Exportaciones de WhatsApp: traen nombres y teléfonos de terceros
+chats_whatsapp/

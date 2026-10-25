@@ -31,6 +31,7 @@ uv run main.py --forzar               # Corre aunque haya una corrida `en_curso`
 uv run scripts/buscar_carta.py "Dwight Schrute, Hay King"  # Una carta en todas las tiendas, sin wishlist ni base
 uv run scripts/bot_telegram.py --instalar  # Bot que busca la carta que se le escribe (--estado, --quitar)
 uv run scripts/publicar_movil.py      # Publica a mano la foto para el móvil (--compilar, --local)
+uv run scripts/importar_whatsapp.py   # Importa los chats de chats_whatsapp/ (--estado, --sin-bajar)
 ```
 
 El front vive en `web/` y se maneja con Node (`npm`, desde esa carpeta):
@@ -93,6 +94,13 @@ exactamente el mismo `main.py` como subproceso.
 | `scripts/enviar_alertas.py` | Prueba el bot, o repite a mano el envío de una corrida |
 | `telegram.env` | `bot_token=` y `chat_id=` del bot (fuera de git, por máquina) |
 | `src/movil.py` | La foto para el móvil: arma `datos.json` con las rutas de la API y la publica en un Worker de Cloudflare |
+| `src/whatsapp.py` | Lee un chat exportado de WhatsApp y reconoce las listas en venta (rol, factor CK, mazo completo) |
+| `src/listas_venta.py` | Baja una lista de ManaBox o Moxfield con impresión, cantidad y precio de CK por carta |
+| `src/importar_whatsapp.py` | Importación completa de un chat: leer, guardar, bajar las listas y resumir |
+| `src/db/whatsapp.py` | Grupos, listas en venta y sus cartas (`dim_grupo_whatsapp`, `dim_lista_venta`, `fact_carta_lista_venta`) |
+| `src/analytics/whatsapp.py` | Las listas contra la wishlist y la mejor tienda, mazos completos y el recordatorio de exportar |
+| `scripts/importar_whatsapp.py` | Consola de la importación (`--estado`, `--sin-bajar`) |
+| `chats_whatsapp/` | Los chats exportados (fuera de git: nombres y teléfonos de terceros) |
 | `scripts/publicar_movil.py` | Consola de la foto: publicarla a mano, compilando antes (`--compilar`) o sin subir (`--local`) |
 | `web/movil/` + `web/src/movil/` | La app del móvil (PWA de solo lectura): `index.html`, manifest, service worker e íconos; el código en `src/movil/` |
 | `cloudflare.env` | `worker=` donde se publica la foto, `clave=` (la contraseña del sitio) y, opcional, `api_token=` / `account_id=` y `url=` (para el botón del carrito de una alerta mandada a mano) (fuera de git, por máquina) |
@@ -1199,6 +1207,60 @@ búsqueda puntual desde el teléfono ya la cubre el bot.
 * `VERSION_FOTO` (Python) y su copia en `web/src/movil/foto.ts` tienen que coincidir; si el
   formato cambia, se suben las dos y la app pide recargar en vez de dibujar algo roto.
 
+## Ofertas de WhatsApp (`src/whatsapp.py` y compañía)
+
+Las cartas más baratas suelen estar en grupos de WhatsApp de compra y venta, no en las tiendas.
+Medido el 2026-10-25 sobre una semana de un grupo: 24 listas de venta con precio, 3.035 cartas, y
+17 de las 93 cartas activas de la wishlist aparecían, 16 de ellas por debajo de la mejor tienda.
+**Es una funcionalidad aparte del flujo normal** (decisión del usuario): no escribe en
+`fact_precios`, no compite en el carrito ni en el optimizador, y tiene sus propias tablas.
+
+* **Los chats se exportan a mano** ("Exportar chat", sin archivos, desde el teléfono). WhatsApp no
+  tiene API para leer grupos con una cuenta personal y las librerías no oficiales arriesgan que
+  baneen el número. Un tercer grupo bloquea la exportación (*privacidad avanzada del chat*) y queda
+  fuera. Los archivos van a `chats_whatsapp/`, fuera de git.
+* **Los grupos tienen mensajes temporales de 7 días**: lo que no se exporta en ese plazo se pierde.
+  Por eso existe el recordatorio (`estado_exportaciones`: aviso desde `DIAS_AVISO_EXPORTAR` = 4).
+* **Lo que se lee son enlaces a listas de ManaBox y Moxfield** (66 de 70 enlaces medidos; las
+  imágenes —256 de 549 mensajes— no). ManaBox es la más usada y no tiene API: su página es Astro y
+  trae la lista en los `props` de un `<astro-island>` (`[tipo, valor]`). Moxfield va por la misma
+  API y el mismo `curl_cffi` que `src/mazos.py`; de ahí se toman mazo principal, comandante y
+  compañeros, **no** el sideboard ni el maybeboard ("lo de sideboard está reservado").
+* **El precio casi nunca es por carta: es un factor sobre Card Kingdom** ("Vendo CK750" = $750 por
+  cada dólar de CK). Las dos fuentes traen el precio de CK de cada impresión y acabado, que es el que
+  mira el vendedor, así que el precio estimado es factor × ese CK, sin pasar por el pricelist propio
+  ni por la tasa. Un factor **es** un Dólar Efectivo medido contra el CK del vendedor.
+* **Reglas del parser** (fijadas con mensajes reales en `tests/test_whatsapp.py`):
+  - El rol (venta / cambio / busca) lo da la palabra clave más cercana **antes** del enlace; sin
+    ninguna, la primera después. "Vendo o cambio" es venta. Solo se guardan las de venta.
+  - El texto propio de un enlace es el que va desde el enlace anterior; si ahí no dice nada, el de
+    después. Si el mensaje entero no lo dice, los mensajes vecinos **del mismo autor** dentro de
+    `MINUTOS_ADYACENCIA` (15): es común mandar "Vendo a 800ck" y el enlace aparte.
+  - Con tramos ("800 CK, y sobre US$50 a CK 750") se toma el factor **más alto**, el de la carta suelta.
+  - **Mazos y lotes completos** (mazo, base, precon, lote, pack, o un monto en pesos sin factor) se
+    separan: se venden enteros. Un lote con monto propio ("Precon Urza 70k") no hereda el factor de
+    los otros enlaces del mensaje.
+  - Una lista se identifica por su URL; los vendedores la republican casi a diario. La publicación
+    más reciente manda (el factor puede cambiar), pero una republicación sin rol ni precio ("vengo
+    ck750", con la errata) no borra lo que ya se sabía.
+  - Las líneas del sistema se reconocen porque no tienen ": " tras el autor, **o** porque el "autor"
+    trae comillas: `created group "Compra y Venta Magic: The Gathering"` tiene un ": " en el nombre.
+  - La fecha se exporta en el formato del teléfono (`10/20/26, 09:06` medido): se detecta día o mes
+    primero por los números, y se acepta el reloj de 12 h con su espacio angosto (U+202F).
+* **Una lista no republicada en `DIAS_VIGENCIA` (7) deja de considerarse en venta.** Sus cartas se
+  reemplazan enteras en cada descarga: una carta que el vendedor sacó de la lista casi siempre está
+  vendida. Si la descarga falla, se conservan las de la vez anterior.
+* **Se baja solo lo del chat importado**, y no lo bajado hace menos de `HORAS_DESCARGA_FRESCA` (6),
+  con `PAUSA_ENTRE_LISTAS` (2 s) entre una y otra: importar dos grupos con vendedores en común no
+  baja dos veces la misma lista.
+* **El autor es un dato personal de un tercero** (teléfono o nombre de contacto). Se guarda para
+  poder escribirle desde la app del PC (`contacto`, enlace `wa.me`) y no viaja a la foto del móvil.
+* El cruce con la wishlist es el del filtro estricto (igualdad exacta, nombre completo o primera
+  cara). Los tokens de la wishlist no calzan: las listas los nombran sin la marca " Token".
+* Límites conocidos: las copias no declaran **idioma ni estado**; los binders de Moxfield
+  (`/binders/`, uno medido: "a $200 cada una") no se leen; ManaBox no dice qué es su
+  `boardCategory`, así que se toman todas sus cartas.
+
 ## Catálogo de cartas y convenciones de nombres
 El catálogo objetivo vive en la tabla **`dim_wishlist`** (`carta_nombre`, `mazo`, `activa`), no
 en el código: el pipeline la lee al arrancar con `obtener_wishlist_activa()` y aborta con
@@ -1542,6 +1604,7 @@ proceso viejo. Decisiones que conviene no deshacer:
   `ultima_corrida_programada.log`, `ultima_renovacion.log`, `cache_imagenes.json`, HTML de
   depuración, `publicacion_movil/`, y en `web/` los builds `dist/` y `dist-movil/` y
   `node_modules/`). Van en `.gitignore`.
+  Tampoco `chats_whatsapp/`, que no se regenera pero trae nombres y teléfonos de terceros.
 
 ## Deuda conocida (actualizar al resolverla)
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
