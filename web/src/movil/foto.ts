@@ -2,7 +2,7 @@
 // vista precalculada por mazo. El móvil no tiene la API detrás, así que todo lo
 // que muestra viene de este archivo.
 
-import type { Carrito, Estado, OfertasCarta, Optimizacion } from '../api/tipos'
+import type { Carrito, Estado, OfertasCarta, Optimizacion, Whatsapp } from '../api/tipos'
 
 // Tiene que coincidir con `VERSION_FOTO` de `src/movil.py`.
 export const VERSION_FOTO = 1
@@ -25,6 +25,8 @@ export interface Foto {
   vistas: VistaFoto[]
   ofertas: Record<string, OfertasCarta>
   imagenes: Record<string, string>
+  /** Sin autor, contacto ni texto del mensaje. Ausente en fotos anteriores a WhatsApp. */
+  whatsapp?: Whatsapp | null
 }
 
 export interface FotoDescargada {

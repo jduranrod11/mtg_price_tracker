@@ -1167,6 +1167,15 @@ búsqueda puntual desde el teléfono ya la cubre el bot.
   el front cambiando el segmento de la URL (`usarResolverImagen` en `web/src/api/cliente.ts`).
 * Medida el 2026-10-19 con la base real: 11 vistas, 89 cartas, **1,2 MB (95 KB comprimida)**,
   ~25 s de armado.
+* **Las ofertas de WhatsApp van en la foto** (`whatsapp`, la misma `ofertas_whatsapp` de la API con
+  `privado=True`), **sin datos de terceros**: ni autor, ni teléfono, ni texto del mensaje (decisión
+  del usuario, 2026-10-25: desde el teléfono basta con saber que la carta está en venta). Hay una
+  prueba que busca el teléfono en el JSON entero. El móvil marca la carta en el carrito, muestra la
+  sección *En venta en WhatsApp* filtrada por el mazo de la vista (los mazos completos solo en
+  *Todo*) y el recordatorio de exportar, **recalculado contra la hora del teléfono**: la foto puede
+  tener un día y el plazo de los mensajes sigue corriendo. Las imágenes de esas cartas se resuelven
+  por la impresión que se vende. El campo es opcional: una foto anterior no rompe la app, así que
+  no hizo falta subir `VERSION_FOTO`.
 * **La contraseña la pide el propio Worker** (`web/movil/worker.js`, HTTP Basic Auth: el cuadro
   nativo del navegador), no Cloudflare Access: Access pidió registrar una tarjeta aunque el plan
   sea gratis, y el usuario prefirió no hacerlo (2026-10-19). Decisiones:

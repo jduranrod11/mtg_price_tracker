@@ -22,6 +22,10 @@ Decisiones que conviene no deshacer:
   ranking sin sliders movidos. Los ajustes del sistema (comisión, entrega,
   rechazos, mazos apagados) viajan dentro de la foto, con el retraso de una
   corrida.
+* **Las ofertas de WhatsApp viajan sin datos de terceros** (`ofertas_whatsapp`
+  con `privado=True`): ni quién publicó, ni su teléfono, ni el texto del
+  mensaje. Desde el teléfono basta con saber que la carta está en venta y
+  dónde está la lista; para escribirle al vendedor está la app del PC.
 * **Las imágenes van resueltas** (URL del CDN de Scryfall), porque allá no está
   `/api/imagen`. Se resuelve solo la versión `normal`; la `small` es la misma
   ruta con otro segmento y la deriva el front.
@@ -155,6 +159,7 @@ def armar_foto(engine: Engine, resolver_imagenes: bool = True) -> dict:
     from src.api.rutas.imagenes import url_imagen
     from src.api.rutas.mercado import carrito, ofertas_de_carta, optimizador
     from src.api.rutas.operacion import calcular_frescura, promociones_vigentes
+    from src.api.rutas.whatsapp import ofertas_whatsapp
 
     cache = CacheDatos(engine)
     try:
@@ -195,6 +200,19 @@ def armar_foto(engine: Engine, resolver_imagenes: bool = True) -> dict:
                 if clave not in imagenes:
                     imagenes[clave] = url_imagen(c["carta"], c["edicion"], "normal")
 
+        try:
+            whatsapp = ofertas_whatsapp(cache, privado=True)
+        except Exception as e:  # noqa: BLE001 — sin WhatsApp la foto igual sirve
+            logger.error(f"La foto va sin las ofertas de WhatsApp: {e}", exc_info=True)
+            whatsapp = None
+
+        if resolver_imagenes and whatsapp:
+            # La impresión que se vende en el grupo, que no siempre es la del carrito.
+            for c in whatsapp["cartas"]:
+                clave = f"{c['carta']}|{c['mejor']['set_code'] or ''}"
+                if clave not in imagenes:
+                    imagenes[clave] = url_imagen(c["carta"], c["mejor"]["set_code"], "normal")
+
         snapshot = cache.snapshot()
         return {
             "version": VERSION_FOTO,
@@ -207,6 +225,7 @@ def armar_foto(engine: Engine, resolver_imagenes: bool = True) -> dict:
             "vistas": vistas,
             "ofertas": ofertas,
             "imagenes": imagenes,
+            "whatsapp": whatsapp,
         }
     finally:
         cache.cerrar()

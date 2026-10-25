@@ -239,3 +239,26 @@ def test_si_wrangler_falla_se_levanta_con_su_salida(monkeypatch, tmp_path):
     )
     with pytest.raises(RuntimeError, match="Project not found"):
         movil.subir(tmp_path, movil.ConfigCloudflare(worker="palta"))
+
+
+def test_la_foto_lleva_whatsapp_sin_datos_de_terceros(engine):
+    from datetime import datetime, timedelta, timezone
+
+    from src.db.whatsapp import guardar_descarga, guardar_publicaciones, registrar_grupo
+    from src.listas_venta import CartaEnLista
+    from src.whatsapp import MANABOX, TIPO_CARTAS, Publicacion
+
+    ahora = datetime.now(timezone.utc)
+    with sessionmaker(bind=engine)() as s:
+        grupo = registrar_grupo(s, "Magic Chile", ahora, 10, ahora)
+        guardar_publicaciones(s, grupo, [Publicacion(
+            "https://manabox.app/decks/A", MANABOX, "+56 9 1234 5678", ahora - timedelta(days=1), "venta",
+            TIPO_CARTAS, 750.0, texto="Vendo CK750, escríbeme al +56 9 1234 5678")])
+        guardar_descarga(s, 1, "Stock", [CartaEnLista("Defile", "dmu", "83", False, 1, 0.4)])
+
+    foto = movil.armar_foto(engine, resolver_imagenes=False)
+    (defile,) = foto["whatsapp"]["cartas"]
+    assert defile["carta"] == "Defile" and defile["mejor"]["precio"] == 300
+    # El teléfono del vendedor no viaja a Cloudflare: ni como autor, ni como contacto, ni en el texto.
+    assert "1234 5678" not in json.dumps(foto)
+    assert "56912345678" not in json.dumps(foto)

@@ -5,18 +5,19 @@
 
 import { useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Clock, Info, RefreshCw, Search, Tag, WifiOff } from 'lucide-react'
+import { Clock, Info, MessageCircle, Package, RefreshCw, Search, Tag, WifiOff } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 
 import { usarResolverImagen } from '../api/cliente'
-import type { CartaCarrito } from '../api/tipos'
+import type { CartaCarrito, GrupoWhatsapp } from '../api/tipos'
 import { FichaCarta } from '../componentes/DetalleCarta'
 import { ResultadoOptimizacion } from '../componentes/Optimizador'
 import { Pedidos } from '../componentes/Pedidos'
 import { TablaCarrito } from '../componentes/TablaCarrito'
+import { AvisoExportar, CartasWhatsapp, MazosWhatsapp } from '../componentes/Whatsapp'
 import { Aviso, Cargando, PanelLateral, Tarjeta } from '../componentes/ui/base'
 import { clp, fechaCorta, fechaHora, haceHoras, tiendaCorta } from '../lib/formato'
-import { Kpi, Mejores } from '../paginas/Comprar'
+import { Kpi, Mejores, marcasDeWhatsapp } from '../paginas/Comprar'
 import { descargarFoto, horasDesde, nombreCorto, resolverImagenes, type Foto, type FotoDescargada } from './foto'
 
 // Desde cuántas horas los precios de la foto se anuncian como viejos. La corrida
@@ -85,6 +86,17 @@ function frescura(foto: Foto, ahora: Date) {
   return { horasDatos: ultima ? horasDesde(ultima, ahora) : null, atrasadas, benchmarkDias }
 }
 
+/**
+ * Los grupos por exportar, medidos contra la hora del teléfono y no contra la de
+ * la foto: la foto puede tener un día y el plazo de los mensajes sigue corriendo.
+ */
+function gruposAlDia(grupos: GrupoWhatsapp[], diasAviso: number, diasMensajes: number, ahora: Date): GrupoWhatsapp[] {
+  return grupos.map((g) => {
+    const dias = horasDesde(g.importado, ahora) / 24
+    return { ...g, dias, exportar: dias >= diasAviso, perdiendo: dias >= diasMensajes }
+  })
+}
+
 export function AppMovil() {
   const consulta = useQuery({
     queryKey: ['foto'],
@@ -127,6 +139,17 @@ export function AppMovil() {
   // "Hace cuánto" se mide desde la última descarga: volver a la app la repite y lo pone al día.
   const ahora = useMemo(() => new Date(consulta.dataUpdatedAt), [consulta.dataUpdatedAt])
   const fresca = foto ? frescura(foto, ahora) : null
+
+  const whatsapp = foto?.whatsapp ?? null
+  const marcasWhatsapp = useMemo(() => marcasDeWhatsapp(whatsapp?.cartas), [whatsapp])
+  // En la vista de un mazo, solo las cartas de ese mazo; los tokens no están en las listas.
+  const cartasWhatsapp = useMemo(() => {
+    const cartas = whatsapp?.cartas ?? []
+    if (!vista || vista.id === 'todo') return cartas
+    const delMazo = new Set(vista.carrito.cartas.map((c) => c.carta))
+    return cartas.filter((c) => delMazo.has(c.carta) || c.mazo === vista.etiqueta)
+  }, [whatsapp, vista])
+  const masBaratas = cartasWhatsapp.filter((c) => (c.ahorro ?? 0) > 0).length
 
   return (
     <div className="min-h-screen pb-[env(safe-area-inset-bottom)]">
@@ -200,6 +223,12 @@ export function AppMovil() {
                 <span>Sin actualizarse hace más de 48 h: {fresca.atrasadas.map((t) => `${tiendaCorta(t.tienda)} (${haceHoras(t.horas)})`).join(', ')}.</span>
               </p>
             )}
+            {whatsapp && (
+              <AvisoExportar
+                grupos={gruposAlDia(whatsapp.grupos, whatsapp.dias_aviso, whatsapp.dias_mensajes, ahora)}
+                diasMensajes={whatsapp.dias_mensajes}
+              />
+            )}
             {foto.promociones.map((p) => (
               <p key={p.tienda} className="flex items-start gap-2 text-sm text-suave">
                 <Tag className="mt-0.5 size-4 shrink-0 text-acento" />
@@ -226,6 +255,13 @@ export function AppMovil() {
 
             <Mejores cartas={datos.cartas} alElegir={setElegida} carrusel />
 
+            {masBaratas > 0 && (
+              <a href="#whatsapp" className="flex items-center gap-2 text-sm text-bueno">
+                <MessageCircle className="size-4 shrink-0" />
+                {masBaratas} carta{masBaratas > 1 ? 's' : ''} más barata{masBaratas > 1 ? 's' : ''} en WhatsApp ↓
+              </a>
+            )}
+
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-tenue" />
@@ -245,10 +281,38 @@ export function AppMovil() {
             </div>
 
             <Tarjeta className="overflow-hidden">
-              <TablaCarrito cartas={visibles} tasa={datos.tasa} alElegir={setElegida} seleccionada={elegida?.carta ?? null} />
+              <TablaCarrito
+                cartas={visibles} tasa={datos.tasa} alElegir={setElegida} seleccionada={elegida?.carta ?? null}
+                whatsapp={marcasWhatsapp}
+              />
             </Tarjeta>
 
             <Pedidos carrito={datos} alOptimizar={() => setOptimizando(true)} />
+
+            {whatsapp && (cartasWhatsapp.length > 0 || whatsapp.mazos.length > 0) && (
+              <section id="whatsapp" className="scroll-mt-28 space-y-3">
+                <Tarjeta className="overflow-hidden">
+                  <header className="border-b border-borde px-3 py-2.5">
+                    <h2 className="flex items-center gap-2 font-semibold">
+                      <MessageCircle className="size-4" /> En venta en WhatsApp
+                    </h2>
+                    <p className="text-xs text-tenue">
+                      Factor × Card Kingdom de esa impresión. Idioma y estado, con el vendedor.
+                    </p>
+                  </header>
+                  <CartasWhatsapp cartas={cartasWhatsapp} />
+                </Tarjeta>
+                {vista.id === 'todo' && whatsapp.mazos.length > 0 && (
+                  <details className="overflow-hidden rounded-xl border border-borde bg-superficie">
+                    <summary className="flex cursor-pointer items-center gap-2 px-3 py-2.5 font-semibold">
+                      <Package className="size-4" /> Mazos y lotes completos
+                      <span className="cifra text-sm font-normal text-tenue">{whatsapp.mazos.length}</span>
+                    </summary>
+                    <div className="border-t border-borde"><MazosWhatsapp mazos={whatsapp.mazos} /></div>
+                  </details>
+                )}
+              </section>
+            )}
 
             <p className="flex items-start gap-2 pb-2 text-xs text-tenue">
               <Info className="mt-0.5 size-3.5 shrink-0" />

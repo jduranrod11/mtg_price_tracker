@@ -102,6 +102,31 @@ describe('AppMovil', () => {
     expect(await screen.findByText('Precios viejos')).toBeInTheDocument()
   })
 
+  it('marca la carta que está más barata en WhatsApp y recuerda exportar con la hora del teléfono', async () => {
+    const haceCinco = new Date(Date.now() - 5 * 86_400_000).toISOString()
+    const oferta = {
+      precio: 300, factor: 750, ck_usd: 0.4, set_code: 'dmu', numero: '83', foil: false, cantidad: 1,
+      publicada: new Date().toISOString(), lista: 'Stock', url: 'https://manabox.app/decks/A', grupo: 'Magic Chile', ahorro: 400,
+    }
+    responder(foto({
+      whatsapp: {
+        cartas: [{ carta: 'Defile', mazo: 'Sheoldred', tienda: null, mejor: oferta, ahorro: 400, ofertas: [oferta] }],
+        mazos: [],
+        listas: { en_venta: 1, sueltas: 1, mazos: 0, sin_bajar: 0, cartas: 1 },
+        // En la foto decía "al día"; la app lo mide de nuevo contra la hora del teléfono.
+        grupos: [{ grupo: 'Magic Chile', importado: haceCinco, dias: 0, vence: haceCinco, exportar: false, perdiendo: false }],
+        dias_vigencia: 7, dias_aviso: 4, dias_mensajes: 7,
+      },
+    }))
+    renderizar(<AppMovil />)
+    expect(await screen.findByText('Exporta el chat de «Magic Chile»')).toBeInTheDocument()
+    // En la lista angosta y en la tabla ancha (jsdom no aplica las media queries).
+    expect(screen.getAllByText('WhatsApp $300').length).toBeGreaterThan(0)
+    expect(screen.getByText(/1 carta más barata en WhatsApp/)).toBeInTheDocument()
+    // Sin contacto del vendedor en la foto: no hay botón para escribirle.
+    expect(screen.queryByTitle('Escribirle por WhatsApp')).not.toBeInTheDocument()
+  })
+
   it('si el navegador olvidó la contraseña, pide recargar para volver a ingresarla', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('Hace falta la contraseña.', { status: 401 })))
     renderizar(<AppMovil />)
