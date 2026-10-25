@@ -1219,8 +1219,20 @@ Medido el 2026-10-25 sobre una semana de un grupo: 24 listas de venta con precio
   tiene API para leer grupos con una cuenta personal y las librerías no oficiales arriesgan que
   baneen el número. Un tercer grupo bloquea la exportación (*privacidad avanzada del chat*) y queda
   fuera. Los archivos van a `chats_whatsapp/`, fuera de git.
+* **Se importan mandándole el archivo al bot de Telegram** (`atender_chat`), que lo guarda en
+  `chats_whatsapp/` con la fecha delante, lo importa y responde con las cartas de la wishlist en venta
+  y su ahorro contra la mejor tienda. Tiene que llegar **como archivo** (📎 → Archivo): si al
+  compartir desde WhatsApp Telegram ofrece *Importar chat*, copia los mensajes a un chat de Telegram
+  y al bot no le llega nada (le pasó al usuario el 2026-10-25). `scripts/importar_whatsapp.py` hace
+  lo mismo desde la consola sobre la carpeta.
 * **Los grupos tienen mensajes temporales de 7 días**: lo que no se exporta en ese plazo se pierde.
-  Por eso existe el recordatorio (`estado_exportaciones`: aviso desde `DIAS_AVISO_EXPORTAR` = 4).
+  Por eso existe el recordatorio, como el del pase de Card Kingdom: `estado_exportaciones` marca un
+  grupo desde `DIAS_AVISO_EXPORTAR` (4) días después de su última importación, y pasados los 7 dice
+  que ya se están borrando mensajes. Lo muestran la alerta de cada corrida (aviso destacado en la
+  imagen, línea en la leyenda), la respuesta del bot al importar otro grupo y la app web. La base es
+  `dim_grupo_whatsapp.importado_utc`, que solo avanza si el archivo es al menos tan reciente como lo
+  ya importado: reimportar uno viejo no hace creer que el grupo está al día. Un grupo que nunca se
+  importó no se recuerda: no se sabe que existe.
 * **Lo que se lee son enlaces a listas de ManaBox y Moxfield** (66 de 70 enlaces medidos; las
   imágenes —256 de 549 mensajes— no). ManaBox es la más usada y no tiene API: su página es Astro y
   trae la lista en los `props` de un `<astro-island>` (`[tipo, valor]`). Moxfield va por la misma
@@ -1506,6 +1518,10 @@ proceso viejo. Decisiones que conviene no deshacer:
     importar `src`, porque el logger toma `sys.stdout` al crearse y con `pythonw` es None.
   - Reinstalar (`--instalar`) detiene la instancia vieja y lanza la nueva: después de
     cambiar el código hay que hacerlo, o sigue corriendo el código anterior.
+* **También importa chats de WhatsApp**: un mensaje con documento `.txt`/`.zip` va a
+  `atender_chat` en vez de a la búsqueda (ver *Ofertas de WhatsApp*). Baja el archivo con
+  `getFile`, rechaza lo que no es `.txt`/`.zip` o pesa más de `MAXIMO_BYTES_CHAT` (10 MB) sin
+  bajarlo, y una `ExportacionInvalida` se contesta explicada.
 * `escuchar()` baja a WARNING los loggers de los extractores (el avance por carta es ruido
   acá), y eso vale para todo el proceso: las pruebas lo neutralizan para no romper las que
   leen el avance del log.

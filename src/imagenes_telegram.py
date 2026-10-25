@@ -44,6 +44,7 @@ from src.alertas import (
     _contexto_minimo,
     _fecha_corta,
     _momento_corrida,
+    aviso_exportar,
 )
 from src.analytics.dolar_efectivo import (
     EVAL_CONVENIENTE,
@@ -637,6 +638,9 @@ def dibujar_corrida(alertas: Alertas, imagenes: Optional[Dict[str, Optional[Imag
             lienzo, y, f"Los precios de Card Kingdom tienen {alertas.dias_benchmark} días. Renueva el "
                        "pase desde Actualizar en la app.", MEDIO, MEDIO_SUAVE,
         ) + 10
+    for e in alertas.whatsapp_por_exportar:
+        color, fondo = (MALO, MALO_SUAVE) if e["perdiendo"] else (MEDIO, MEDIO_SUAVE)
+        y = _aviso(lienzo, y, aviso_exportar(e), color, fondo) + 10
 
     y = lienzo.seccion(y, lambda yy: _hoy(lienzo, alertas, yy)) + 12
     if not alertas.mercado.mejores.empty:

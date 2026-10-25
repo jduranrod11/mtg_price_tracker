@@ -30,6 +30,12 @@ compra en grande y las ofertas con su semáforo, más una leyenda corta y botone
 para ir a comprar, porque la imagen no lleva enlaces. Si dibujarla o mandarla
 falla, responde con el texto de siempre (`formatear_resultado`).
 
+**También recibe los chats exportados de WhatsApp** (`src/importar_whatsapp.py`):
+se le manda el `.txt` (o `.zip`) de "Exportar chat" como **archivo**, y responde
+con las cartas de la wishlist que aparecieron en las listas en venta. Ojo: si en
+Telegram se elige *Importar chat*, los mensajes se copian a un chat de Telegram y
+al bot no le llega nada; hay que adjuntarlo con 📎 → Archivo.
+
 El proceso lo mantiene vivo una tarea del Programador de tareas
 (`src/programacion.py`, `scripts/bot_telegram.py --instalar`).
 """
@@ -58,6 +64,12 @@ from src.alertas import (
     teclado,
 )
 from src.analytics.dolar_efectivo import EVAL_SIN_REFERENCIA, MOTIVO_IMPRESION
+from src.analytics.whatsapp import (
+    DIAS_MENSAJES_TEMPORALES,
+    cargar_grupos,
+    estado_exportaciones,
+    grupos_por_exportar,
+)
 from src.busqueda import (
     CartaNoEncontrada,
     ResultadoBusqueda,
@@ -83,6 +95,8 @@ from src.db import (
     obtener_tasa_vigente,
     obtener_tiendas_activas,
 )
+from src.importar_whatsapp import ResumenImportacion, guardar_archivo, importar_chat
+from src.whatsapp import ExportacionInvalida
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -110,6 +124,11 @@ LARGO_MAXIMO_NOMBRE = 150
 # Un pedido más viejo que esto se respondió tarde (el equipo dormía) y se dice.
 MINUTOS_PEDIDO_ATRASADO = 5
 
+# Un chat exportado sin archivos pesa decenas de KB; un archivo de megas no lo es.
+MAXIMO_BYTES_CHAT = 10 * 1024 * 1024
+# Cartas de la wishlist que se listan al importar un chat; el resto se cuenta.
+MAXIMO_CARTAS_CHAT = 12
+
 # Loggers que en una búsqueda puntual son ruido: el avance por carta es para el
 # tablero de una corrida. Los WARNING (pase vencido, bloqueos) siguen saliendo.
 LOGGERS_SILENCIADOS = ("src.extractors", "src.pipeline", "src.db")
@@ -119,7 +138,10 @@ AYUDA = (
     "• <code>Sol Ring</code> — cualquier impresión\n"
     "• <code>Dwight Schrute, Hay King</code> — un nombre alternativo pide esa impresión\n"
     "• Acepto errores de tipeo: el nombre lo resuelve Scryfall.\n\n"
-    "Tarda entre medio minuto y un par de minutos. No agrega nada a la wishlist."
+    "Tarda entre medio minuto y un par de minutos. No agrega nada a la wishlist.\n\n"
+    "<b>Chats de WhatsApp</b>: en el grupo, ⋮ → Más → Exportar chat → <i>Sin archivos</i>, "
+    "guárdalo en el teléfono y mándamelo acá con 📎 → <i>Archivo</i>. Si Telegram ofrece "
+    "«Importar chat», no lo uses: eso copia los mensajes y a mí no me llega el archivo."
 )
 
 
@@ -178,6 +200,13 @@ class ClienteTelegram:
         if offset is not None:
             datos["offset"] = offset
         return self._llamar("getUpdates", datos).get("result", [])
+
+    def bajar_archivo(self, file_id: str) -> bytes:
+        """El contenido de un archivo que mandaron al bot (`getFile` y su descarga)."""
+        ruta = self._llamar("getFile", {"file_id": file_id})["result"]["file_path"]
+        respuesta = self._cliente.get(f"{API_TELEGRAM}/file/bot{self._config.bot_token}/{ruta}")
+        respuesta.raise_for_status()
+        return respuesta.content
 
     def enviar(self, chat_id, texto: str, responder_a: Optional[int] = None) -> None:
         datos = {
@@ -364,6 +393,104 @@ def botones_busqueda(resultado: ResultadoBusqueda) -> List[Tuple[str, str]]:
     return botones
 
 
+# --- Un chat de WhatsApp ---------------------------------------------------
+
+def _fecha_hora(momento: Optional[datetime]) -> str:
+    return momento.astimezone().strftime("%d-%m %H:%M") if momento else "—"
+
+
+def _ahorra(c: pd.Series) -> bool:
+    return pd.notna(c.get("Ahorro_CLP")) and c["Ahorro_CLP"] > 0
+
+
+def formatear_importacion(resumen: ResumenImportacion, por_exportar: List[dict]) -> str:
+    """El resultado de importar un chat: qué tenía y qué cartas de la wishlist están en venta."""
+    mazos = f", {resumen.mazos} de mazos completos" if resumen.mazos else ""
+    partes = [
+        f"📥 <b>{html.escape(resumen.grupo)}</b> importado",
+        f"{resumen.mensajes} mensajes, hasta el {_fecha_hora(resumen.ultimo_mensaje)}. "
+        f"{resumen.en_venta} lista(s) en venta ({resumen.nuevas} nueva(s)){mazos}.",
+    ]
+    if resumen.fallidas:
+        partes.append(f"⚠️ {len(resumen.fallidas)} lista(s) no se pudieron bajar (privadas o borradas).")
+
+    cartas = resumen.cartas
+    if cartas.empty:
+        partes += ["", "Ninguna carta de tu wishlist en estas listas."]
+    else:
+        partes += ["", f"<b>Tu wishlist en venta ({len(cartas)})</b> — "
+                       f"{resumen.mas_baratas} más barata(s) que la mejor tienda"]
+        for _, c in cartas.head(MAXIMO_CARTAS_CHAT).iterrows():
+            if pd.notna(c["Precio_CLP"]):
+                precio = f"{_clp(c['Precio_CLP'])} (CK{c['Factor_CK']:.0f})"
+            else:
+                precio = "precio a consultar"
+            if pd.notna(c.get("Precio_Tienda")):
+                tienda = f"tienda {_clp(c['Precio_Tienda'])}"
+                if _ahorra(c):
+                    tienda += f", ahorras {_clp(c['Ahorro_CLP'])}"
+            else:
+                tienda = "ninguna tienda la tiene"
+            icono = "🟢" if _ahorra(c) else "•"
+            partes.append(f"{icono} {_enlace(c['Carta'], c.get('URL'))} {precio} · {tienda}")
+        if len(cartas) > MAXIMO_CARTAS_CHAT:
+            partes.append(f"  … y {len(cartas) - MAXIMO_CARTAS_CHAT} más en la app")
+
+    for e in por_exportar:
+        partes += ["", f"💬 Falta exportar <b>{html.escape(e['grupo'])}</b>: se importó hace "
+                       f"{e['dias']:.0f} días y los mensajes se borran a los {DIAS_MENSAJES_TEMPORALES}."]
+    return _recortar("\n".join(partes))
+
+
+def importar_exportacion(nombre: str, contenido: bytes) -> Tuple[ResumenImportacion, List[dict]]:
+    """Guarda el archivo, lo importa y dice qué otros grupos faltan por exportar."""
+    guardar_archivo(nombre, contenido)
+    resumen = importar_chat(nombre, contenido)
+    pendientes = [
+        e for e in grupos_por_exportar(estado_exportaciones(cargar_grupos(engine)))
+        if e["grupo"] != resumen.grupo
+    ]
+    return resumen, pendientes
+
+
+def atender_chat(
+    mensaje: dict, telegram: "ClienteTelegram",
+    importar: Callable[[str, bytes], Tuple[ResumenImportacion, List[dict]]] = importar_exportacion,
+) -> None:
+    """Importa el chat de WhatsApp que llegó como archivo y responde con lo encontrado."""
+    chat_id = mensaje["chat"]["id"]
+    id_mensaje = mensaje.get("message_id")
+    documento = mensaje["document"]
+    nombre = documento.get("file_name") or "chat.txt"
+    if not nombre.lower().endswith((".txt", ".zip")):
+        telegram.enviar(
+            chat_id, "Ese archivo no es un chat exportado. Mándame el <code>.txt</code> (o <code>.zip</code>) "
+                     "de WhatsApp → Exportar chat → Sin archivos.", responder_a=id_mensaje,
+        )
+        return
+    if (documento.get("file_size") or 0) > MAXIMO_BYTES_CHAT:
+        telegram.enviar(
+            chat_id, "El archivo es demasiado grande para un chat sin archivos: al exportar elige "
+                     "<i>Sin archivos</i>.", responder_a=id_mensaje,
+        )
+        return
+
+    telegram.enviar(chat_id, "📥 Importando el chat y bajando sus listas en venta… tarda un par de minutos.",
+                    responder_a=id_mensaje)
+    logger.info(f"Bot: chat de WhatsApp recibido ('{nombre}').")
+    try:
+        resumen, pendientes = importar(nombre, telegram.bajar_archivo(documento["file_id"]))
+        texto = formatear_importacion(resumen, pendientes)
+    except TokenInvalido:
+        raise
+    except ExportacionInvalida as e:
+        texto = f"⚠️ {html.escape(str(e))}"
+    except Exception as e:  # noqa: BLE001 — el bot no puede morir por un archivo
+        logger.exception(f"Bot: falló la importación de '{nombre}'.")
+        texto = f"❌ No se pudo importar el chat: {html.escape(type(e).__name__)}."
+    telegram.enviar(chat_id, texto, responder_a=id_mensaje)
+
+
 # --- Atender un mensaje -----------------------------------------------------
 
 def buscar_en_tiendas_activas(nombre: str) -> ResultadoBusqueda:
@@ -417,18 +544,24 @@ def atender(
     buscar: Callable[[str], ResultadoBusqueda] = buscar_en_tiendas_activas,
     ahora: Optional[datetime] = None,
     portada: Optional[Callable[[ResultadoBusqueda], Optional[Image.Image]]] = None,
+    importar: Callable[[str, bytes], Tuple[ResumenImportacion, List[dict]]] = importar_exportacion,
 ) -> None:
     """Responde un mensaje. Nunca levanta por culpa de la búsqueda: un error se
     contesta y se anota, y el bot sigue con el siguiente.
 
-    `portada` baja la imagen de la carta (por defecto, `imagen_de_busqueda`);
-    existe para que las pruebas no salgan a Scryfall.
+    `portada` baja la imagen de la carta (por defecto, `imagen_de_busqueda`) e
+    `importar` importa un chat de WhatsApp; existen para que las pruebas no
+    salgan a Scryfall ni a ManaBox.
     """
     portada = portada or imagen_de_busqueda
     chat_id = (mensaje.get("chat") or {}).get("id")
     if str(chat_id) != str(config.chat_id):
         remitente = (mensaje.get("from") or {}).get("username") or "sin usuario"
         logger.warning(f"Mensaje de un chat no autorizado ({chat_id}, @{remitente}): se ignora.")
+        return
+
+    if mensaje.get("document"):
+        atender_chat(mensaje, telegram, importar)
         return
 
     pedido = interpretar(mensaje.get("text"))

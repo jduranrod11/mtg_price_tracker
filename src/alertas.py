@@ -20,6 +20,8 @@ quedaba en dos líneas de tiendas.
 * cartas que **vuelven a tener oferta** y cartas que **se quedaron sin ella**;
 * tiendas **caídas** o **en baja** (`src/analytics/salud.py`);
 * el **benchmark viejo** de Card Kingdom, que es la señal de renovar el pase;
+* los **chats de WhatsApp por exportar**: sus grupos borran los mensajes a los
+  7 días, así que un chat sin exportar es oferta que se pierde;
 * y cómo terminó la corrida, con qué tasa y contra qué día se está comparando.
 
 Cuando hoy ya hubo otra corrida, el mensaje lo dice: la serie es diaria, así
@@ -68,6 +70,12 @@ from src.analytics.historico import (
     movimientos,
     resumen_historico,
     serie_mejor_oferta,
+)
+from src.analytics.whatsapp import (
+    DIAS_MENSAJES_TEMPORALES,
+    cargar_grupos,
+    estado_exportaciones,
+    grupos_por_exportar,
 )
 from src.analytics.salud import (
     DIAGNOSTICO_CAIDA,
@@ -181,6 +189,8 @@ class Alertas:
     tiendas_caidas: List[str] = field(default_factory=list)
     tiendas_en_baja: Dict[str, float] = field(default_factory=dict)
     dias_benchmark: Optional[int] = None
+    # Grupos de WhatsApp que toca exportar (`grupos_por_exportar`), el más atrasado primero.
+    whatsapp_por_exportar: List[dict] = field(default_factory=list)
 
     @property
     def hay_novedades(self) -> bool:
@@ -188,6 +198,7 @@ class Alertas:
             len(self.nuevas_oportunidades) or len(self.bajas) or len(self.vuelven)
             or len(self.sin_oferta) or self.tiendas_caidas or self.tiendas_en_baja
             or (self.dias_benchmark is not None and self.dias_benchmark > DIAS_BENCHMARK_VIEJO)
+            or self.whatsapp_por_exportar
         )
 
 
@@ -290,13 +301,14 @@ def armar_alertas(
     hoy: Optional[date] = None,
     umbral_movimiento: float = UMBRAL_MOVIMIENTO,
     cartas_seguidas: Optional[int] = None,
+    whatsapp_por_exportar: Optional[List[dict]] = None,
 ) -> Alertas:
     """Separa en secciones lo que cambió entre los dos últimos snapshots.
 
     Función pura sobre la serie y la salud ya calculadas, para poder probarla
     con DataFrames armados a mano.
     """
-    alertas = Alertas(corrida=corrida)
+    alertas = Alertas(corrida=corrida, whatsapp_por_exportar=list(whatsapp_por_exportar or []))
 
     if not serie.empty:
         fechas = sorted(serie['Fecha'].unique())
@@ -356,7 +368,9 @@ def construir_alertas(engine: Engine, ejecucion_id: str, dias: int = DIAS_HISTOR
     # "N de M con oferta" contra un M que ya no la incluye.
     serie = serie_mejor_oferta(solo_activas(cargar_historial(engine, dias=dias)), tasa_ref=tasa_ref)
     salud = evaluar_salud(cargar_cobertura(engine, dias=dias))
-    return armar_alertas(serie, salud, corrida, cartas_seguidas=cartas_seguidas)
+    por_exportar = grupos_por_exportar(estado_exportaciones(cargar_grupos(engine)))
+    return armar_alertas(serie, salud, corrida, cartas_seguidas=cartas_seguidas,
+                         whatsapp_por_exportar=por_exportar)
 
 
 # --- Cómo contarlo ----------------------------------------------------------
@@ -607,6 +621,9 @@ def formatear_mensaje(alertas: Alertas) -> str:
             "en el tablero, o con <code>uv run scripts/renovar_pase.py</code>.",
         ]
 
+    for e in alertas.whatsapp_por_exportar:
+        partes += ["", f"💬 {html.escape(aviso_exportar(e))}"]
+
     if not alertas.hay_novedades:
         partes += [
             "",
@@ -656,7 +673,20 @@ def leyenda_corrida(alertas: Alertas) -> str:
         lineas.append(
             f"📅 Card Kingdom tiene {alertas.dias_benchmark} días: renueva el pase desde <b>Actualizar</b>."
         )
+    for e in alertas.whatsapp_por_exportar:
+        lineas.append(f"💬 Exporta el chat de WhatsApp <b>{html.escape(e['grupo'])}</b> y mándaselo al bot.")
     return _recortar_leyenda("\n".join(lineas))
+
+
+def aviso_exportar(estado: dict) -> str:
+    """La frase del recordatorio de un grupo: cuánto lleva y qué se pierde."""
+    dias = estado["dias"]
+    if estado["perdiendo"]:
+        plazo = f"ya se están borrando mensajes (duran {DIAS_MENSAJES_TEMPORALES} días)"
+    else:
+        plazo = f"los mensajes se borran a los {DIAS_MENSAJES_TEMPORALES}"
+    return (f"Exporta el chat de WhatsApp «{estado['grupo']}» y mándaselo al bot: se importó hace "
+            f"{dias:.0f} días y {plazo}.")
 
 
 def botones_corrida(alertas: Alertas, url_movil: Optional[str] = None) -> List[Tuple[str, str]]:
