@@ -407,3 +407,32 @@ def test_importar_guarda_las_listas_en_venta_y_las_baja(base):
     assert otra.nuevas == 0
     # Solo la que falló se reintenta.
     assert pedidas == ["https://moxfield.com/decks/SUELTA01"]
+
+
+# --- Un grupo, escrito de varias formas ----------------------------------------
+# Caso real del 2026-10-26: por correo el adjunto llegó como
+# "WhatsApp_Chat_with_Compra_y_Venta_Magic_The_Gathering_cerca_de_PiedraBruja.txt";
+# sin reconocer los guiones bajos se tomó el nombre de "created group", con los
+# dos puntos que el archivo no admite, y el grupo quedó duplicado.
+
+def test_el_nombre_por_correo_trae_guiones_bajos():
+    nombre = nombre_del_grupo(
+        "2026-10-26 WhatsApp_Chat_with_Compra_y_Venta_Magic_The_Gathering_cerca_de_PiedraBruja.txt", CHAT,
+    )
+    assert nombre == "Compra y Venta Magic The Gathering cerca de PiedraBruja"
+
+
+def test_el_mismo_grupo_escrito_distinto_no_se_duplica(tmp_path):
+    from src.db.whatsapp import listar_grupos, registrar_grupo
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'grupos.db'}")
+    Base.metadata.create_all(engine)
+    ahora = datetime(2026, 10, 26, 22, tzinfo=timezone.utc)
+    with sessionmaker(bind=engine)() as s:
+        registrar_grupo(s, "Compra y Venta Magic The Gathering cerca de PiedraBruja", ahora - timedelta(days=1), 281,
+                        ahora - timedelta(days=1))
+        registrar_grupo(s, "Compra y Venta Magic: The Gathering cerca de PiedraBruja", ahora, 309, ahora)
+        (grupo,) = listar_grupos(s)
+        assert grupo.nombre == "Compra y Venta Magic The Gathering cerca de PiedraBruja"
+        assert grupo.mensajes == 309
+    engine.dispose()

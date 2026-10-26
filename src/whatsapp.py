@@ -34,6 +34,7 @@ lo dice, se mira el mensaje anterior y el siguiente **del mismo autor** dentro d
 """
 import io
 import re
+import unicodedata
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -175,12 +176,28 @@ def nombre_del_grupo(nombre_archivo: str, texto: str) -> str:
     iPhone), por la línea "created group" del propio chat."""
     base = PurePath(nombre_archivo).name
     base = re.sub(r"^\d{4}-\d{2}-\d{2}[ _]", "", base)  # la fecha con que lo guarda el bot
+    # Por correo el adjunto llega con guiones bajos en vez de espacios
+    # ("WhatsApp_Chat_with_Compra_y_Venta...", medido el 2026-10-26).
+    base = base.replace("_", " ")
     for patron in _NOMBRE_ARCHIVO:
         if m := patron.match(base):
             return m.group(1).strip()
     if m := _GRUPO_CREADO.search(texto):
         return m.group(1).strip()
     return PurePath(base).stem
+
+
+def clave_grupo(nombre: str) -> str:
+    """El grupo sin mayúsculas, tildes, puntuación ni espacios: su identidad.
+
+    El mismo grupo llega escrito distinto según de dónde salga el nombre: el
+    archivo no admite ":" ("Magic The Gathering") pero la línea "created group"
+    sí ("Magic: The Gathering"), y por correo los espacios son guiones bajos.
+    Sin esta clave cada variante era un grupo nuevo, y el recordatorio pedía
+    exportar para siempre el que había quedado atrás.
+    """
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFKD", nombre) if not unicodedata.combining(c))
+    return re.sub(r"[^0-9a-z]", "", sin_tildes.lower())
 
 
 def _orden_de_fecha(cabeceras: List[Tuple[int, int]]) -> str:

@@ -16,6 +16,8 @@ from typing import Iterable, List, Optional, Tuple
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from src.whatsapp import clave_grupo
+
 from .models import CartaListaVenta, GrupoWhatsapp, ListaVenta
 
 
@@ -23,6 +25,12 @@ def _utc(momento: Optional[datetime]) -> Optional[datetime]:
     if momento is None:
         return None
     return momento.replace(tzinfo=timezone.utc) if momento.tzinfo is None else momento.astimezone(timezone.utc)
+
+
+def buscar_grupo(session: Session, nombre: str) -> Optional[GrupoWhatsapp]:
+    """El grupo por su identidad (`clave_grupo`), no por cómo vino escrito esta vez."""
+    clave = clave_grupo(nombre)
+    return next((g for g in listar_grupos(session) if clave_grupo(g.nombre) == clave), None)
 
 
 def registrar_grupo(
@@ -36,7 +44,7 @@ def registrar_grupo(
     viejo no puede hacer creer que el grupo está al día.
     """
     ahora = ahora or datetime.now(timezone.utc)
-    grupo = session.execute(select(GrupoWhatsapp).where(GrupoWhatsapp.nombre == nombre)).scalar_one_or_none()
+    grupo = buscar_grupo(session, nombre)
     if grupo is None:
         grupo = GrupoWhatsapp(nombre=nombre, importado_utc=ahora, ultimo_mensaje_utc=ultimo_mensaje, mensajes=mensajes)
         session.add(grupo)
