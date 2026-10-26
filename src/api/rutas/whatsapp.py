@@ -6,13 +6,17 @@ Es una vista aparte del carrito (ver *Ofertas de WhatsApp* en CLAUDE.md): no
 compite en el ranking. La lógica vive en `src/analytics/whatsapp.py`; acá solo
 se compone y se traduce a JSON.
 
+`alcance=todas` trae todas las cartas sueltas en venta, no solo las de la
+wishlist: para mirar qué hay. Solo las de la wishlist se comparan con las
+tiendas, porque son las únicas que el pipeline busca.
+
 `privado=true` saca todo lo que identifica a un tercero —quién publicó, su
 contacto y el texto del mensaje— y es lo que viaja a la foto del móvil: allá
 basta con saber que la carta está en venta y dónde está la lista.
 """
 
 from collections import defaultdict
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 import pandas as pd
 from fastapi import APIRouter, Depends
@@ -28,7 +32,7 @@ from src.analytics.whatsapp import (
     estado_exportaciones,
     mazos_en_venta,
     mejores_de_tiendas,
-    ofertas_de_wishlist,
+    ofertas_en_venta,
 )
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
@@ -37,6 +41,9 @@ from src.db import WishlistVacia, obtener_wishlist_activa
 from src.whatsapp import contacto
 
 router = APIRouter(prefix="/api", tags=["whatsapp"])
+
+WISHLIST = "wishlist"
+TODAS = "todas"
 
 
 def _wishlist(cache: CacheDatos) -> dict:
@@ -110,13 +117,14 @@ def _mazo_json(fila: pd.Series, privado: bool) -> dict:
     return mazo
 
 
-def ofertas_whatsapp(cache: CacheDatos, privado: bool = False) -> dict:
+def ofertas_whatsapp(cache: CacheDatos, privado: bool = False, alcance: str = WISHLIST) -> dict:
     """Todo lo de la vista, como función: la foto del móvil la llama sin pasar por HTTP."""
     def _calcular() -> dict:
         listas = cargar_listas(cache.engine)
         cartas = cargar_cartas(cache.engine, listas)
         wishlist = _wishlist(cache)
-        ofertas = ofertas_de_wishlist(cartas, wishlist)
+        todas = ofertas_en_venta(cartas, wishlist)
+        ofertas = todas if alcance == TODAS else todas[todas["En_Wishlist"].astype(bool)]
         tasa = cache.tasa()
         mejores = mejores_de_tiendas(cache.snapshot(), tasa) if tasa else pd.DataFrame(
             columns=["Carta", "Tienda", "Precio_Total_CLP", "Dolar_Efectivo", "URL_Oferta"])
@@ -142,14 +150,19 @@ def ofertas_whatsapp(cache: CacheDatos, privado: bool = False) -> dict:
             mejor = lista[0]
             tarjetas.append({
                 "carta": carta,
+                "en_wishlist": bool(primera["En_Wishlist"]),
                 "mazo": wishlist.get(carta),
                 "tienda": tienda,
                 "mejor": mejor,
                 "ahorro": mejor["ahorro"],
                 "ofertas": lista,
             })
-        # Primero las que más ahorran; después las sin tienda, y las sin precio al final.
-        tarjetas.sort(key=lambda t: (t["mejor"]["precio"] is None, -(t["ahorro"] if t["ahorro"] is not None else -1e12)))
+        if alcance == TODAS:
+            # Para mirar qué hay: las más caras primero, que es donde está la plata.
+            tarjetas.sort(key=lambda t: (t["mejor"]["precio"] is None, -(t["mejor"]["precio"] or 0)))
+        else:
+            # Primero las que más ahorran; después las sin tienda, y las sin precio al final.
+            tarjetas.sort(key=lambda t: (t["mejor"]["precio"] is None, -(t["ahorro"] if t["ahorro"] is not None else -1e12)))
 
         mazos = mazos_en_venta(listas, cartas)
         return {
@@ -161,10 +174,14 @@ def ofertas_whatsapp(cache: CacheDatos, privado: bool = False) -> dict:
                 "mazos": int((listas["Tipo"] == "mazo").sum()),
                 "sin_bajar": int(listas["Error"].notna().sum()),
                 "cartas": int(cartas.loc[cartas["Tipo"] == "cartas", "Cantidad"].sum()) if not cartas.empty else 0,
+                # Cuántas cartas distintas hay en venta y cuántas son de la wishlist: los
+                # conteos del selector «Mi wishlist / Todas», sin pedir las dos vistas.
+                "distintas": int(todas["Carta"].nunique()),
+                "de_wishlist": int(todas.loc[todas["En_Wishlist"].astype(bool), "Carta"].nunique()),
             },
         }
 
-    datos = cache.obtener(("whatsapp", privado), _calcular)
+    datos = cache.obtener(("whatsapp", privado, alcance), _calcular)
     return {
         **datos,
         "grupos": estado_grupos(cache),
@@ -175,6 +192,10 @@ def ofertas_whatsapp(cache: CacheDatos, privado: bool = False) -> dict:
 
 
 @router.get("/whatsapp")
-def whatsapp(privado: bool = False, cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    """Tus cartas en venta en los grupos, los mazos completos y el estado de cada grupo."""
-    return ofertas_whatsapp(cache, privado)
+def whatsapp(
+    privado: bool = False,
+    alcance: Literal["wishlist", "todas"] = WISHLIST,
+    cache: CacheDatos = Depends(obtener_cache),
+) -> dict:
+    """Las cartas en venta en los grupos (tuyas o todas), los mazos completos y el estado de cada grupo."""
+    return ofertas_whatsapp(cache, privado, alcance)

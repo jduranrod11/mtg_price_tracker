@@ -23,6 +23,8 @@ function detalleOferta(o: OfertaWhatsapp): string {
 
 function Ahorro({ carta }: { carta: CartaWhatsapp }) {
   if (carta.mejor.precio === null) return <Insignia>precio a consultar</Insignia>
+  // Fuera de la wishlist no hay con qué comparar: el pipeline no busca esa carta en las tiendas.
+  if (!carta.en_wishlist) return null
   if (!carta.tienda) return <Insignia tono="bueno">ninguna tienda la tiene</Insignia>
   if (carta.ahorro === null) return null
   return carta.ahorro > 0
@@ -63,7 +65,7 @@ function LineaOferta({ o }: { o: OfertaWhatsapp }) {
   )
 }
 
-function FilaCarta({ carta }: { carta: CartaWhatsapp }) {
+function FilaCarta({ carta, marcarWishlist }: { carta: CartaWhatsapp; marcarWishlist: boolean }) {
   const [abierta, setAbierta] = useState(false)
   const { mejor } = carta
   const otras = carta.ofertas.length - 1
@@ -76,7 +78,10 @@ function FilaCarta({ carta }: { carta: CartaWhatsapp }) {
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <p className="truncate font-medium">{carta.carta}</p>
+            <p className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium">{carta.carta}</span>
+              {marcarWishlist && carta.en_wishlist && <Insignia tono="acento">en tu wishlist</Insignia>}
+            </p>
             <p className="cifra text-base font-semibold">{clp(mejor.precio)}</p>
           </div>
           <p className="truncate text-xs text-suave">
@@ -112,15 +117,24 @@ function FilaCarta({ carta }: { carta: CartaWhatsapp }) {
   )
 }
 
-export function CartasWhatsapp({ cartas }: { cartas: CartaWhatsapp[] }) {
+export function CartasWhatsapp({ cartas, marcarWishlist = false, vacio }: {
+  cartas: CartaWhatsapp[]
+  /** Con todas las cartas a la vista, marca las de la wishlist. */
+  marcarWishlist?: boolean
+  vacio?: string
+}) {
   if (!cartas.length) {
     return (
       <p className="flex items-center justify-center gap-2 py-10 text-sm text-suave">
-        <Info className="size-4" /> Ninguna carta de tu wishlist está en las listas vigentes.
+        <Info className="size-4" /> {vacio ?? 'Ninguna carta de tu wishlist está en las listas vigentes.'}
       </p>
     )
   }
-  return <ul className="divide-y divide-borde/70">{cartas.map((c) => <FilaCarta key={c.carta} carta={c} />)}</ul>
+  return (
+    <ul className="divide-y divide-borde/70">
+      {cartas.map((c) => <FilaCarta key={c.carta} carta={c} marcarWishlist={marcarWishlist} />)}
+    </ul>
+  )
 }
 
 export function MazosWhatsapp({ mazos }: { mazos: MazoWhatsapp[] }) {

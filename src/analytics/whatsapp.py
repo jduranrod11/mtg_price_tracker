@@ -107,23 +107,31 @@ def carta_de_wishlist(nombre_lista: str, indice: Dict[str, str]) -> Optional[str
     return indice.get(primera)
 
 
-def ofertas_de_wishlist(cartas: pd.DataFrame, wishlist: Dict[str, Optional[str]]) -> pd.DataFrame:
-    """Las cartas sueltas en venta que están en la wishlist, con su precio estimado.
+def ofertas_en_venta(cartas: pd.DataFrame, wishlist: Dict[str, Optional[str]]) -> pd.DataFrame:
+    """Todas las cartas sueltas en venta, con su precio estimado y si están en la wishlist.
 
     `Precio_CLP` es factor × CK de la impresión; queda vacío si el mensaje no
     dijo el factor o la lista no trae el precio de CK (la oferta igual se muestra:
-    saber que la carta está en venta ya sirve).
+    saber que la carta está en venta ya sirve). `Carta` es el nombre de la
+    wishlist cuando calza (así se cruza con las tiendas) y el de la lista si no.
     """
-    columnas = list(cartas.columns) + ["Carta", "Mazo", "Precio_CLP"]
-    if cartas.empty or not wishlist:
+    columnas = list(cartas.columns) + ["Carta", "En_Wishlist", "Mazo", "Precio_CLP"]
+    if cartas.empty:
         return pd.DataFrame(columns=columnas)
     indice = indice_wishlist(wishlist)
     sueltas = cartas[cartas["Tipo"] == TIPO_CARTAS].copy()
-    sueltas["Carta"] = sueltas["Nombre_Lista"].map(lambda n: carta_de_wishlist(n, indice))
-    sueltas = sueltas[sueltas["Carta"].notna()].copy()
-    sueltas["Mazo"] = sueltas["Carta"].map(wishlist)
+    de_wishlist = sueltas["Nombre_Lista"].map(lambda n: carta_de_wishlist(n, indice))
+    sueltas["En_Wishlist"] = de_wishlist.notna()
+    sueltas["Carta"] = de_wishlist.fillna(sueltas["Nombre_Lista"])
+    sueltas["Mazo"] = de_wishlist.map(wishlist)
     sueltas["Precio_CLP"] = (sueltas["Factor_CK"] * sueltas["CK_USD"]).round()
     return sueltas.sort_values(["Carta", "Precio_CLP"], na_position="last").reset_index(drop=True)
+
+
+def ofertas_de_wishlist(cartas: pd.DataFrame, wishlist: Dict[str, Optional[str]]) -> pd.DataFrame:
+    """Las cartas sueltas en venta que están en la wishlist (`ofertas_en_venta` filtrada)."""
+    todas = ofertas_en_venta(cartas, wishlist)
+    return todas[todas["En_Wishlist"].astype(bool)].reset_index(drop=True)
 
 
 def mejores_de_tiendas(precios: pd.DataFrame, tasa: float) -> pd.DataFrame:

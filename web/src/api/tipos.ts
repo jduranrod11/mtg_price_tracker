@@ -431,6 +431,8 @@ export interface OfertaWhatsapp {
 
 export interface CartaWhatsapp {
   carta: string
+  /** Solo las de la wishlist se comparan con las tiendas: son las únicas que se buscan ahí. */
+  en_wishlist: boolean
   mazo: string | null
   tienda: { tienda: string; precio_total: number | null; dolar_efectivo: number | null; url: string | null } | null
   mejor: OfertaWhatsapp
@@ -456,10 +458,16 @@ export interface MazoWhatsapp {
   texto?: string | null
 }
 
+export type AlcanceWhatsapp = 'wishlist' | 'todas'
+
 export interface Whatsapp {
   cartas: CartaWhatsapp[]
   mazos: MazoWhatsapp[]
-  listas: { en_venta: number; sueltas: number; mazos: number; sin_bajar: number; cartas: number }
+  listas: {
+    en_venta: number; sueltas: number; mazos: number; sin_bajar: number; cartas: number
+    /** Cartas distintas en venta, y cuántas de ellas están en la wishlist. */
+    distintas: number; de_wishlist: number
+  }
   grupos: GrupoWhatsapp[]
   dias_vigencia: number
   dias_aviso: number

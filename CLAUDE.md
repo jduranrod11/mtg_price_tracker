@@ -1250,6 +1250,11 @@ Medido el 2026-10-25 sobre una semana de un grupo: 24 listas de venta con precio
   `dim_grupo_whatsapp.importado_utc`, que solo avanza si el archivo es al menos tan reciente como lo
   ya importado: reimportar uno viejo no hace creer que el grupo está al día. Un grupo que nunca se
   importó no se recuerda: no se sabe que existe.
+* **Un grupo se reconoce por `clave_grupo`** (sin mayúsculas, tildes, puntuación ni espacios), no
+  por cómo vino escrito: el nombre del archivo no admite ":" pero la línea "created group" sí, y
+  por correo los espacios llegan como guiones bajos (`WhatsApp_Chat_with_…`). El 2026-10-26 eso
+  duplicó el grupo de PiedraBruja, y el recordatorio habría pedido exportar para siempre la copia
+  que quedó atrás.
 * **Lo que se lee son enlaces a listas de ManaBox y Moxfield** (66 de 70 enlaces medidos; las
   imágenes —256 de 549 mensajes— no). ManaBox es la más usada y no tiene API: su página es Astro y
   trae la lista en los `props` de un `<astro-island>` (`[tipo, valor]`). Moxfield va por la misma
@@ -1296,6 +1301,12 @@ Medido el 2026-10-25 sobre una semana de un grupo: 24 listas de venta con precio
   ranking. El recordatorio de exportar va en la portada y como un punto en la pestaña
   (`/api/estado` → `whatsapp`). `privado=true` saca autor, contacto y texto del mensaje: es lo que
   usa la foto del móvil.
+* **Se pueden ver todas las cartas en venta, no solo las de la wishlist** (2026-10-26, selector
+  *Mi wishlist / Todas*, `alcance=todas`): son miles (3.389 distintas medidas), así que van de las
+  más caras a las más baratas, con búsqueda y de a 50. Solo las de la wishlist se comparan con las
+  tiendas, porque son las únicas que el pipeline busca ahí: a una carta ajena no se le dice
+  "ninguna tienda la tiene". `ofertas_en_venta` es la base y `ofertas_de_wishlist` su filtro. El
+  móvil sigue mostrando solo las de la wishlist (la vista completa pesa ~3 MB).
 * Límites conocidos: las copias no declaran **idioma ni estado**; los binders de Moxfield
   (`/binders/`, uno medido: "a $200 cada una") no se leen; ManaBox no dice qué es su
   `boardCategory`, así que se toman todas sus cartas.

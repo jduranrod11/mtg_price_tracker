@@ -19,7 +19,7 @@ function oferta(extra: Partial<OfertaWhatsapp> = {}): OfertaWhatsapp {
 function cartaWhatsapp(extra: Partial<CartaWhatsapp> = {}): CartaWhatsapp {
   const mejor = extra.mejor ?? oferta()
   return {
-    carta: 'Noble Hierarch', mazo: 'Ezuri',
+    carta: 'Noble Hierarch', en_wishlist: true, mazo: 'Ezuri',
     tienda: { tienda: 'https://paytowin.cl', precio_total: 14_000, dolar_efectivo: 1078, url: null },
     mejor, ahorro: mejor.ahorro, ofertas: [mejor], ...extra,
   }
@@ -59,6 +59,16 @@ describe('CartasWhatsapp', () => {
     const sinPrecio = oferta({ precio: null, factor: null, ahorro: null })
     renderizar(<CartasWhatsapp cartas={[cartaWhatsapp({ mejor: sinPrecio, ofertas: [sinPrecio], ahorro: null })]} />)
     expect(screen.getAllByText(/precio a consultar/).length).toBeGreaterThan(0)
+  })
+})
+
+describe('CartasWhatsapp con todas las cartas', () => {
+  it('marca las de la wishlist y no compara con tiendas las que no lo son', () => {
+    const ajena = cartaWhatsapp({ carta: 'Cyclonic Rift', en_wishlist: false, mazo: null, tienda: null })
+    renderizar(<CartasWhatsapp cartas={[cartaWhatsapp(), ajena]} marcarWishlist />)
+    expect(screen.getAllByText('en tu wishlist')).toHaveLength(1)
+    // Sin tienda pero fuera de la wishlist: no se dice "ninguna tienda la tiene", porque no se busca.
+    expect(screen.queryByText('ninguna tienda la tiene')).not.toBeInTheDocument()
   })
 })
 

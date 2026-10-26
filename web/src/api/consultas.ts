@@ -23,6 +23,7 @@ import type {
   Renovacion,
   Tienda,
   Whatsapp,
+  AlcanceWhatsapp,
 } from './tipos'
 
 export const claves = {
@@ -88,8 +89,13 @@ export function useOptimizador(parametros: ParametrosCarrito, maxPedidos: number
   })
 }
 
-export function useWhatsapp() {
-  return useQuery({ queryKey: ['whatsapp'], queryFn: () => api.get<Whatsapp>('/api/whatsapp') })
+export function useWhatsapp(alcance: AlcanceWhatsapp = 'wishlist') {
+  return useQuery({
+    queryKey: ['whatsapp', alcance],
+    queryFn: () => api.get<Whatsapp>(`/api/whatsapp${construirConsulta({ alcance })}`),
+    // Al cambiar de alcance se sigue viendo lo anterior hasta que llegue lo nuevo.
+    placeholderData: (anterior) => anterior,
+  })
 }
 
 export function useReporte() {

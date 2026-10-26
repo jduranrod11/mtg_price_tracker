@@ -78,3 +78,20 @@ def test_estado_de_los_grupos(cliente):
     (grupo,) = cliente.get("/api/whatsapp").json()["grupos"]
     assert grupo["grupo"] == "Magic Chile"
     assert grupo["exportar"] is True and grupo["perdiendo"] is False
+
+
+def test_todas_las_cartas_en_venta_y_no_solo_las_de_la_wishlist(cliente):
+    datos = cliente.get("/api/whatsapp?alcance=todas").json()
+    cartas = {c["carta"]: c for c in datos["cartas"]}
+    assert set(cartas) == {"Noble Hierarch", "Llanowar Elves"}
+    assert cartas["Noble Hierarch"]["en_wishlist"] is True
+    llanowar = cartas["Llanowar Elves"]
+    assert llanowar["en_wishlist"] is False and llanowar["mazo"] is None
+    assert llanowar["mejor"]["precio"] == 375  # CK750 × US$0,50
+    # Las más caras primero: es lo que vale la pena mirar.
+    assert [c["carta"] for c in datos["cartas"]] == ["Noble Hierarch", "Llanowar Elves"]
+    assert (datos["listas"]["distintas"], datos["listas"]["de_wishlist"]) == (2, 1)
+
+
+def test_un_alcance_desconocido_es_un_error(cliente):
+    assert cliente.get("/api/whatsapp?alcance=otra").status_code == 422

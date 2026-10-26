@@ -110,9 +110,9 @@ describe('AppMovil', () => {
     }
     responder(foto({
       whatsapp: {
-        cartas: [{ carta: 'Defile', mazo: 'Sheoldred', tienda: null, mejor: oferta, ahorro: 400, ofertas: [oferta] }],
+        cartas: [{ carta: 'Defile', en_wishlist: true, mazo: 'Sheoldred', tienda: null, mejor: oferta, ahorro: 400, ofertas: [oferta] }],
         mazos: [],
-        listas: { en_venta: 1, sueltas: 1, mazos: 0, sin_bajar: 0, cartas: 1 },
+        listas: { en_venta: 1, sueltas: 1, mazos: 0, sin_bajar: 0, cartas: 1, distintas: 1, de_wishlist: 1 },
         // En la foto decía "al día"; la app lo mide de nuevo contra la hora del teléfono.
         grupos: [{ grupo: 'Magic Chile', importado: haceCinco, dias: 0, vence: haceCinco, exportar: false, perdiendo: false }],
         dias_vigencia: 7, dias_aviso: 4, dias_mensajes: 7,
