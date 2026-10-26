@@ -37,12 +37,15 @@ function ComoImportar({ diasMensajes }: { diasMensajes: number }) {
       </summary>
       <ol className="mt-2 list-decimal space-y-1 pl-5 text-suave">
         <li>En WhatsApp, abre el grupo → ⋮ → Más → <strong>Exportar chat</strong> → <strong>Sin archivos</strong>.</li>
-        <li>Guarda el archivo en el teléfono (o en Drive).</li>
+        <li>Elige <strong>Gmail</strong> y sal sin enviar: queda como borrador.</li>
         <li>
-          En el chat del bot de Telegram, usa 📎 → <strong>Archivo</strong> y elígelo. Si Telegram ofrece
-          «Importar chat», no lo uses: copia los mensajes a otro chat y al bot no le llega nada.
+          En unos minutos el bot lo toma de tus borradores, lo importa, lo manda a la papelera y te avisa por
+          Telegram con tus cartas en venta. El PC tiene que estar prendido; si no, lo toma al despertar.
         </li>
-        <li>El bot responde con tus cartas en venta; aquí se ven todas.</li>
+        <li>
+          También puedes mandárselo al bot con 📎 → <strong>Archivo</strong> (si Telegram ofrece «Importar chat», no
+          lo uses: copia los mensajes a otro chat y al bot no le llega nada).
+        </li>
       </ol>
       <p className="mt-2 text-tenue">
         Los grupos borran los mensajes a los {diasMensajes} días: hay que exportar al menos una vez por semana.

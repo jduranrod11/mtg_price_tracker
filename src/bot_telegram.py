@@ -36,6 +36,10 @@ con las cartas de la wishlist que aparecieron en las listas en venta. Ojo: si en
 Telegram se elige *Importar chat*, los mensajes se copian a un chat de Telegram y
 al bot no le llega nada; hay que adjuntarlo con 📎 → Archivo.
 
+**Y los busca solo en los borradores de Gmail** (`src/correo_whatsapp.py`), que
+es donde el teléfono deja el chat al exportarlo: cada `SEGUNDOS_ENTRE_REVISIONES`
+mientras escucha, si hay `gmail.env`. Responde igual que con el archivo.
+
 El proceso lo mantiene vivo una tarea del Programador de tareas
 (`src/programacion.py`, `scripts/bot_telegram.py --instalar`).
 """
@@ -95,6 +99,12 @@ from src.db import (
     obtener_tasa_vigente,
     obtener_tiendas_activas,
 )
+from src.correo_whatsapp import (
+    SEGUNDOS_ENTRE_REVISIONES,
+    CorreoNoDisponible,
+    revisar_borradores,
+)
+from src.correo_whatsapp import leer_config as leer_config_gmail
 from src.importar_whatsapp import ResumenImportacion, guardar_archivo, importar_chat
 from src.whatsapp import ExportacionInvalida
 from src.utils.logger import get_logger
@@ -139,9 +149,9 @@ AYUDA = (
     "• <code>Dwight Schrute, Hay King</code> — un nombre alternativo pide esa impresión\n"
     "• Acepto errores de tipeo: el nombre lo resuelve Scryfall.\n\n"
     "Tarda entre medio minuto y un par de minutos. No agrega nada a la wishlist.\n\n"
-    "<b>Chats de WhatsApp</b>: en el grupo, ⋮ → Más → Exportar chat → <i>Sin archivos</i>, "
-    "guárdalo en el teléfono y mándamelo acá con 📎 → <i>Archivo</i>. Si Telegram ofrece "
-    "«Importar chat», no lo uses: eso copia los mensajes y a mí no me llega el archivo."
+    "<b>Chats de WhatsApp</b>: en el grupo, ⋮ → Más → Exportar chat → <i>Sin archivos</i> → "
+    "<b>Gmail</b>, y déjalo como borrador: lo tomo solo en unos minutos. También puedes "
+    "mandármelo acá con 📎 → <i>Archivo</i> (si Telegram ofrece «Importar chat», no lo uses)."
 )
 
 
@@ -491,6 +501,41 @@ def atender_chat(
     telegram.enviar(chat_id, texto, responder_a=id_mensaje)
 
 
+def revisor_de_correo(
+    config: ConfigTelegram, telegram: "ClienteTelegram",
+    importar: Callable[[str, bytes], Tuple[ResumenImportacion, List[dict]]] = importar_exportacion,
+) -> Optional[Callable[[], None]]:
+    """La revisión de los borradores de Gmail, o None si no hay `gmail.env`.
+
+    Un chat importado se responde por Telegram como si hubiera llegado de archivo.
+    Si Gmail no deja entrar (contraseña revocada, IMAP apagado) se avisa una sola
+    vez por proceso: la revisión se repite cada pocos minutos y no hay que llenar
+    el chat de lo mismo.
+    """
+    gmail = leer_config_gmail()
+    if gmail is None:
+        logger.info("Sin `gmail.env`: el bot no revisa borradores de Gmail.")
+        return None
+    vistos: set = set()
+    avisado = {"error": False}
+
+    def revisar() -> None:
+        try:
+            resultados = revisar_borradores(gmail, importar, vistos)
+        except CorreoNoDisponible as e:
+            logger.error(f"Bot: {e}")
+            if not avisado["error"]:
+                avisado["error"] = True
+                telegram.enviar(config.chat_id, f"⚠️ No pude revisar tus borradores de Gmail: {html.escape(str(e))}")
+            return
+        avisado["error"] = False
+        for resumen, pendientes in resultados:
+            telegram.enviar(config.chat_id, "📧 <i>Desde tus borradores de Gmail</i>\n"
+                            + formatear_importacion(resumen, pendientes))
+
+    return revisar
+
+
 # --- Atender un mensaje -----------------------------------------------------
 
 def buscar_en_tiendas_activas(nombre: str) -> ResultadoBusqueda:
@@ -614,8 +659,14 @@ def escuchar(
     vueltas: Optional[int] = None,
     dormir: Callable[[float], None] = time.sleep,
     portada: Optional[Callable[[ResultadoBusqueda], Optional[Image.Image]]] = None,
+    revisar_correo: Optional[Callable[[], None]] = None,
+    reloj: Callable[[], float] = time.monotonic,
 ) -> None:
     """Escucha y responde hasta que lo maten.
+
+    Entre una espera y otra revisa los borradores de Gmail cada
+    `SEGUNDOS_ENTRE_REVISIONES` (`revisar_correo`; por defecto, la de
+    `revisor_de_correo`, que no hace nada sin `gmail.env`).
 
     `vueltas`, `dormir` y `portada` existen para las pruebas. El `offset` vive
     en memoria: al arrancar se pide sin él, así que llega lo que Telegram
@@ -629,13 +680,24 @@ def escuchar(
         raise RuntimeError("Falta `telegram.env` (bot_token y chat_id): el bot no tiene con qué escuchar.")
     telegram = telegram or ClienteTelegram(config)
     silenciar_avance()
+    if revisar_correo is None:
+        revisar_correo = revisor_de_correo(config, telegram)
     logger.info("Bot de Telegram escuchando.")
+    proxima_revision = 0.0
 
     offset: Optional[int] = None
     pausa = PAUSA_ERROR_INICIAL
     vuelta = 0
     while vueltas is None or vuelta < vueltas:
         vuelta += 1
+        if revisar_correo is not None and reloj() >= proxima_revision:
+            proxima_revision = reloj() + SEGUNDOS_ENTRE_REVISIONES
+            try:
+                revisar_correo()
+            except TokenInvalido:
+                raise
+            except Exception:  # noqa: BLE001 — el correo no puede botar al bot
+                logger.exception("Bot: falló la revisión de los borradores de Gmail.")
         try:
             actualizaciones = telegram.actualizaciones(offset)
             pausa = PAUSA_ERROR_INICIAL

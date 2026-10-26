@@ -674,7 +674,7 @@ def leyenda_corrida(alertas: Alertas) -> str:
             f"📅 Card Kingdom tiene {alertas.dias_benchmark} días: renueva el pase desde <b>Actualizar</b>."
         )
     for e in alertas.whatsapp_por_exportar:
-        lineas.append(f"💬 Exporta el chat de WhatsApp <b>{html.escape(e['grupo'])}</b> y mándaselo al bot.")
+        lineas.append(f"💬 Exporta el chat de WhatsApp <b>{html.escape(e['grupo'])}</b> a un borrador de Gmail.")
     return _recortar_leyenda("\n".join(lineas))
 
 
@@ -685,7 +685,7 @@ def aviso_exportar(estado: dict) -> str:
         plazo = f"ya se están borrando mensajes (duran {DIAS_MENSAJES_TEMPORALES} días)"
     else:
         plazo = f"los mensajes se borran a los {DIAS_MENSAJES_TEMPORALES}"
-    return (f"Exporta el chat de WhatsApp «{estado['grupo']}» y mándaselo al bot: se importó hace "
+    return (f"Exporta el chat de WhatsApp «{estado['grupo']}» a un borrador de Gmail: se importó hace "
             f"{dias:.0f} días y {plazo}.")
 
 

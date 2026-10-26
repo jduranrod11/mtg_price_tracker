@@ -30,6 +30,8 @@ ultima_renovacion.log
 bot_telegram.log
 # Configuración del bot de Telegram (secreto, por máquina)
 telegram.env
+# Contraseña de aplicación de Gmail para leer los borradores (secreto, por máquina)
+gmail.env
 debug_search.html
 
 # Caché de pytest

@@ -182,7 +182,7 @@ export function AvisoExportar({ grupos, diasMensajes = 7, compacto = false }: {
       {pendientes.length > 1 && <>{pendientes.map((g) => `«${g.grupo}»`).join(', ')}. </>}
       Se importó {hace(pendientes[0].importado)} y los mensajes se borran a los {diasMensajes} días
       {perdiendo ? ': ya se están perdiendo ofertas.' : '.'}
-      {!compacto && ' En el grupo: ⋮ → Más → Exportar chat → Sin archivos, y mándaselo al bot de Telegram como archivo.'}
+      {!compacto && ' En el grupo: ⋮ → Más → Exportar chat → Sin archivos → Gmail, y déjalo como borrador: el bot lo toma solo.'}
     </Aviso>
   )
 }

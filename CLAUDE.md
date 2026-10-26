@@ -93,6 +93,8 @@ exactamente el mismo `main.py` como subproceso.
 | `src/db/exclusiones.py` | Ofertas rechazadas a mano (`dim_oferta_excluida`) |
 | `scripts/enviar_alertas.py` | Prueba el bot, o repite a mano el envío de una corrida |
 | `telegram.env` | `bot_token=` y `chat_id=` del bot (fuera de git, por máquina) |
+| `src/correo_whatsapp.py` | Toma los chats de WhatsApp de los borradores de Gmail por IMAP (lo corre el bot) |
+| `gmail.env` | `usuario=` y `clave_app=` (contraseña de aplicación de Google) para leer los borradores (fuera de git, por máquina) |
 | `src/movil.py` | La foto para el móvil: arma `datos.json` con las rutas de la API y la publica en un Worker de Cloudflare |
 | `src/whatsapp.py` | Lee un chat exportado de WhatsApp y reconoce las listas en venta (rol, factor CK, mazo completo) |
 | `src/listas_venta.py` | Baja una lista de ManaBox o Moxfield con impresión, cantidad y precio de CK por carta |
@@ -1236,7 +1238,24 @@ Medido el 2026-10-25 sobre una semana de un grupo: 24 listas de venta con precio
   tiene API para leer grupos con una cuenta personal y las librerías no oficiales arriesgan que
   baneen el número. Un tercer grupo bloquea la exportación (*privacidad avanzada del chat*) y queda
   fuera. Los archivos van a `chats_whatsapp/`, fuera de git.
-* **Se importan mandándole el archivo al bot de Telegram** (`atender_chat`), que lo guarda en
+* **Lo normal es dejar el chat en un borrador de Gmail** (`src/correo_whatsapp.py`, 2026-10-26).
+  El menú de compartir del teléfono no ofrece guardar el archivo, y el flujo anterior tenía ocho
+  pasos manuales (borrador de Gmail → abrirlo en el PC → descomprimir → arrastrarlo al bot). Se
+  descartaron OneDrive (es la cuenta del trabajo del usuario) y Quick Share (no logró conectar con
+  el PC en dos días). El bot lee los **borradores** por IMAP (biblioteca estándar) cada
+  `SEGUNDOS_ENTRE_REVISIONES` (5 min), importa los que traen un chat y los manda a la papelera
+  (Gmail los guarda 30 días), y responde por Telegram como si el archivo le hubiera llegado.
+  Decisiones: **solo borradores** (es donde queda el chat; la bandeja de entrada es correo ajeno a
+  esto); un borrador es un chat si su asunto o su adjunto dicen "WhatsApp" y el adjunto es
+  `.txt`/`.zip`, y cualquier otro no se toca; las carpetas se buscan por su atributo RFC 6154
+  (`\Drafts`, `\Trash`) porque Gmail las nombra en el idioma de la cuenta ("[Gmail]/Borradores");
+  la credencial es una **contraseña de aplicación** de Google en `gmail.env`, fuera de git, que da
+  acceso al correo completo y no sale de la máquina; si Gmail rechaza la entrada se avisa por
+  Telegram **una vez por proceso**, no en cada revisión; un adjunto ilegible no va a la papelera
+  (puede ser otra cosa con "WhatsApp" en el asunto) pero no se reintenta. `tests/conftest.py`
+  apunta `ARCHIVO_CONFIG` a un archivo inexistente: la suite no puede salir a Gmail aunque la
+  máquina tenga `gmail.env`.
+* **También se importan mandándole el archivo al bot de Telegram** (`atender_chat`), que lo guarda en
   `chats_whatsapp/` con la fecha delante, lo importa y responde con las cartas de la wishlist en venta
   y su ahorro contra la mejor tienda. Tiene que llegar **como archivo** (📎 → Archivo): si al
   compartir desde WhatsApp Telegram ofrece *Importar chat*, copia los mensajes a un chat de Telegram
