@@ -102,9 +102,9 @@ CANASTA_MARKETPLACE = 1
 _COLUMNAS_CONDICIONES = ("Costo_Entrega", "Entrega_Gratis_Desde", "Comision_Pct", "Descuento_Pct")
 
 # Cobertura mínima que se le exige a la corrida de una tienda para tomarla como
-# su snapshot vigente, medida contra la MEJOR cobertura que esa misma tienda
-# logró alguna vez (`fact_corrida_tienda`). Por debajo de eso la corrida se
-# descarta y manda la anterior sana.
+# su snapshot vigente, medida contra la MEDIANA de las `VENTANA_COBERTURA`
+# corridas anteriores de esa misma tienda (`fact_corrida_tienda`). Por debajo
+# de eso la corrida se descarta y manda la anterior sana.
 #
 # Es contra su propia historia y no contra las demás tiendas porque una tienda
 # chica tiene cobertura baja de forma legítima; lo que delata un bloqueo o un
@@ -112,6 +112,19 @@ _COLUMNAS_CONDICIONES = ("Costo_Entrega", "Entrega_Gratis_Desde", "Comision_Pct"
 # deliberadamente permisivo: el costo de descartar de más es mostrar precios de
 # ayer, y el de descartar de menos es que desaparezcan cartas sin aviso.
 UMBRAL_COBERTURA = 0.5
+
+# Cuántas corridas anteriores forman la vara. Antes la vara era la MEJOR
+# cobertura de toda la historia, y eso supone que la wishlist cambia de tamaño
+# pero no de contenido: el 2026-10-31 una corrida con tres mazos encendidos
+# (staples que toda tienda tiene: Sol Ring, shocklands, fetchlands) dejó
+# récords de 50/87 en cartaslafortaleza y 56/87 en gamequest. Apagados esos
+# mazos, su cobertura normal (10/73, 20/73) quedó bajo la mitad del récord, y
+# desde entonces ninguna corrida suya era "sana": el carrito siguió con los
+# precios del 31-10 y las alertas las daban por caídas. La mediana de las
+# últimas 10 absorbe una corrida atípica y sigue la wishlist que hay, y sobre el
+# historial completo detecta las mismas caídas reales (cardnexus 2026-08-30,
+# marketplace 2026-09-18 a 22, lacripta 2026-10-22) sin ninguna de las falsas.
+VENTANA_COBERTURA = 10
 
 # Estados de corrida cuyos datos no pueden ser el snapshot vigente de nadie.
 # `historica` (las anteriores a `dim_ejecucion`) sí entra: es lo único que hay
@@ -176,23 +189,53 @@ def _construir_query_precios(
     )
 
     return f"""
-    WITH CoberturaMaxima AS (
-        -- La mejor cobertura histórica de cada tienda. Se usa la RAZÓN y no la
-        -- cantidad para que agrandar la wishlist no haga ver como degradadas a
-        -- todas las corridas viejas.
-        SELECT tienda_id,
-               MAX(CAST(cartas_con_oferta AS REAL) / cartas_buscadas) AS mejor_ratio
+    WITH Cobertura AS (
+        -- La cobertura de cada corrida de cada tienda, numerada en orden. Se usa
+        -- la RAZÓN y no la cantidad para que agrandar la wishlist no haga ver
+        -- como degradadas a todas las corridas viejas.
+        SELECT tienda_id, ejecucion_id,
+               CAST(cartas_con_oferta AS REAL) / cartas_buscadas AS ratio,
+               ROW_NUMBER() OVER (PARTITION BY tienda_id ORDER BY ejecucion_id) AS n
         FROM fact_corrida_tienda
         WHERE cartas_buscadas > 0
-        GROUP BY tienda_id
+    ),
+    CoberturasPrevias AS (
+        -- Las {VENTANA_COBERTURA} corridas anteriores de la misma tienda, ordenadas
+        -- por cobertura para sacar la mediana (SQLite no tiene MEDIAN).
+        SELECT c.tienda_id, c.ejecucion_id, c.ratio, p.ratio AS ratio_previa,
+               ROW_NUMBER() OVER (
+                   PARTITION BY c.tienda_id, c.ejecucion_id ORDER BY p.ratio
+               ) AS k,
+               COUNT(*) OVER (PARTITION BY c.tienda_id, c.ejecucion_id) AS total
+        FROM Cobertura c
+        JOIN Cobertura p
+          ON p.tienda_id = c.tienda_id
+         AND p.n BETWEEN c.n - {VENTANA_COBERTURA} AND c.n - 1
+    ),
+    CoberturaReferencia AS (
+        SELECT tienda_id, ejecucion_id, MAX(ratio) AS ratio,
+               AVG(CASE WHEN k IN ((total + 1) / 2, (total + 2) / 2)
+                        THEN ratio_previa END) AS mediana_previa
+        FROM CoberturasPrevias
+        GROUP BY tienda_id, ejecucion_id
     ),
     CorridasDegradadas AS (
-        SELECT ct.ejecucion_id, ct.tienda_id
-        FROM fact_corrida_tienda ct
-        JOIN CoberturaMaxima cm ON cm.tienda_id = ct.tienda_id
-        WHERE ct.cartas_buscadas > 0
-          AND CAST(ct.cartas_con_oferta AS REAL) / ct.cartas_buscadas
-              < {umbral_cobertura} * cm.mejor_ratio
+        -- Bajo el corte contra la mediana de sus corridas recientes. La primera
+        -- corrida de una tienda no tiene contra qué compararse y entra.
+        SELECT ejecucion_id, tienda_id
+        FROM CoberturaReferencia
+        WHERE ratio < {umbral_cobertura} * mediana_previa
+        UNION
+        -- Cero cartas en una tienda que alguna vez trajo algo es una caída aunque
+        -- dure: sin esto, tras media ventana de corridas en cero la mediana
+        -- también es cero y la caída pasaría por normal.
+        SELECT c.ejecucion_id, c.tienda_id
+        FROM Cobertura c
+        WHERE c.ratio = 0
+          AND EXISTS (
+              SELECT 1 FROM Cobertura p
+              WHERE p.tienda_id = c.tienda_id AND p.n < c.n AND p.ratio > 0
+          )
     ),
     CorridasUsables AS (
         -- Una corrida entra si terminó en un estado utilizable y si, para ESTA

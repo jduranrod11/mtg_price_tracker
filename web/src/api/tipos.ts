@@ -287,6 +287,7 @@ export interface SaludTienda {
   cobertura_actual: number | null
   mejor_cobertura: number | null
   mediana_cobertura: number | null
+  referencia_cobertura: number | null
   margen: number | null
   tendencia: number | null
   corridas: number
@@ -299,6 +300,7 @@ export interface Salud {
   por_dia: ({ fecha: string } & Record<string, number | string | null>)[]
   tiendas_grafico?: string[]
   umbral_cobertura: number
+  ventana_cobertura?: number
   diagnosticos?: { caida: string; en_baja: string }
 }
 

@@ -22,7 +22,7 @@ from src.analytics import (
     evaluar_salud,
     movimientos,
 )
-from src.analytics.dolar_efectivo import UMBRAL_COBERTURA
+from src.analytics.dolar_efectivo import UMBRAL_COBERTURA, VENTANA_COBERTURA
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.rutas.mercado import CODIGO_EVALUACION, _tasa_o_409
@@ -186,6 +186,7 @@ def salud(dias: int = Query(30, ge=0, le=3650), cache: CacheDatos = Depends(obte
             "Cobertura_Actual": "cobertura_actual",
             "Mejor_Cobertura": "mejor_cobertura",
             "Mediana_Cobertura": "mediana_cobertura",
+            "Referencia_Cobertura": "referencia_cobertura",
             "Margen": "margen",
             "Tendencia_Pct": "tendencia",
             "Corridas": "corridas",
@@ -195,5 +196,6 @@ def salud(dias: int = Query(30, ge=0, le=3650), cache: CacheDatos = Depends(obte
         "por_dia": por_dia,
         "tiendas_grafico": list(ancho.columns),
         "umbral_cobertura": UMBRAL_COBERTURA,
+        "ventana_cobertura": VENTANA_COBERTURA,
         "diagnosticos": {"caida": DIAGNOSTICO_CAIDA, "en_baja": DIAGNOSTICO_EN_BAJA},
     }

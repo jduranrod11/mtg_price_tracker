@@ -332,7 +332,7 @@ function SaludTiendas({ dias }: { dias: number }) {
   return (
     <Seccion
       titulo="Salud de las tiendas"
-      descripcion={`Cobertura = cartas con oferta / cartas buscadas. Bajo ${Math.round(data.umbral_cobertura * 100)}% de su mejor marca, la corrida se descarta como degradada.`}
+      descripcion={`Cobertura = cartas con oferta / cartas buscadas. Bajo ${Math.round(data.umbral_cobertura * 100)}% de su referencia (la mediana de sus ${data.ventana_cobertura ?? 10} corridas anteriores), la corrida se descarta como degradada.`}
     >
       <div className="mb-3 space-y-2">
         {caidas.length > 0 && (
@@ -353,7 +353,7 @@ function SaludTiendas({ dias }: { dias: number }) {
               <th className="py-2 pr-2 font-medium">Tienda</th>
               <th className="py-2 pr-2 font-medium">Diagnóstico</th>
               <th className="py-2 pr-2 text-right font-medium">Cobertura hoy</th>
-              <th className="py-2 pr-2 text-right font-medium">Mejor</th>
+              <th className="py-2 pr-2 text-right font-medium">Referencia</th>
               <th className="w-40 py-2 pr-2 font-medium">Margen al corte</th>
               <th className="py-2 pr-2 text-right font-medium">Tendencia</th>
               <th className="py-2 pr-2 font-medium">Cobertura por día</th>
@@ -369,7 +369,7 @@ function SaludTiendas({ dias }: { dias: number }) {
                   </Insignia>
                 </td>
                 <td className="cifra py-1.5 pr-2 text-right">{porcentaje(t.cobertura_actual, false)}</td>
-                <td className="cifra py-1.5 pr-2 text-right text-suave">{porcentaje(t.mejor_cobertura, false)}</td>
+                <td className="cifra py-1.5 pr-2 text-right text-suave">{porcentaje(t.referencia_cobertura, false)}</td>
                 <td className="py-1.5 pr-2">
                   <div className="flex items-center gap-2">
                     <Progreso fraccion={t.margen ?? 0} tono={(t.margen ?? 1) < 0.7 ? 'medio' : 'bueno'} />

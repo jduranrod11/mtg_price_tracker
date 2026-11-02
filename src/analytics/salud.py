@@ -9,7 +9,9 @@ buscador, antes de romperse del todo, y hoy eso se descubre recién cuando llega
 a cero.
 
 También es la vara para medir `UMBRAL_COBERTURA`, que se eligió a ojo: `Margen`
-dice a qué distancia del corte está cada tienda respecto de su mejor marca.
+dice a qué distancia del corte está cada tienda respecto de su cobertura de
+referencia (la mediana de sus `VENTANA_COBERTURA` corridas anteriores, la misma
+vara que usa la consulta del snapshot vigente).
 """
 from datetime import date, datetime, timedelta
 from typing import Optional
@@ -18,7 +20,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy.engine import Engine
 
-from .dolar_efectivo import UMBRAL_COBERTURA
+from .dolar_efectivo import UMBRAL_COBERTURA, VENTANA_COBERTURA
 from .historico import dia_local_de_ejecucion
 
 # Cuántos DÍAS con corrida se promedian en cada extremo del período para medir
@@ -79,10 +81,50 @@ def cargar_cobertura(
     df['Cobertura'] = np.where(
         df['Cartas_Buscadas'] > 0, df['Cartas_Con_Oferta'] / df['Cartas_Buscadas'], np.nan
     )
+    # La referencia se calcula sobre la historia completa y recién después se
+    # recorta el período: las primeras corridas del período se juzgan contra
+    # las anteriores, igual que en la consulta del snapshot vigente.
+    df = marcar_degradadas(df)
     if dias is not None:
         hoy = hoy or datetime.now().astimezone().date()
         df = df[df['Fecha'] >= hoy - timedelta(days=int(dias))]
     return df.reset_index(drop=True)
+
+
+def marcar_degradadas(
+    df_cobertura: pd.DataFrame,
+    umbral_cobertura: float = UMBRAL_COBERTURA,
+    ventana: int = VENTANA_COBERTURA,
+) -> pd.DataFrame:
+    """Agrega `Referencia` y `Degradada` a cada corrida, con la misma regla que
+    `CorridasDegradadas` en la consulta del snapshot vigente (Reglas #2).
+
+    * `Referencia`: mediana de la cobertura de las `ventana` corridas anteriores
+      de la tienda. NaN en su primera corrida, que entra siempre.
+    * `Degradada`: cobertura bajo `umbral_cobertura` × `Referencia`, o cero
+      cartas en una tienda que alguna vez trajo algo (una caída larga deja la
+      mediana en cero y pasaría por normal).
+
+    Las corridas sin cartas buscadas no tienen cobertura, no cuentan para la
+    ventana y no se marcan, como en la consulta.
+    """
+    df = df_cobertura.copy()
+    df['Referencia'] = np.nan
+    df['Degradada'] = False
+    if df.empty:
+        return df
+    con_cobertura = df[df['Cobertura'].notna()].sort_values('Ejecucion')
+    for _, grupo in con_cobertura.groupby('Tienda', sort=False):
+        previa = grupo['Cobertura'].shift(1)
+        referencia = previa.rolling(ventana, min_periods=1).median()
+        hubo_oferta = previa.cummax().fillna(0) > 0
+        degradada = (grupo['Cobertura'] < umbral_cobertura * referencia) | (
+            (grupo['Cobertura'] == 0) & hubo_oferta
+        )
+        df.loc[grupo.index, 'Referencia'] = referencia
+        df.loc[grupo.index, 'Degradada'] = degradada
+    df['Degradada'] = df['Degradada'].astype(bool)
+    return df
 
 
 def evaluar_salud(
@@ -95,10 +137,15 @@ def evaluar_salud(
 
     * `Cobertura_Actual` / `Mejor_Cobertura` / `Mediana_Cobertura`: la última
       corrida, la mejor y la típica.
-    * `Margen`: `Cobertura_Actual / Mejor_Cobertura`. Por debajo de
+    * `Referencia_Cobertura`: contra qué se juzgó la última corrida, la mediana
+      de las `VENTANA_COBERTURA` anteriores (`marcar_degradadas`).
+    * `Margen`: `Cobertura_Actual / Referencia_Cobertura`. Por debajo de
       `umbral_cobertura` la corrida se descarta como degradada (Reglas #2), así
       que es la distancia al corte. Una tienda con margen 0,6 y en baja está a
       una corrida mala de desaparecer del dashboard.
+
+    Si `df_cobertura` no trae `Degradada` (lo agrega `cargar_cobertura`, sobre
+    la historia completa), se calcula acá sobre las filas que vienen.
     * `Tendencia_Pct`: promedio de los últimos `ventana` días con corrida
       contra el de los primeros `ventana` del período. NaN si no hay suficientes
       días distintos.
@@ -109,20 +156,25 @@ def evaluar_salud(
     """
     columnas = [
         'Tienda', 'Ultima_Corrida', 'Cobertura_Actual', 'Mejor_Cobertura', 'Mediana_Cobertura',
-        'Margen', 'Tendencia_Pct', 'Corridas', 'Descartadas', 'Diagnostico',
+        'Referencia_Cobertura', 'Margen', 'Tendencia_Pct', 'Corridas', 'Descartadas', 'Diagnostico',
     ]
     if df_cobertura.empty:
         return pd.DataFrame(columns=columnas)
+    if 'Degradada' not in df_cobertura.columns:
+        df_cobertura = marcar_degradadas(df_cobertura, umbral_cobertura)
 
     filas = []
     for tienda, grupo in df_cobertura.sort_values('Ejecucion').groupby('Tienda', sort=True):
-        serie = grupo['Cobertura'].dropna()
+        medidas = grupo[grupo['Cobertura'].notna()]
+        serie = medidas['Cobertura']
         if serie.empty:
             continue
         actual = float(serie.iloc[-1])
         mejor = float(serie.max())
-        margen = actual / mejor if mejor > 0 else np.nan
-        descartadas = int((serie < umbral_cobertura * mejor).sum())
+        referencia = float(medidas['Referencia'].iloc[-1])
+        margen = actual / referencia if referencia > 0 else np.nan
+        ultima_degradada = bool(medidas['Degradada'].iloc[-1])
+        descartadas = int(medidas['Degradada'].sum())
 
         # Un valor por día (el de la última corrida del día) para la tendencia.
         por_dia = grupo.groupby('Fecha', sort=True)['Cobertura'].last().dropna()
@@ -135,7 +187,7 @@ def evaluar_salud(
 
         if len(serie) < 2:
             diagnostico = DIAGNOSTICO_SIN_HISTORIA
-        elif pd.notna(margen) and margen < umbral_cobertura:
+        elif ultima_degradada:
             diagnostico = DIAGNOSTICO_CAIDA
         elif pd.notna(tendencia) and tendencia <= -umbral_en_baja:
             diagnostico = DIAGNOSTICO_EN_BAJA
@@ -148,6 +200,7 @@ def evaluar_salud(
             'Cobertura_Actual': actual,
             'Mejor_Cobertura': mejor,
             'Mediana_Cobertura': float(serie.median()),
+            'Referencia_Cobertura': referencia,
             'Margen': margen,
             'Tendencia_Pct': tendencia,
             'Corridas': int(len(serie)),

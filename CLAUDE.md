@@ -690,26 +690,50 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
    Un run **degradado** ya no se convierte en "lo vigente": `fact_corrida_tienda` guarda la
    cobertura de cada tienda en cada corrida (`cartas_buscadas` / `cartas_con_oferta`) y la
    consulta descarta la corrida cuya cobertura cayó por debajo de `UMBRAL_COBERTURA` (la mitad)
-   de la mejor que esa misma tienda logró, quedándose con el último snapshot sano. Se compara
-   contra su propia historia y no contra las demás porque una tienda chica tiene cobertura baja
-   de forma legítima; lo que delata un bloqueo es que se derrumbe respecto de sí misma.
-   Las corridas sin cobertura registrada (las anteriores a esa tabla) no se pueden juzgar y
-   entran.
+   de la **mediana de las `VENTANA_COBERTURA` (10) corridas anteriores** de esa misma tienda,
+   quedándose con el último snapshot sano. Se compara contra su propia historia y no contra las
+   demás porque una tienda chica tiene cobertura baja de forma legítima; lo que delata un
+   bloqueo es que se derrumbe respecto de sí misma. Las corridas sin cobertura registrada (las
+   anteriores a esa tabla) no se pueden juzgar y entran, y también la primera de cada tienda.
+
+   **La vara era el récord histórico de la tienda, y se cambió el 2026-11-02** (autorizado por
+   el usuario). Usar la razón y no la cantidad cubría que la wishlist creciera, pero no que
+   cambiara de **contenido**: el 2026-10-31 una corrida con tres mazos de staples encendidos
+   (Urtet, Too Fast Too Scaly, Lightning: Sol Ring, shocklands, fetchlands, que toda tienda
+   tiene) dejó récords de 50/87 en cartaslafortaleza y 56/87 en gamequest. Apagados esos mazos,
+   su cobertura de siempre (10/73, 20/73) quedó bajo la mitad del récord para siempre: el
+   carrito siguió con sus precios del 31-10 (1 carta activa cada una en vez de 10 y 20) y la
+   alerta las daba por caídas con las páginas funcionando. Sobre el historial completo, la
+   mediana marca las mismas caídas reales (cardnexus 2026-08-30, marketplace 2026-09-18 a 25,
+   lacripta 2026-10-22) y ninguna de las falsas (5 en cartaslafortaleza, 6 en gamequest, 6 en
+   oasisgames con el récord). Dos detalles:
+   * **Cero cartas en una tienda que alguna vez trajo algo es degradada siempre.** Sin eso, una
+     caída de más de media ventana (el marketplace estuvo una semana en cero) deja la mediana
+     en cero y pasa por normal.
+   * **La regla vive dos veces y tiene que coincidir**: en SQL (`CorridasDegradadas`, que decide
+     el snapshot) y en pandas (`marcar_degradadas` en `salud.py`, que decide el diagnóstico de
+     *Evolución* y de las alertas). Medido sobre la base real: las dos marcan las mismas 14
+     corridas. La referencia se calcula sobre la historia completa antes de recortar el
+     período, como en la consulta.
 
    **La misma tabla sirve para ver venir el problema**, no solo para descartarlo después:
    `src/analytics/salud.py` diagnostica cada tienda por su cobertura en el tiempo (`caída` si
    la última corrida quedó bajo el corte, `en baja` si cayó más de `UMBRAL_EN_BAJA` = 15% de
    punta a punta del período, `sana`), y *Evolución* lo muestra con `Margen`
-   (cobertura actual / mejor: la distancia al corte). Dos decisiones medidas:
+   (cobertura actual / referencia: la distancia al corte). Dos decisiones medidas:
    * **La tendencia se mide por día y contra el inicio del período**, no corrida contra
      corrida: las corridas se apiñan (tres el 2026-09-15) y una baja de semanas es gradual.
      Medido sobre 30 días: oasisgames -28%, gamequest -27%, magic4ever -25%, y ninguna
      pasaba del -10% contra la ventana contigua.
-   * **El corte contra el mejor histórico tiene un costado que ahora se ve:** una baja lenta
-     y legítima (menos stock, wishlist distinta) termina cruzándolo. oasisgames está a
-     margen 0,61 con el corte en 0,5. Cuando eso pase, la decisión es del usuario: mover
-     `UMBRAL_COBERTURA` o medir "mejor" sobre una ventana reciente en vez de todo el
-     historial. No se cambia sin autorización.
+   * **El corte ya no castiga una baja lenta**: la mediana de las últimas corridas la sigue,
+     así que una baja gradual y legítima (menos stock) no termina cruzándolo, como pasaba
+     contra el récord. Verla es trabajo de `en baja`. El costado opuesto: una tienda que se
+     degrada de a poco, sin derrumbarse, nunca se descarta. Mover `UMBRAL_COBERTURA` o
+     `VENTANA_COBERTURA` sigue siendo decisión del usuario.
+   * **`en baja` también se confunde con un cambio de wishlist**: compara el inicio del período
+     con el final, y si en medio se apagaron mazos de cartas comunes la cobertura cae sin
+     que la tienda haya cambiado (reino-eldrazi el 2026-11-02). Es un aviso chico al pie de la
+     alerta y no descarta nada, así que no se tocó.
 
 3. **Tasa de cambio (SCD por fecha de vigencia):** la tasa CLP/USD vive en la tabla
    `dim_tasa_cambio` y se consulta **únicamente** con `src.db.obtener_tasa_vigente()`, que
@@ -1735,8 +1759,8 @@ proceso viejo. Decisiones que conviene no deshacer:
   `dim_edicion` conformada.
 * El umbral de cobertura (`UMBRAL_COBERTURA = 0.5`) es un número elegido a ojo. Ya hay con
   qué medirlo: la sección *Salud de las tiendas* de *Evolución* muestra el `Margen` de cada
-  tienda (cobertura actual / mejor histórica). Al 2026-09-15 la más apretada es oasisgames
-  (0,61) por una baja gradual, no por un bloqueo — ver Reglas #2 sobre qué hacer cuando cruce.
+  tienda (cobertura actual / mediana de sus 10 corridas anteriores, Reglas #2). Al
+  2026-11-02 todas están entre 0,93 y 1,11.
 * **El benchmark se reconoce por el dominio** (`'cardkingdom' in Tienda`), en la analítica y en
   `tiendas_sin_entrega`. Funciona con un solo benchmark; el segundo pide un flag en
   `dim_tiendas`.

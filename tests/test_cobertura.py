@@ -167,3 +167,39 @@ def test_sin_enlace_la_fila_igual_sale(session, engine):
     fila = cargar_precios_vigentes(engine).iloc[0]
     assert fila["Precio_CLP"] == 750.0
     assert fila["URL_Oferta"] is None
+
+
+# --- La vara: la mediana de las corridas recientes, no el récord ------------
+
+def _serie(session, corridas) -> None:
+    """Corridas consecutivas de tienda-a: (buscadas, con_oferta, precio de Defile)."""
+    for i, (buscadas, con_oferta, precio) in enumerate(corridas):
+        run_id = f"202610{i + 1:02d}_100000"
+        _corrida(session, run_id)
+        _cobertura(session, run_id, buscadas=buscadas, con_oferta=con_oferta)
+        _precio(session, run_id, 1, precio)
+
+
+def test_una_corrida_con_otra_wishlist_no_deja_un_record_inalcanzable(session, engine):
+    """cartaslafortaleza, 2026-10-31: con tres mazos de staples encendidos trajo
+    50 de 87; apagados, volvió a su 10 de 73 de siempre. Contra el récord eso
+    es menos de la mitad, y el carrito se quedó con los precios del 31-10."""
+    _serie(session, [(73, 10, 500.0)] * 6 + [(87, 50, 600.0)] + [(73, 10, 700.0), (73, 9, 800.0)])
+
+    assert cargar_precios_vigentes(engine)["Precio_CLP"].tolist() == [800.0]
+
+
+def test_un_bloqueo_sigue_descartandose_contra_la_mediana(session, engine):
+    """El caso cardnexus del 2026-08-30: de 58/76 a 3/76 en una corrida."""
+    _serie(session, [(76, 58, 500.0), (76, 57, 510.0), (76, 58, 520.0), (76, 3, 999.0)])
+
+    assert cargar_precios_vigentes(engine)["Precio_CLP"].tolist() == [520.0]
+
+
+def test_una_caida_larga_no_pasa_por_normal(session, engine):
+    """marketplace.scry.cl, 2026-09-18 a 25: una semana en cero. Pasada media
+    ventana la mediana también es cero; cero cartas en una tienda que alguna
+    vez trajo algo sigue siendo una caída."""
+    _serie(session, [(80, 70, 500.0)] * 3 + [(80, 0, 999.0)] * 12)
+
+    assert cargar_precios_vigentes(engine)["Precio_CLP"].tolist() == [500.0]

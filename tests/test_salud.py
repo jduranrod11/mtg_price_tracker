@@ -23,6 +23,7 @@ from src.analytics.salud import (
     cargar_cobertura,
     cobertura_por_dia,
     evaluar_salud,
+    marcar_degradadas,
 )
 from src.db import ejecuciones
 from src.db.ejecuciones import abrir_ejecucion, cerrar_ejecucion
@@ -136,3 +137,43 @@ def test_cargar_cobertura_lee_la_tabla_de_corridas(engine):
 
     acotado = cargar_cobertura(engine, dias=0, hoy=date(2026, 9, 2))
     assert list(acotado['Ejecucion']) == ["20260902_120000"]
+    # La corrida del período se juzga contra la anterior, aunque el recorte la deje fuera.
+    assert acotado['Referencia'].tolist() == [0.8]
+    assert acotado['Degradada'].tolist() == [False]
+
+
+def test_una_corrida_con_otra_wishlist_no_deja_la_tienda_caida():
+    """cartaslafortaleza, 2026-10-31: una corrida con tres mazos de staples
+    encendidos trajo 50 de 87 (0,57) y su cobertura normal es 10 de 73 (0,14).
+    Contra ese récord quedaba "caída" para siempre; contra la mediana de sus
+    corridas recientes está sana."""
+    ratios = [0.14, 0.13, 0.14, 0.12, 0.14, 0.57, 0.14, 0.12, 0.14]
+    df = _cobertura("cartaslafortaleza.cl", *zip(_dias(len(ratios)), ratios))
+    fila = evaluar_salud(df).iloc[0]
+    assert fila['Diagnostico'] == DIAGNOSTICO_SANA
+    assert fila['Mejor_Cobertura'] == 0.57
+    assert fila['Referencia_Cobertura'] == pytest.approx(0.14)
+    assert fila['Descartadas'] == 0
+
+
+def test_la_mediana_es_de_las_corridas_anteriores_y_no_incluye_la_actual():
+    df = marcar_degradadas(_cobertura("t", *zip(_dias(4), [0.6, 0.8, 0.7, 0.3])))
+    assert np.isnan(df['Referencia'].iloc[0])
+    assert df['Referencia'].tolist()[1:] == pytest.approx([0.6, 0.7, 0.7])
+    assert df['Degradada'].tolist() == [False, False, False, True]
+
+
+def test_la_ventana_olvida_lo_que_quedo_atras():
+    """Con ventana 3, la cuarta corrida ya no ve la primera."""
+    df = marcar_degradadas(_cobertura("t", *zip(_dias(5), [0.9, 0.2, 0.2, 0.2, 0.2])), ventana=3)
+    assert df['Referencia'].tolist()[4] == pytest.approx(0.2)
+    assert not df['Degradada'].iloc[4]
+
+
+def test_cero_cartas_tras_haber_traido_algo_es_caida_aunque_dure():
+    """marketplace.scry.cl, 2026-09-18 a 25: una semana en cero. Pasada media
+    ventana la mediana también es cero y la caída pasaría por normal."""
+    ratios = [0.9, 0.9, 0.9] + [0.0] * 12
+    fila = evaluar_salud(_cobertura("t", *zip(_dias(len(ratios)), ratios))).iloc[0]
+    assert fila['Diagnostico'] == DIAGNOSTICO_CAIDA
+    assert fila['Descartadas'] == 12
