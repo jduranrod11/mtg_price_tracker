@@ -32,6 +32,7 @@ uv run scripts/buscar_carta.py "Dwight Schrute, Hay King"  # Una carta en todas 
 uv run scripts/bot_telegram.py --instalar  # Bot que busca la carta que se le escribe (--estado, --quitar)
 uv run scripts/publicar_movil.py      # Publica a mano la foto para el móvil (--compilar, --local)
 uv run scripts/importar_whatsapp.py   # Importa los chats de chats_whatsapp/ (--estado, --sin-bajar)
+uv run scripts/sondear_set.py mbc     # Un set entero en todas las tiendas, sin wishlist ni base (--comparar, --solo-sistema)
 ```
 
 El front vive en `web/` y se maneja con Node (`npm`, desde esa carpeta):
@@ -83,6 +84,8 @@ exactamente el mismo `main.py` como subproceso.
 | `src/imagenes_telegram.py` | Las alertas y las respuestas del bot dibujadas como imagen (Pillow) |
 | `src/busqueda.py` | Búsqueda puntual de una carta en todas las tiendas, sin wishlist y sin escribir en la base |
 | `scripts/buscar_carta.py` | Consola de la búsqueda puntual (`--tienda`, `--todas`, `--canasta`) |
+| `src/sondeo_set.py` | Sondeo de un set entero en las tiendas del sistema, tiendas externas y WhatsApp, sin escribir en la base |
+| `scripts/sondear_set.py` | Consola del sondeo (`--comparar`, `--solo-sistema`, `--carta`); deja CSV en `reportes/sondeo_<set>/` |
 | `src/bot_telegram.py` | Bot de Telegram: recibe el nombre de una carta y responde con la búsqueda puntual |
 | `scripts/bot_telegram.py` | Consola del bot: instalarlo como tarea, su estado, o escuchar en primer plano |
 | `src/db/busquedas.py` | Historial de búsquedas puntuales (`fact_busqueda`): guardar, listar y reabrir |
@@ -1536,6 +1539,39 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
   pipeline porque no escribe precios y tarda segundos, no minutos. La API importa el módulo
   como `busqueda_puntual` y lo llama por atributo, que es lo que permite a las pruebas
   reemplazar Scryfall y las tiendas.
+
+### Sondear un set entero sin agregarlo a la wishlist
+
+`scripts/sondear_set.py <set>` (lógica en `src/sondeo_set.py`) responde "¿ya hay copias de este
+set en venta en Chile?" para un set recién salido. Nació con Mystery Booster Commander (`mbc`,
+2026-11-01), y no se metió en la wishlist porque Card Kingdom todavía no lo listaba (sin
+benchmark no hay Dólar Efectivo), el pipeline no empareja la edición y 80 cartas más alargaban
+la corrida diaria y llenaban el carrito de cartas que no se compran. Decisiones:
+* **No escribe en la base**, como la búsqueda puntual: ni precios, ni corrida, ni historial.
+  Cada sondeo deja `referencia.csv`, `ofertas.csv` y `resumen.txt` en
+  `reportes/sondeo_<set>/<fecha_hora>/` y se compara con el sondeo **completo** anterior; uno
+  acotado con `--carta` se guarda con sufijo `_parcial` y no sirve de base.
+* **Una carta nueva se reconoce por el nombre; una reimpresión exige set y número**
+  (`clasificar_impresion`). Lo decide el `reprint` de Scryfall, no la unicidad del nombre:
+  `Oracle of the Alpha` es la #64 de `mbc` y también de Mystery Booster 2, y en el primer sondeo
+  las tres copias de MB2 (~$190.000) salían como del set. paytowin rotula el Mystery Booster de
+  2019 como "[Mystery Booster]", prefijo del nombre del set: queda como dudosa, no como del set.
+* **Recorre también tiendas fuera del sistema** (mapeo del 2026-10-06): metagame, inekosingles y
+  gamehub (WooCommerce), afkstore (Shopify) y chronomagic (Jumpseller) con los extractores del
+  proyecto; piedrabruja por su `/products.json` completo (su buscador no sirve); zendicard por
+  su búsqueda HTML (la Store API da 403); y las listas de WhatsApp vigentes. chronomagic corre
+  **después** de las tiendas del sistema, porque el límite de Jumpseller es de la plataforma
+  (Arquitectura #5). Quedan fuera untap (no tenía la edición cargada), cardindex y tcgcard (solo
+  por `/api/`, prohibido en su robots) y gamingplace (Cloudflare).
+* **tcgmatch da la referencia en pesos y avisa cuando aparecen publicaciones.** La página del
+  set (`/cartas/magic/<slug>`) trae en `__NEXT_DATA__` solo las primeras 24 fichas; el resto lo
+  pide el navegador a `/api/`, prohibido en su robots. Las fichas (`/producto/catalogo/<id>`)
+  sí están permitidas y sus ids son correlativos, así que `ids_por_sondear` completa los grupos
+  de ids vistos (medido en `mbc`: 80 de 80). El `price` del ld+json existe aun sin stock: es la
+  referencia de mercado (TCGplayer a ~$881 por dólar); lo que dice si hay copias es
+  `availability`.
+* Tarda ~20 min con 80 cartas, casi todo en las tiendas del sistema; los extractores van
+  callados salvo con `-v`.
 
 ### Bot de Telegram: buscar una carta desde el teléfono
 
