@@ -187,7 +187,7 @@ function PanelPase({ estado }: { estado: Estado }) {
   )
 }
 
-function TarjetaTienda({ progreso }: { progreso: ProgresoTienda }) {
+export function TarjetaTienda({ progreso }: { progreso: ProgresoTienda }) {
   const terminada = progreso.estado === 'terminada'
   return (
     <div className="rounded-lg border border-borde p-3">
@@ -216,7 +216,7 @@ function TarjetaTienda({ progreso }: { progreso: ProgresoTienda }) {
   )
 }
 
-function Registro({ avance }: { avance: AvanceCorrida }) {
+export function Registro({ avance }: { avance: Pick<AvanceCorrida, 'fallida' | 'log' | 'lineas_log'> }) {
   const [abierto, setAbierto] = useState(avance.fallida)
   if (!avance.log.length) return null
   return (

@@ -8,6 +8,7 @@ import { Ajustes } from './paginas/ajustes/Ajustes'
 import { Buscar } from './paginas/Buscar'
 import { Comprar } from './paginas/Comprar'
 import { Evolucion } from './paginas/Evolucion'
+import { Sondeos } from './paginas/Sondeos'
 import { WhatsApp } from './paginas/WhatsApp'
 
 export function crearClienteConsultas() {
@@ -33,6 +34,7 @@ export function Rutas() {
         <Route index element={<Comprar />} />
         <Route path="actualizar" element={<Actualizar />} />
         <Route path="buscar" element={<Buscar />} />
+        <Route path="sondeos" element={<Sondeos />} />
         <Route path="evolucion" element={<Evolucion />} />
         <Route path="whatsapp" element={<WhatsApp />} />
         <Route path="ajustes/*" element={<Ajustes />} />

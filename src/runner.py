@@ -59,6 +59,12 @@ COMANDO_RENOVAR_PASE = [sys.executable, "scripts/renovar_pase.py"]
 # de avance leyendo el texto del otro proceso.
 LOG_ULTIMA_RENOVACION = RAIZ_PROYECTO / "ultima_renovacion.log"
 
+# Sondeo de un set entero (`scripts/sondear_set.py`). Va con `-v` porque las líneas
+# de avance de los extractores son lo que dibuja el tablero (`src/progreso.py`).
+# No escribe en la base; su resultado queda en `reportes/`.
+COMANDO_SONDEO = [sys.executable, "scripts/sondear_set.py", "-v"]
+LOG_ULTIMO_SONDEO = RAIZ_PROYECTO / "ultimo_sondeo.log"
+
 # Caché HITL de Card Kingdom (CLAUDE.md, Reglas de Negocio Críticas #1): lo
 # descarga el usuario a mano. Pasadas estas horas el extractor intenta bajarlo
 # solo, y esa descarga falla con 403 seguido.
@@ -218,12 +224,15 @@ class EjecutorPipeline:
         )
 
     # -- Control ---------------------------------------------------------
-    def iniciar(self, tiendas: Optional[List[str]] = None) -> EstadoEjecucion:
-        """Lanza `main.py` en un proceso aparte. Levanta `PipelineEnCurso` si ya hay uno.
+    def iniciar(
+        self, tiendas: Optional[List[str]] = None, argumentos: Optional[List[str]] = None
+    ) -> EstadoEjecucion:
+        """Lanza el comando en un proceso aparte. Levanta `PipelineEnCurso` si ya hay uno.
 
         `tiendas` acota la corrida a esas URLs (se traducen a `--tienda`), sin
         tocar el flag `activa` de `dim_tiendas`. Con None se recorren todas las
-        activas, que es lo que hace `uv run main.py` a secas.
+        activas, que es lo que hace `uv run main.py` a secas. `argumentos` se
+        agregan tal cual al comando: el sondeo recibe ahí el código del set.
         """
         if self.esta_corriendo():
             raise PipelineEnCurso(f"Ya hay una {self.etiqueta} en marcha.")
@@ -238,7 +247,7 @@ class EjecutorPipeline:
         # aparezca todo junto al final.
         entorno = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
 
-        comando = list(self.comando)
+        comando = list(self.comando) + list(argumentos or [])
         for url in tiendas or []:
             comando += ["--tienda", url]
         self.ultimo_comando = comando
@@ -325,6 +334,7 @@ def resumir_avance(lineas: List[str]) -> Optional[str]:
 # corrida y no poder lanzar una segunda en paralelo.
 _ejecutor: Optional[EjecutorPipeline] = None
 _ejecutor_pase: Optional[EjecutorPipeline] = None
+_ejecutor_sondeo: Optional[EjecutorPipeline] = None
 
 
 def obtener_ejecutor() -> EjecutorPipeline:
@@ -353,8 +363,22 @@ def obtener_ejecutor_pase() -> EjecutorPipeline:
     return _ejecutor_pase
 
 
+def obtener_ejecutor_sondeo() -> EjecutorPipeline:
+    """Ejecutor compartido del sondeo de un set: tarda ~20 min y abre su propio
+    `asyncio.run()`, igual que la corrida, y no puede pisarle el log."""
+    global _ejecutor_sondeo
+    if _ejecutor_sondeo is None:
+        _ejecutor_sondeo = EjecutorPipeline(
+            log_path=LOG_ULTIMO_SONDEO,
+            comando=COMANDO_SONDEO,
+            etiqueta="sondeo del set",
+        )
+    return _ejecutor_sondeo
+
+
 def reiniciar_ejecutor() -> None:
     """Olvida los ejecutores compartidos. Solo para pruebas."""
-    global _ejecutor, _ejecutor_pase
+    global _ejecutor, _ejecutor_pase, _ejecutor_sondeo
     _ejecutor = None
     _ejecutor_pase = None
+    _ejecutor_sondeo = None

@@ -8,8 +8,10 @@ import { useEffect, useRef } from 'react'
 import { api, construirConsulta } from './cliente'
 import type {
   AvanceCorrida,
+  AvanceSondeo,
   Busqueda,
   Comparacion,
+  DetalleSondeo,
   EntradaHistorial,
   Carrito,
   Estado,
@@ -21,6 +23,7 @@ import type {
   Optimizacion,
   ParametrosCarrito,
   Renovacion,
+  SetsSondeados,
   Tienda,
   Whatsapp,
   AlcanceWhatsapp,
@@ -34,6 +37,8 @@ export const claves = {
   corrida: ['corrida'] as const,
   renovacion: ['renovacion'] as const,
   tiendas: ['tiendas'] as const,
+  sondeo: ['sondeo'] as const,
+  sondeos: ['sondeos'] as const,
 }
 
 function consultaCarrito(p: ParametrosCarrito) {
@@ -125,6 +130,53 @@ export function useAvanceCorrida(activo: boolean) {
     queryKey: claves.corrida,
     queryFn: () => api.get<AvanceCorrida>('/api/corridas/actual'),
     refetchInterval: (consulta) => (activo || consulta.state.data?.corriendo ? 1500 : false),
+  })
+}
+
+// El sondeo tarda ~20 min y no escribe en la base: su avance se pide solo mientras corre.
+export function useAvanceSondeo() {
+  return useQuery({
+    queryKey: claves.sondeo,
+    queryFn: () => api.get<AvanceSondeo>('/api/sondeos/actual'),
+    refetchInterval: (consulta) => (consulta.state.data?.corriendo ? 1500 : false),
+  })
+}
+
+export function useSetsSondeados() {
+  return useQuery({ queryKey: claves.sondeos, queryFn: () => api.get<SetsSondeados>('/api/sondeos') })
+}
+
+export function useDetalleSondeo(setCode: string | null, sondeo: string | null) {
+  return useQuery({
+    queryKey: [...claves.sondeos, setCode, sondeo],
+    queryFn: () => api.get<DetalleSondeo>(`/api/sondeos/${setCode}${construirConsulta({ sondeo: sondeo ?? undefined })}`),
+    enabled: setCode !== null,
+  })
+}
+
+/** Al terminar un sondeo hay una carpeta nueva: se vuelve a leer lo guardado. */
+export function useRecargarSondeos(corriendo: boolean | undefined) {
+  const cliente = useQueryClient()
+  const previo = useRef(corriendo)
+  useEffect(() => {
+    if (previo.current && corriendo === false) cliente.invalidateQueries({ queryKey: claves.sondeos })
+    previo.current = corriendo
+  }, [corriendo, cliente])
+}
+
+export function useIniciarSondeo() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (pedido: { set_code: string; solo_sistema: boolean }) => api.post<AvanceSondeo>('/api/sondeos', pedido),
+    onSuccess: (avance) => cliente.setQueryData(claves.sondeo, avance),
+  })
+}
+
+export function useCancelarSondeo() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.delete<AvanceSondeo>('/api/sondeos/actual'),
+    onSuccess: (avance) => cliente.setQueryData(claves.sondeo, avance),
   })
 }
 

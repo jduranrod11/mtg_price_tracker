@@ -21,18 +21,18 @@ from typing import List, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pandas as pd  # noqa: E402
+import requests  # noqa: E402
 
 from src.db import SessionLocal, engine, obtener_tasa_vigente, obtener_tiendas_activas  # noqa: E402
 from src.sondeo_set import (  # noqa: E402
-    SUFIJO_PARCIAL,
     carpeta_sondeos,
     cargar_set,
-    comparar,
     guardar,
-    leer,
     normalizar,
+    resultados,
     sondear,
     sondeo_anterior,
+    sondeos_completos,
 )
 
 MAXIMO_FILAS = 15
@@ -51,26 +51,24 @@ def _ofertas(df: pd.DataFrame) -> List[str]:
 
 
 def resumen(carpeta: Path, anterior: Optional[Path], avisos: List[str]) -> str:
-    ref, ofertas = leer(carpeta)
-    del_set = ofertas[ofertas["Del_Set"].astype(str).str.lower() == "true"]
-    dudosas = ofertas[ofertas["Motivo"].astype(str).str.contains("sin confirmar")]
+    datos = resultados(carpeta, anterior)
+    del_set, dudosas = datos["del_set"], datos["dudosas"]
     lineas = [f"Sondeo {carpeta.parent.name.removeprefix('sondeo_')} · {carpeta.name}",
-              f"Cartas con oferta del set: {del_set['Carta'].nunique()} de {len(ref)}"
+              f"Cartas con oferta del set: {del_set['Carta'].nunique()} de {len(datos['referencia'])}"
               f" ({len(del_set)} ofertas)"]
     if len(del_set):
         lineas.append("Ofertas del set (más baratas primero):")
-        lineas += _ofertas(del_set.sort_values("Precio_CLP", na_position="last"))
+        lineas += _ofertas(del_set)
     if len(dudosas):
         lineas.append("Dudosas (declaran el set pero no el número; abrir el enlace):")
         lineas += _ofertas(dudosas)
-    con_publicaciones = ref[pd.to_numeric(ref["tcgmatch_Publicaciones"], errors="coerce").fillna(0) > 0]
-    lineas.append(f"tcgmatch: {len(con_publicaciones)} fichas con publicaciones "
-                  f"de {ref['tcgmatch_URL'].notna().sum()} encontradas")
+    lineas.append(f"tcgmatch: {len(datos['con_publicaciones'])} fichas con publicaciones "
+                  f"de {datos['fichas']} encontradas")
 
-    if anterior is None:
+    cambios = datos["cambios"]
+    if cambios is None:
         lineas.append("Sin sondeo anterior con que comparar.")
     else:
-        cambios = comparar(*leer(anterior), ref, ofertas)
         lineas.append(f"Contra el sondeo {anterior.name}:")
         lineas.append(f"  Ofertas del set nuevas: {len(cambios['nuevas'])} · ya no están: {len(cambios['idas'])}")
         lineas += _ofertas(cambios["nuevas"])
@@ -97,8 +95,7 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
 
     if args.comparar:
-        previas = sorted(p for p in carpeta_sondeos(set_code).glob("*")
-                         if (p / "referencia.csv").exists() and not p.name.endswith(SUFIJO_PARCIAL))
+        previas = sondeos_completos(set_code)
         if not previas:
             print(f"No hay sondeos de '{set_code}' en {carpeta_sondeos(set_code)}.")
             return 1
@@ -112,7 +109,13 @@ def main(argv=None) -> int:
             if nombre.startswith(("src.extractors", "src.pipeline", "src.db")):
                 logging.getLogger(nombre).setLevel(logging.WARNING)
 
-    set_nombre, cartas = cargar_set(set_code)
+    try:
+        set_nombre, cartas = cargar_set(set_code)
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404:
+            print(f"Scryfall no tiene un set con el código '{set_code}'.")
+            return 1
+        raise
     if args.cartas:
         pedidas = {normalizar(n) for n in args.cartas}
         cartas = [c for c in cartas if normalizar(c.nombre) in pedidas]

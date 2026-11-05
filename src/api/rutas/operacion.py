@@ -30,7 +30,7 @@ from src.api.serializar import valor_json
 from src.db import cerrar_corridas_cortadas, corrida_en_curso, listar_tiendas, listar_wishlist, normalizar_url
 from src.extractors.cardkingdom import ARCHIVO_CLEARANCE, HORAS_VIDA_PASE, leer_pase
 from src.programacion import LOG_CORRIDA_PROGRAMADA, NOMBRE_TAREA, estado_tarea
-from src.progreso import analizar_log, marcar_pendientes
+from src.progreso import ProgresoCorrida, analizar_log, marcar_pendientes
 import src.runner as runner
 from src.runner import (
     RAIZ_PROYECTO,
@@ -41,6 +41,7 @@ from src.runner import (
     fecha_pricelist_cache,
     obtener_ejecutor,
     obtener_ejecutor_pase,
+    obtener_ejecutor_sondeo,
     resumir_avance,
 )
 from src.utils.logger import get_logger
@@ -299,6 +300,10 @@ def iniciar_corrida(pedido: PedidoCorrida, cache: CacheDatos = Depends(obtener_c
         raise HTTPException(409, "Se está renovando el pase de Card Kingdom: espera a que termine.")
     if _corrida_externa(cache) is not None:
         raise HTTPException(409, "Ya hay una corrida en curso (programada o de otra consola).")
+    if obtener_ejecutor_sondeo().esta_corriendo():
+        # No se pisan datos, pero sería el doble de carga sobre las mismas tiendas
+        # (Arquitectura #5), y el límite de Jumpseller es de la plataforma.
+        raise HTTPException(409, "Hay un sondeo de un set en curso: espera a que termine o cancélalo.")
     _lanzar_corrida(cache, pedido.tiendas)
     return avance_corrida(cache)
 
@@ -333,6 +338,16 @@ def avance_corrida(cache: CacheDatos = Depends(obtener_cache)) -> dict:
         "corriendo": estado_corrida.corriendo or externa is not None,
         "origen": origen,
         "externa": externa,
+        **tablero_json(progreso),
+        "avance": resumir_avance(lineas),
+        "log": lineas[-LINEAS_LOG:],
+        "lineas_log": len(lineas),
+    }
+
+
+def tablero_json(progreso: ProgresoCorrida) -> dict:
+    """El tablero por tienda, igual para la corrida y para el sondeo de un set."""
+    return {
         "tiendas": [
             {
                 "nombre": t.nombre, "estado": t.estado, "buscadas": t.buscadas, "total": t.total,
@@ -347,9 +362,6 @@ def avance_corrida(cache: CacheDatos = Depends(obtener_cache)) -> dict:
             "cartas_con_stock": progreso.cartas_con_stock,
             "ofertas": progreso.ofertas,
         },
-        "avance": resumir_avance(lineas),
-        "log": lineas[-LINEAS_LOG:],
-        "lineas_log": len(lineas),
     }
 
 

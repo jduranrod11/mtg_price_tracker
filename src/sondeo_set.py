@@ -49,6 +49,7 @@ from src.analytics.whatsapp import TIPO_CARTAS, cargar_cartas, cargar_listas
 from src.busqueda import (
     API_SCRYFALL,
     CABECERAS_SCRYFALL,
+    MOTIVO_SIN_NUMERO,
     PAUSA_SCRYFALL,
     TIEMPO_LIMITE_SCRYFALL,
     CartaResuelta,
@@ -91,6 +92,13 @@ MARGEN_IDS = 10
 MOTIVO_OTRA = "otra impresión"
 SUFIJO_PARCIAL = "_parcial"
 FUENTE_TCGMATCH = "tcgmatch.cl"
+FUENTE_PIEDRABRUJA = "piedrabruja.cl"
+FUENTE_ZENDICARD = "zendicard.cl"
+ARCHIVO_META = "meta.json"
+
+# Un código de set de Scryfall. Va a la URL de Scryfall, a un argumento del
+# subproceso y al nombre de una carpeta: desde la app web llega escrito a mano.
+CODIGO_SET = re.compile(r"[a-z0-9]{2,6}")
 
 
 @dataclass(frozen=True)
@@ -320,6 +328,7 @@ async def _tcgmatch(cliente: httpx.AsyncClient, set_nombre: str) -> Tuple[List[d
     for id_ficha in ids_por_sondear((f["id"] for f in fichas), total):
         if len(fichas) >= total:
             break
+        BaseExtractor._log_buscando(FUENTE_TCGMATCH, len(fichas) + 1, total, str(id_ficha))
         url = f"{TCGMATCH}/producto/catalogo/{id_ficha}"
         respuesta = await cliente.get(url)
         await asyncio.sleep(PAUSA)
@@ -327,6 +336,10 @@ async def _tcgmatch(cliente: httpx.AsyncClient, set_nombre: str) -> Tuple[List[d
         if ficha:
             fichas.append({**ficha, "id": id_ficha, "url": url})
     aviso = None if len(fichas) >= total else f"tcgmatch: {len(fichas)} de {total} fichas encontradas"
+    BaseExtractor._log_tienda_terminada(
+        FUENTE_TCGMATCH, sum(1 for f in fichas if f["publicaciones"] != 0), total,
+        sum(f["publicaciones"] or 0 for f in fichas),
+    )
     logger.info(f"[tcgmatch.cl] {len(fichas)} de {total} fichas del set")
     return fichas, aviso
 
@@ -337,6 +350,8 @@ async def _piedrabruja(cliente: httpx.AsyncClient) -> List[dict]:
     """El catálogo completo: su buscador no sirve ("Sol Ring" trae anillos de El
     Señor de los Anillos) y el catálogo son ~26 páginas de `/products.json`."""
     productos, pagina = [], 1
+    # El total de páginas no se sabe de antemano: el tablero solo la ve "buscando".
+    BaseExtractor._log_buscando(FUENTE_PIEDRABRUJA, 1, 1, "catálogo completo")
     while True:
         r = await cliente.get("https://piedrabruja.cl/products.json", params={"limit": 250, "page": pagina})
         await asyncio.sleep(PAUSA)
@@ -362,7 +377,7 @@ def ofertas_piedrabruja(
             if not v.get("available"):
                 continue
             filas.append(fila_oferta(
-                "piedrabruja.cl", False, carta, f"{p['title']} · {v.get('title')}", float(v["price"]),
+                FUENTE_PIEDRABRUJA, False, carta, f"{p['title']} · {v.get('title')}", float(v["price"]),
                 f"https://piedrabruja.cl/products/{p['handle']}?variant={v['id']}", set_code, set_nombre,
             ))
     return filas
@@ -374,7 +389,8 @@ async def _zendicard(
     """Búsqueda HTML (su Store API responde 403). El listado no trae el precio:
     la fila queda con el enlace para revisarla."""
     filas = []
-    for carta in cartas:
+    for i, carta in enumerate(cartas, 1):
+        BaseExtractor._log_buscando(FUENTE_ZENDICARD, i, len(cartas), carta.nombre)
         consulta = re.split(r"[',/]", carta.nombre)[0]
         r = await cliente.get("https://zendicard.cl/", params={"s": consulta, "post_type": "product"})
         await asyncio.sleep(PAUSA)
@@ -387,7 +403,7 @@ async def _zendicard(
             resultados.append((html.unescape(titulo.group(1)) if titulo else "", str(r.url)))
         for titulo, url in resultados:
             if carta_del_titulo(titulo, solo):
-                filas.append(fila_oferta("zendicard.cl", False, carta, titulo, None, url, set_code, set_nombre))
+                filas.append(fila_oferta(FUENTE_ZENDICARD, False, carta, titulo, None, url, set_code, set_nombre))
     return filas
 
 
@@ -430,6 +446,21 @@ class ResultadoSondeo:
     avisos: List[str]
 
 
+def _fuente_terminada(nombre: str, filas: List[dict], total: int) -> None:
+    """El cierre de una fuente que no pasa por `_procesar_tienda`, para el tablero."""
+    BaseExtractor._log_tienda_terminada(nombre, len({f["Carta"] for f in filas}), total, len(filas))
+
+
+def nombres_fuentes(tiendas_sistema: Iterable[str], externas: bool = True) -> List[str]:
+    """Cómo se llama cada fuente en las líneas de avance: las tarjetas del tablero."""
+    urls = [t for t in tiendas_sistema if "cardkingdom" not in t]
+    if externas:
+        urls += [u for urls_motor in EXTERNAS_POR_MOTOR.values() for u in urls_motor]
+        urls += EXTERNAS_JUMPSELLER
+    nombres = [BaseExtractor._nombre_tablero(u) for u in urls]
+    return nombres + ([FUENTE_TCGMATCH, FUENTE_PIEDRABRUJA, FUENTE_ZENDICARD] if externas else [])
+
+
 async def _sondear(
     cartas: List[CartaDelSet], tiendas_sistema: List[str], tasa: float, set_code: str,
     set_nombre: str, externas: bool,
@@ -469,11 +500,15 @@ async def _sondear(
             except httpx.HTTPError as e:
                 avisos.append(f"tcgmatch falló: {e!r}")
             try:
-                filas += ofertas_piedrabruja(await _piedrabruja(cliente), indice, set_code, set_nombre)
+                propias = ofertas_piedrabruja(await _piedrabruja(cliente), indice, set_code, set_nombre)
+                _fuente_terminada(FUENTE_PIEDRABRUJA, propias, len(cartas))
+                filas += propias
             except (httpx.HTTPError, ValueError) as e:
                 avisos.append(f"piedrabruja falló: {e!r}")
             try:
-                filas += await _zendicard(cliente, cartas, set_code, set_nombre)
+                propias = await _zendicard(cliente, cartas, set_code, set_nombre)
+                _fuente_terminada(FUENTE_ZENDICARD, propias, len(cartas))
+                filas += propias
             except httpx.HTTPError as e:
                 avisos.append(f"zendicard falló: {e!r}")
         filas += ofertas_de_extractores(await tarea_motores, indice, False, set_code, set_nombre)
@@ -532,6 +567,11 @@ def tabla_referencia(resultado: ResultadoSondeo) -> pd.DataFrame:
     return pd.DataFrame(filas)
 
 
+def solo_del_set(ofertas: pd.DataFrame) -> pd.DataFrame:
+    """Las ofertas del set. Leído de un CSV, `Del_Set` puede venir como texto."""
+    return ofertas[ofertas["Del_Set"].astype(str).str.lower() == "true"]
+
+
 def _clave(df: pd.DataFrame) -> pd.Series:
     return df["Fuente"].astype(str) + "|" + df["URL"].astype(str) + "|" + df["Titulo"].astype(str)
 
@@ -540,10 +580,7 @@ def comparar(
     ref_antes: pd.DataFrame, ofertas_antes: pd.DataFrame, ref_ahora: pd.DataFrame, ofertas_ahora: pd.DataFrame
 ) -> dict:
     """Qué cambió entre dos sondeos: ofertas del set nuevas o idas y referencias."""
-    def del_set(df: pd.DataFrame) -> pd.DataFrame:
-        return df[df["Del_Set"].astype(str).str.lower() == "true"]
-
-    antes, ahora = del_set(ofertas_antes), del_set(ofertas_ahora)
+    antes, ahora = solo_del_set(ofertas_antes), solo_del_set(ofertas_ahora)
     nuevas = ahora[~_clave(ahora).isin(set(_clave(antes)))]
     idas = antes[~_clave(antes).isin(set(_clave(ahora)))]
 
@@ -565,14 +602,26 @@ def carpeta_sondeos(set_code: str) -> Path:
     return CARPETA_REPORTES / f"sondeo_{set_code}"
 
 
+def sets_sondeados() -> List[str]:
+    """Los sets con algún sondeo guardado."""
+    codigos = [c.name.removeprefix("sondeo_") for c in CARPETA_REPORTES.glob("sondeo_*")]
+    return sorted(c for c in codigos if sondeos_guardados(c))
+
+
+def sondeos_guardados(set_code: str) -> List[Path]:
+    """Los sondeos de un set, del más viejo al más nuevo (las carpetas son fechas
+    ordenables). Incluye los acotados a algunas cartas."""
+    return sorted(p for p in carpeta_sondeos(set_code).glob("*") if (p / "referencia.csv").exists())
+
+
+def sondeos_completos(set_code: str) -> List[Path]:
+    """Los que sirven de base: contra uno acotado, las demás cartas parecerían nuevas."""
+    return [p for p in sondeos_guardados(set_code) if not p.name.endswith(SUFIJO_PARCIAL)]
+
+
 def sondeo_anterior(set_code: str, antes_de: str) -> Optional[Path]:
-    """El sondeo completo más reciente anterior a `antes_de` (las carpetas son
-    fechas ordenables). Uno acotado a algunas cartas no sirve de base: contra él,
-    todas las demás parecerían nuevas."""
-    carpeta = carpeta_sondeos(set_code)
-    previas = sorted(p for p in carpeta.glob("*") if p.is_dir() and p.name < antes_de
-                     and not p.name.endswith(SUFIJO_PARCIAL)
-                     and (p / "referencia.csv").exists()) if carpeta.exists() else []
+    """El sondeo completo más reciente anterior a `antes_de`."""
+    previas = [p for p in sondeos_completos(set_code) if p.name < antes_de]
     return previas[-1] if previas else None
 
 
@@ -587,9 +636,34 @@ def guardar(resultado: ResultadoSondeo, parcial: bool = False, ahora: Optional[d
     opciones = dict(index=False, encoding="utf-8-sig", sep=";", decimal=",")
     tabla_referencia(resultado).to_csv(carpeta / "referencia.csv", **opciones)
     resultado.ofertas.to_csv(carpeta / "ofertas.csv", **opciones)
+    (carpeta / ARCHIVO_META).write_text(
+        json.dumps({"set_nombre": resultado.set_nombre, "avisos": resultado.avisos}, ensure_ascii=False),
+        encoding="utf-8",
+    )
     return carpeta
 
 
 def leer(carpeta: Path) -> Tuple[pd.DataFrame, pd.DataFrame]:
     opciones = dict(sep=";", decimal=",", encoding="utf-8-sig", dtype={"N": str})
     return pd.read_csv(carpeta / "referencia.csv", **opciones), pd.read_csv(carpeta / "ofertas.csv", **opciones)
+
+
+def leer_meta(carpeta: Path) -> dict:
+    """Nombre del set y avisos de un sondeo. Los primeros no los guardaban."""
+    ruta = carpeta / ARCHIVO_META
+    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else {"set_nombre": None, "avisos": []}
+
+
+def resultados(carpeta: Path, anterior: Optional[Path]) -> dict:
+    """Un sondeo guardado, separado en lo que se muestra: la consola y la app web
+    leen lo mismo. `cambios` es `comparar` contra `anterior`, o None sin base."""
+    referencia, ofertas = leer(carpeta)
+    publicaciones = pd.to_numeric(referencia["tcgmatch_Publicaciones"], errors="coerce").fillna(0)
+    return {
+        "referencia": referencia,
+        "del_set": solo_del_set(ofertas).sort_values("Precio_CLP", na_position="last"),
+        "dudosas": ofertas[ofertas["Motivo"].astype(str).str.contains(MOTIVO_SIN_NUMERO, regex=False)],
+        "con_publicaciones": referencia[publicaciones > 0],
+        "fichas": int(referencia["tcgmatch_URL"].notna().sum()),
+        "cambios": comparar(*leer(anterior), referencia, ofertas) if anterior is not None else None,
+    }

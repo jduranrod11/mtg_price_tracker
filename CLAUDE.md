@@ -61,13 +61,13 @@ exactamente el mismo `main.py` como subproceso.
 | `src/db/models.py` | Modelos SQLAlchemy: estrella + tablas de configuración |
 | `src/api/app.py` | App web (FastAPI): arma la API y sirve el front compilado (`web/dist`) |
 | `src/api/cache.py` | Caché de lo que la API lee, invalidado por `PRAGMA data_version` y precalentado |
-| `src/api/rutas/*.py` | Una ruta por área: `operacion` (estado, corrida, pase), `mercado` (carrito, ofertas, optimizador), `evolucion`, `busqueda`, `ajustes`, `imagenes`, `whatsapp` |
+| `src/api/rutas/*.py` | Una ruta por área: `operacion` (estado, corrida, pase), `mercado` (carrito, ofertas, optimizador), `evolucion`, `busqueda`, `sondeos`, `ajustes`, `imagenes`, `whatsapp` |
 | `src/api/serializar.py` | De DataFrame a JSON (NaN, numpy, marcas de tiempo) |
 | `scripts/servidor.py` | Levanta la app web en 127.0.0.1 (`--abrir`, `--compilar`, `--puerto`) |
-| `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Evolución, WhatsApp, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
+| `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Sondeos, Evolución, WhatsApp, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
 | `marca/` | Logo: el medallón (`medallon.svg`, y `medallon-1024.png` para la foto del bot). El sello chico es `web/public/sello.svg` |
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
-| `src/runner.py` | Dispara y vigila el pipeline y el asistente del pase como subprocesos (para la app web) |
+| `src/runner.py` | Dispara y vigila el pipeline, el asistente del pase y el sondeo de un set como subprocesos (para la app web) |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |
 | `src/db/wishlist.py` | Catálogo objetivo: lectura y administración de `dim_wishlist` y del interruptor por mazo (`dim_mazo`) |
 | `src/db/tiendas.py` | Qué tiendas se recorren (`dim_tiendas.activa`), su selección por corrida y sus condiciones comerciales |
@@ -85,7 +85,7 @@ exactamente el mismo `main.py` como subproceso.
 | `src/busqueda.py` | Búsqueda puntual de una carta en todas las tiendas, sin wishlist y sin escribir en la base |
 | `scripts/buscar_carta.py` | Consola de la búsqueda puntual (`--tienda`, `--todas`, `--canasta`) |
 | `src/sondeo_set.py` | Sondeo de un set entero en las tiendas del sistema, tiendas externas y WhatsApp, sin escribir en la base |
-| `scripts/sondear_set.py` | Consola del sondeo (`--comparar`, `--solo-sistema`, `--carta`); deja CSV en `reportes/sondeo_<set>/` |
+| `scripts/sondear_set.py` | Consola del sondeo (`--comparar`, `--solo-sistema`, `--carta`); deja CSV en `reportes/sondeo_<set>/`. También lo lanza la pestaña *Sondear set* |
 | `src/bot_telegram.py` | Bot de Telegram: recibe el nombre de una carta y responde con la búsqueda puntual |
 | `scripts/bot_telegram.py` | Consola del bot: instalarlo como tarea, su estado, o escuchar en primer plano |
 | `src/db/busquedas.py` | Historial de búsquedas puntuales (`fact_busqueda`): guardar, listar y reabrir |
@@ -1587,6 +1587,9 @@ la corrida diaria y llenaban el carrito de cartas que no se compran. Decisiones:
   **después** de las tiendas del sistema, porque el límite de Jumpseller es de la plataforma
   (Arquitectura #5). Quedan fuera untap (no tenía la edición cargada), cardindex y tcgcard (solo
   por `/api/`, prohibido en su robots) y gamingplace (Cloudflare).
+  **piedrabruja dejó de responder `/products.json` el 2026-11-05**: 429 con `Retry-After: 60` desde
+  la primera petición, y seguía igual tras esperar tres veces lo que pedía, así que un reintento
+  no lo arregla y no se agregó. Queda como aviso del sondeo: esa fuente no se revisó.
 * **tcgmatch da la referencia en pesos y avisa cuando aparecen publicaciones.** La página del
   set (`/cartas/magic/<slug>`) trae en `__NEXT_DATA__` solo las primeras 24 fichas; el resto lo
   pide el navegador a `/api/`, prohibido en su robots. Las fichas (`/producto/catalogo/<id>`)
@@ -1596,6 +1599,25 @@ la corrida diaria y llenaban el carrito de cartas que no se compran. Decisiones:
   `availability`.
 * Tarda ~20 min con 80 cartas, casi todo en las tiendas del sistema; los extractores van
   callados salvo con `-v`.
+* **En la app web es la pestaña *Sondear set*** (`src/api/rutas/sondeos.py`, `web/src/paginas/Sondeos.tsx`,
+  2026-11-05): un botón, el avance por fuente y lo guardado, con su comparación contra el sondeo
+  anterior. La consola y la app leen lo mismo (`resultados`). Decisiones:
+  - **Es `scripts/sondear_set.py -v` como subproceso**, con un ejecutor propio y su log
+    (`obtener_ejecutor_sondeo`, `ultimo_sondeo.log`), por las mismas razones que la corrida (Reglas
+    #6). El `-v` no es para leerlo: las líneas de avance de los extractores son el contrato que
+    dibuja el tablero (`src/progreso.py`). Las fuentes que no son extractores (tcgmatch,
+    piedrabruja, zendicard) emiten esas mismas líneas con los helpers de `BaseExtractor`.
+  - **Es exclusivo con la corrida en las dos direcciones**, y no por los datos, que no se tocan:
+    recorren las mismas tiendas, y juntas serían el doble de carga (Arquitectura #5). La corrida
+    **programada** no pasa por la API, así que no lo sabe: lanzar un sondeo a las 18:45 se cruza
+    con la de las 19:00.
+  - **El ejecutor vive en el proceso del servidor**: si se reinicia con un sondeo andando, el
+    sondeo termina y guarda, pero la app deja de verlo y dejaría lanzar otro.
+  - **El código del set llega escrito a mano** y va a un argumento del subproceso y al nombre de una
+    carpeta: se valida contra `CODIGO_SET`. Un `sondeo` viejo se elige de la lista de lo guardado;
+    nunca se arma la ruta con lo que llega en la consulta.
+  - **Se guarda recién al terminar**: cancelar no deja nada a medias. `meta.json` guarda el nombre
+    del set y los avisos; los sondeos anteriores no lo tienen y se leen igual.
 
 ### Bot de Telegram: buscar una carta desde el teléfono
 
@@ -1734,7 +1756,7 @@ proceso viejo. Decisiones que conviene no deshacer:
   anti-bloqueo y las reglas de negocio se documentan en el punto donde viven.
 * **Higiene del repositorio:** no versionar artefactos que se regeneran en cada corrida
   (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `tracker.log`,
-  `ultima_corrida_programada.log`, `ultima_renovacion.log`, `cache_imagenes.json`, HTML de
+  `ultima_corrida_programada.log`, `ultima_renovacion.log`, `ultimo_sondeo.log`, `cache_imagenes.json`, HTML de
   depuración, `publicacion_movil/`, y en `web/` los builds `dist/` y `dist-movil/` y
   `node_modules/`). Van en `.gitignore`.
   Tampoco `chats_whatsapp/`, que no se regenera pero trae nombres y teléfonos de terceros.

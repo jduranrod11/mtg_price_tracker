@@ -184,6 +184,84 @@ export interface AvanceCorrida extends Ejecucion {
   lineas_log: number
 }
 
+export interface AvanceSondeo extends Ejecucion {
+  set_code: string | null
+  tiendas: ProgresoTienda[]
+  resumen: { terminadas: number; total: number; cartas_con_stock: number; ofertas: number }
+  log: string[]
+  lineas_log: number
+}
+
+export interface OfertaSondeo {
+  fuente: string
+  en_sistema: boolean | null
+  numero: string | null
+  carta: string
+  titulo: string
+  edicion: string | null
+  acabado: string | null
+  idioma: string | null
+  estado: string | null
+  precio: number | null
+  stock: number | null
+  url: string | null
+  motivo: string | null
+}
+
+export interface CartaSondeo {
+  numero: string
+  carta: string
+  rareza: string | null
+  reimpresion: boolean
+  usd: number | null
+  usd_foil: number | null
+  referencia: number | null
+  publicaciones: number | null
+  url: string | null
+  ofertas: number
+  mejor_precio: number | null
+  mejor_fuente: string | null
+  mejor_url: string | null
+}
+
+export interface CambioReferencia {
+  numero: string
+  carta: string
+  antes: number
+  ahora: number
+  cambio_pct: number
+}
+
+export interface ComparacionSondeo {
+  contra: string
+  nuevas: OfertaSondeo[]
+  idas: OfertaSondeo[]
+  mediana_pct: number | null
+  referencias: CambioReferencia[]
+}
+
+export interface DetalleSondeo {
+  set_code: string
+  set_nombre: string | null
+  sondeo: string
+  parcial: boolean
+  guardados: string[]
+  carpeta: string
+  cartas: number
+  cartas_con_oferta: number
+  fichas: number
+  fichas_con_publicaciones: number
+  del_set: OfertaSondeo[]
+  dudosas: OfertaSondeo[]
+  referencia: CartaSondeo[]
+  avisos: string[]
+  comparacion: ComparacionSondeo | null
+}
+
+export interface SetsSondeados {
+  sets: { set_code: string; ultimo: string }[]
+}
+
 export interface Renovacion extends Ejecucion {
   luego_correr: boolean
   log: string[]

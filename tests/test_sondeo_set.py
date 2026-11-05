@@ -16,8 +16,10 @@ from src.sondeo_set import (
     ficha_tcgmatch,
     ids_por_sondear,
     indice_nombres,
+    leer_meta,
     listado_tcgmatch,
     motivo_no_es_del_set,
+    nombres_fuentes,
     ofertas_de_extractores,
     ofertas_piedrabruja,
 )
@@ -152,3 +154,18 @@ def test_comparar_detecta_oferta_nueva_y_cambio_de_referencia():
     cambios = comparar(ref_antes, vacia, ref_ahora, ahora)
     assert len(cambios["nuevas"]) == 1 and len(cambios["idas"]) == 0
     assert round(cambios["mediana_cambio_pct"], 1) == -2.6
+
+
+def test_nombres_fuentes_son_los_del_tablero():
+    """Las tarjetas en espera tienen que llamarse como las líneas de avance, y el
+    benchmark no se sondea."""
+    nombres = nombres_fuentes(["https://www.catlotus.cl", "https://www.cardkingdom.com"])
+    assert "catlotus.cl" in nombres and "afkstore.cl" in nombres and "chronomagic.cl" in nombres
+    assert "tcgmatch.cl" in nombres and not any("cardkingdom" in n for n in nombres)
+    assert nombres_fuentes(["https://www.catlotus.cl"], externas=False) == ["catlotus.cl"]
+
+
+def test_sondeo_sin_meta_se_lee_igual(tmp_path):
+    """Los primeros sondeos no guardaban el nombre del set ni los avisos."""
+    assert leer_meta(tmp_path) == {"set_nombre": None, "avisos": []}
+

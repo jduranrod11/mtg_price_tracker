@@ -12,6 +12,7 @@ const SECCIONES = [
   { ruta: '/', etiqueta: 'Comprar' },
   { ruta: '/actualizar', etiqueta: 'Actualizar' },
   { ruta: '/buscar', etiqueta: 'Buscar carta' },
+  { ruta: '/sondeos', etiqueta: 'Sondear set' },
   { ruta: '/evolucion', etiqueta: 'Evolución' },
   { ruta: '/whatsapp', etiqueta: 'WhatsApp' },
   { ruta: '/ajustes', etiqueta: 'Ajustes' },
