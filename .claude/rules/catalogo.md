@@ -1,0 +1,191 @@
+---
+paths:
+  - "src/db/wishlist.py"
+  - "src/mazos.py"
+  - "src/identidad_tokens.py"
+  - "src/db/impresiones.py"
+  - "src/db/exclusiones.py"
+  - "src/utils/tokens.py"
+  - "src/api/rutas/ajustes.py"
+  - "scripts/sembrar_catalogo.py"
+  - "tests/test_wishlist.py"
+  - "tests/test_mazos.py"
+  - "tests/test_identidad_tokens.py"
+  - "tests/test_impresiones_token.py"
+  - "tests/test_tokens_filtro.py"
+  - "tests/test_cartas_inactivas.py"
+---
+
+# Catálogo: wishlist, mazos e identidad de tokens
+
+## Catálogo de cartas y convenciones de nombres
+El catálogo objetivo vive en la tabla **`dim_wishlist`** (`carta_nombre`, `mazo`, `activa`), no
+en el código: el pipeline la lee al arrancar con `obtener_wishlist_activa()` y aborta con
+`WishlistVacia` si no hay ninguna carta activa. Se administra con `src.db.agregar_a_wishlist()`
+y `src.db.desactivar_carta()`; `scripts/sembrar_catalogo.py` deja el catálogo inicial de 117
+cartas y es idempotente.
+
+`dim_wishlist` es configuración, no dimensión de hechos: `fact_precios` sigue apuntando a
+`dim_cartas`, que conserva cartas ya retiradas de la wishlist pero con historial de precios
+(por eso `dim_cartas` tiene más filas que la wishlist). Desactivar una carta la saca de las
+próximas corridas sin tocar su historial.
+
+**Desactivar es también "ya la compré": la carta deja de ofrecerse para comprar al instante.**
+Sacarla de las próximas corridas no alcanzaba, porque el snapshot vigente de cada tienda es
+su última corrida sana y puede ser de antes de desactivarla. La consulta de precios expone
+`Activa` (`COALESCE(w.activa, 0)`: una carta sin fila en la wishlist tampoco se busca) y
+`solo_activas()` filtra con eso. Es configuración y no historial, como la tasa o la entrega.
+* **Filtran:** el Análisis de Mercado entero, **Top 5 incluido** (interruptor *Incluir cartas
+  inactivas* en la barra lateral, apagado por defecto), el carrito, el optimizador, el reporte
+  y las alertas.
+* **En las alertas el filtro va sobre los dos snapshots**, no solo el de hoy: una carta
+  desactivada al comprarla llegaba al día siguiente como "se quedó sin oferta", como si se
+  hubiera agotado, y contaba en "N de M con oferta" contra un M que ya no la incluía.
+* **No filtra *Evolución***: la historia de la carta sigue siendo cierta.
+* Activar o desactivar desde *Ajustes* invalida el caché de la API, porque cambia lo que
+  muestra el carrito.
+
+**Un mazo entero se apaga con un interruptor propio (`dim_mazo`, 2026-10-09)**, en *Ajustes →
+Wishlist → Mazos*. Una carta se busca y se ofrece si **su fila y su mazo** están encendidos:
+`obtener_wishlist_activa`, `listar_wishlist(solo_activas=True)` y la columna `Activa` de la
+consulta de precios cruzan con `dim_mazo`, así que lo respetan el pipeline, el carrito, el
+optimizador, el reporte, las alertas y el conteo de cartas activas. Decisiones:
+* **Es un flag aparte y no un "desactivar todas sus cartas"**, porque dicen cosas distintas:
+  `dim_wishlist.activa` es "ya la compré" y el mazo es "este mazo no me importa por ahora".
+  Escribirlo sobre las cartas borraba lo primero, y al encender el mazo las ya compradas
+  volvían a ofrecerse. Encendido de nuevo, cada carta queda como estaba.
+* **Un mazo sin fila está encendido**: la fila nace al apagarlo por primera vez
+  (`cambiar_mazo_activo`), así que dar de alta una carta con un mazo nuevo no pide nada más.
+  Apagar un nombre que no tiene cartas es un error, no una fila huérfana.
+* El mazo se reconoce por el texto de `dim_wishlist.mazo`, como ya se agrupaba. Los tokens
+  no tienen mazo y no los alcanza.
+* Una carta dada de alta en un mazo apagado queda activa pero no se busca, y la app lo avisa.
+* No hay selección de mazos por corrida (como `--tienda`). Si hiciera falta, la cobertura ya
+  se mide como razón sobre las cartas buscadas: acotar la lista no haría ver degradada a una
+  tienda.
+
+La lista de tiendas sigue en `src/pipeline.py` (`TIENDAS_TARGET`), porque el motor de cada una
+lo decide `ExtractorFactory` por dominio.
+
+* Los nombres se escriben **exactamente como en Scryfall**, que es también como los guardan
+  las tiendas.
+* Las cartas dobles, transformables y split usan ` // ` (doble barra con espacios), nunca
+  ` / `. Un nombre con una sola barra no calza con ninguna tienda y la carta desaparece del
+  seguimiento en silencio.
+* Para dejar una carta fuera temporalmente (o porque ya se compró), bajar su `activa` a False
+  (`desactivar_carta()`), nunca borrar la fila: el historial de precios sigue colgando de
+  `dim_cartas` y la carta se puede reactivar sin volver a tipear el nombre.
+* **Los tokens y emblemas entran por la misma tabla con `tipo = "token"`.** Para el pipeline
+  son una cosa más que buscar; lo que los distingue es que **no pertenecen a un mazo** —los
+  genera cualquier carta con el efecto— y por eso llevan `generado_por` (texto libre e
+  informativo: "Swan Song"; "Spawnbed Protector, Warping Wail") en vez de `mazo`. Se
+  escriben pelados en el alta (`Bird`, `Elephant // Zombie` para uno de doble cara) y quedan
+  guardados con la marca (`Bird Token`, `Elephant Token // Zombie Token`), que es lo que
+  activa su filtro (ver *Tokens y emblemas*). `dim_cartas.tipo` hereda el tipo al
+  sincronizar, y la analítica lo expone como `Tipo` y `Generado_Por` para que la app web
+  los separe (Todo / Cartas / Tokens) y el reporte muestre el origen donde iría el mazo.
+  `scripts/sembrar_catalogo.py` siembra seis de ejemplo (`TOKENS_INICIALES`).
+
+### Identidad de un token: qué impresión es la que buscas
+
+El nombre identifica a una **familia**, no a un token. Lo que lo identifica es su impresión,
+y eso las tiendas sí lo publican. `dim_token_impresion` guarda una fila por impresión
+aceptada, con los cuatro nombres con los que la escriben —ninguno alcanza solo—:
+
+| Alias | Quién lo escribe así |
+|---|---|
+| `set_code` (`TXLN`) | marketplace.scry.cl, catlotus, magic4ever |
+| `set_nombre` ("Ixalan Tokens") | oasisgames (Shopify) |
+| `padre_code` (`XLN`) / `padre_nombre` ("Ixalan") | Card Kingdom, que publica el token bajo el set principal |
+
+* **Se siembran desde Scryfall** (`src/identidad_tokens.py`), y el camino ya estaba en la
+  wishlist: `generado_por` → `all_parts` de la carta generadora → el token exacto → su
+  `oracle_id` → todas sus impresiones. El `oracle_id` es lo que agrupa al MISMO token entre
+  sets, así que la lista sale completa y no hay que escribirla a mano. La equivalencia
+  set de tokens ↔ set padre sale de `parent_set_code`, tampoco de una tabla propia.
+* **Un emblema se pide por su `type_line`, no por su componente.** Scryfall lista el emblema
+  de un planeswalker como `combo_piece`, igual que al propio planeswalker, y los dos se
+  llaman casi igual: sin mirar el tipo, `Ral, Crackling Wit Emblem` (US$4) terminaba
+  identificado como el planeswalker `Ral, Crackling Wit` (US$14). Es el mismo error que el
+  filtro de nombres ya evita del lado de las tiendas.
+* **`generado_por` es texto libre y la coma es ambigua**: "Ral, Crackling Wit" es una carta y
+  "Spawnbed Protector, Warping Wail" son dos. Se prueba el texto entero primero y sus partes
+  después; decide Scryfall, no un parser.
+* **`dim_wishlist.ficha`** guarda quién es ("Plant 0/2 · Token Creature — Plant") y el
+  tablero la muestra al lado del nombre: sin eso no hay forma de revisar si la oferta que
+  ganó es la buscada.
+* **Volver a identificar conserva lo que apagaste.** Scryfall vuelve a listar todas las
+  impresiones, pero un "esta no la quiero" es una decisión del usuario y no puede deshacerse
+  sola. Apagarlas **todas** no significa "ninguna oferta sirve": un token sin ninguna
+  aceptada vuelve a competir por precio.
+* **Una oferta que no declara edición no se descarta, pero no gana**
+  (`impresión sin declarar`): no hay cómo saber si es la correcta —tres vendedores del
+  marketplace publican así— y comprar el token equivocado es justo lo que se está evitando.
+  Se muestra en el detalle con el motivo.
+* La identificación **no corre en el pipeline**: se dispara desde *Administración → Tokens*,
+  contra la API pública de Scryfall, con su pausa de cortesía y un mapa de sets pedido una
+  sola vez por tanda. Por eso usa `requests` síncrono y no le aplica la regla de asincronía.
+* **Una fila por set, no por ilustración.** El Hero de Final Fantasy son 16 impresiones,
+  todas en `TFIN`; guardarlas por separado violaba `uq_token_impresion` y la tanda de
+  "Identificar los que faltan" se caía entera con `IntegrityError` (2026-09-26). Las tiendas
+  publican el set y casi nunca el número, así que se juntan y los números van en `numero`.
+* **Un token que se llama igual que una carta** (`dim_wishlist.token_homonimo`): el
+  Offspring de `Coruscation Mage` es un token "Coruscation Mage" de `TBLB`, y su set padre
+  (`BLB`) es justo el de la carta. Como varias tiendas publican los tokens pelados, la carta
+  a $1.800 ganaba como token (2026-09-26). La identificación le pregunta a Scryfall si hay
+  una carta homónima (`!"<nombre>" -t:token -t:emblem`) y, si la hay, fuera de Card Kingdom
+  solo vale el set de tokens (`alias_locales_por_token`), comparado **sin** sacarle la
+  palabra "tokens" ("Bloomburrow Tokens" ≠ "Bloomburrow"). Card Kingdom sigue con el padre
+  porque su índice de tokens exige la palabra "Token". Lo que calzaba solo por el padre
+  queda como `puede ser la carta homónima`. Un token identificado antes de la columna
+  arranca en falso: hay que volver a identificarlo.
+* Límite conocido: un token de **doble cara** se identifica por su primera cara, porque
+  Scryfall no modela como una sola carta el producto que las tiendas sí venden.
+
+### Importar un mazo entero
+
+`src/mazos.py` baja un mazo público de **Archidekt** (`/api/decks/{id}/`, httpx) o de
+**Moxfield** (`api2.moxfield.com/v3/decks/all/{id}`, curl_cffi por Cloudflare) o parsea una
+lista pegada (`1 Sol Ring (CMM) 379`, con encabezados `Commander` / `Sideboard` /
+`Maybeboard` opcionales; sin encabezados todo es mazo principal), y lo separa en cuatro
+secciones: comandante, mazo principal, sideboard y considerando (maybeboard). Por defecto
+se importan las dos primeras (`SECCIONES_POR_DEFECTO`); la sección *Importar un mazo
+completo* de Administración deja elegir. Reglas que conviene no deshacer:
+* **Una carta que ya estaba no se toca**: conserva su mazo y su `activa`. Importar un segundo
+  mazo que comparte cartas con el primero no se las roba.
+* **Las tierras básicas se omiten** (`TIERRAS_BASICAS`): no se rastrean.
+* La wishlist es por nombre: una carta repetida dentro del mazo entra una vez.
+* En Archidekt una carta sin categoría es del mazo principal; `Commander`, `Sideboard` y
+  `Maybeboard` tienen significado propio y cualquier otra categoría con `includedInDeck=False`
+  (Archidekt deja crear categorías fuera del mazo con nombre libre) es "considerando".
+* Los parseos se prueban con fragmentos reales de las dos APIs (`tests/test_mazos.py`); la
+  descarga se verificó a mano el 2026-09-15 (`Fun With Fungus`, `Frodo and Sam`).
+
+## Deuda conocida (actualizar al resolverla)
+
+* **Un token de la wishlist ya no es "cualquier Bird"** (resuelto el 2026-09-17): la
+  identidad se declara en `dim_token_impresion`, sembrada desde Scryfall a partir de
+  `generado_por`, y las ofertas de otra impresión quedan fuera del ranking y del benchmark
+  (ver *Identidad de un token* y Reglas #4). Lo que queda pendiente es que **el filtro es por
+  impresión, no por identidad**: dos tokens distintos del mismo set con el mismo nombre
+  (`Plant` #6 y #7 de un mismo set de tokens, si existieran) comparten alias y no se pueden
+  separar con lo que publican las tiendas. Y el problema general de la **edición de las
+  cartas** sigue abierto: `dim_edicion` conformada.
+* **Un token publicado pelado es indistinguible de la carta homónima por el nombre**: el
+  filtro de las tiendas lo deja pasar y la separación es de la analítica, por edición. Con el
+  token identificado y marcado `token_homonimo`, fuera de Card Kingdom solo cuenta el set de
+  tokens (ver *Identidad de un token*; caso real: `Coruscation Mage`, 2026-09-26). Lo que
+  queda abierto: una oferta de la carta publicada con la edición del set de tokens (error
+  del vendedor) seguiría ganando, y un token homónimo con impresión en un set mixto (`PLST`,
+  donde también está la carta) no se puede separar por set. El rechazo a mano cubre eso.
+
+## Archivos de este tema
+
+| Ruta | Rol |
+|---|---|
+| `src/db/wishlist.py` | Catálogo objetivo: lectura y administración de `dim_wishlist` y del interruptor por mazo (`dim_mazo`) |
+| `scripts/sembrar_catalogo.py` | Siembra inicial de wishlist, tiendas y tasa (idempotente) |
+| `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones |
+| `src/identidad_tokens.py` | Quién es cada token según Scryfall y en qué impresiones existe |
+| `src/db/impresiones.py` | Impresiones que **sí** son el token buscado (`dim_token_impresion`) |
+| `src/db/exclusiones.py` | Ofertas rechazadas a mano (`dim_oferta_excluida`) |

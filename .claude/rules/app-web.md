@@ -1,0 +1,140 @@
+---
+paths:
+  - "src/api/**"
+  - "web/src/**"
+  - "web/index.html"
+  - "web/vite.config.*"
+  - "scripts/servidor.py"
+  - "src/runner.py"
+  - "src/progreso.py"
+  - "src/extractors/base.py"
+  - "marca/**"
+  - "tests/test_api*.py"
+  - "tests/test_progreso.py"
+---
+
+# App web
+
+## Reglas de Negocio Críticas (¡NO MODIFICAR SIN AUTORIZACIÓN!)
+
+5. **Imágenes:** las imágenes de las cartas se obtienen desde la API pública de Scryfall. En la
+   app web las resuelve el **servidor** (`/api/imagen`, que redirige al CDN `cards.scryfall.io`):
+   los tokens y la impresión exacta necesitan una búsqueda, y la API de Scryfall pide no pasar de
+   ~10 pedidos/s, que una tabla de 150 cartas pidiendo desde el navegador superaría. Van en fila
+   con `PAUSA_ENTRE_PEDIDOS` (0,1 s) y quedan en `cache_imagenes.json` 30 días; una respuesta de
+   respaldo por falla de red no se guarda.
+
+6. **Escrituras desde la app web:** *Ajustes* (y el «No es esta» del detalle de una carta, los
+   veredictos de *Buscar carta*) escriben **solo** a través de los helpers de `src/db/`
+   (`agregar_a_wishlist`, `aplicar_cambios_*`, `registrar_tasa`...), nunca con SQL suelto ni
+   tocando el ORM directo. Cada operación abre y cierra su propia sesión: es una escritura
+   puntual disparada por un clic, no una unidad de trabajo larga. Después de escribir, la API
+   invalida su caché (`cache.invalidar()`); la vigía de `data_version` también lo notaría.
+   El **formato de las líneas de avance es contrato**: son la única fuente del tablero,
+   porque el pipeline corre en otro proceso y lo único compartido es su salida de texto.
+   `src/progreso.py` parsea `[tienda] Buscando (i/N)`, `[tienda] Encontradas N ofertas` y
+   `[tienda] Tienda terminada: ...`. Cambiar esos textos no rompe nada de forma visible: el
+   tablero simplemente muestra ceros. Hay pruebas que fijan el formato con líneas copiadas
+   del log real.
+   Las emiten tres helpers de `BaseExtractor` (`_log_buscando`, `_log_encontradas`,
+   `_log_tienda_terminada`), y el nombre de la tienda sale de `_nombre_tablero()`, que tiene
+   que coincidir con `dim_tiendas.nombre`: el tablero dibuja las tarjetas desde ahí, así
+   que un nombre distinto crea una segunda tarjeta y deja la original en cero.
+   **Un extractor que no pase por `_procesar_tienda` igual tiene que emitirlas.** Es el caso
+   de Card Kingdom, que resuelve contra el índice en RAM: como no las emitía, su tarjeta se
+   quedaba en "Conectando…" toda la corrida aunque la extracción terminara en un segundo.
+   El formato estaba bien; lo que faltaba era el productor, y por eso las pruebas de
+   regresión van del helper al tablero y no solo sobre el texto.
+   La corrida del pipeline se lanza como **subproceso** (`src/runner.py`), nunca como hilo
+   dentro del servidor: tarda minutos y choca con el `asyncio.run()` propio del pipeline. El
+   disparo es exclusivo —`PipelineEnCurso` si ya hay una corrida— porque dos pipelines
+   simultáneos escribirían dos snapshots del mismo día y se pelearían el lock de escritura de
+   SQLite. El ejecutor es un singleton de módulo, que las pruebas reinician con
+   `reiniciar_ejecutor()`. Al terminar no hace falta avisarle a nadie: los precios los escribió
+   otro proceso y la vigía de `data_version` lo nota sola.
+   El **asistente del pase de Card Kingdom** es el segundo subproceso que la interfaz lanza,
+   por el mismo camino y con su propio ejecutor y su propio log (Reglas #1). Lo único que
+   escribe es `ck_clearance.txt`, que la API lee del disco en cada consulta del estado.
+   El campo *Mazo* del alta sugiere los mazos que ya están en la tabla y deja crear uno nuevo
+   (un `datalist`), no es texto libre a ciegas: escribirlo a mano hacía convivir "Zhulodok, Void
+   Gorger" y "Zhulodok Void Gorger" como dos grupos.
+
+## App web (`src/api/` + `web/`)
+
+Reemplazó al dashboard de Streamlit (migración del 2026-10-04, rama `front-web`). No fue por
+estética solamente: medido sobre la base real, Streamlit tardaba **16 s** en frío y lo volvía a
+pagar cada 60 s (TTL de `st.cache_data`) o tras cualquier guardado en Administración, porque
+`st.tabs` ejecuta las cinco pestañas en cada clic y el historial de 30 días tardaba 13 s solo en
+`marcar_elegibilidad` (asignación fila por fila con `.loc`; vectorizada, 5,5 s → 0,4 s con el
+mismo resultado sobre 162.893 filas). El modelo de datos **no** era el problema: la consulta del
+historial tarda ~2 s.
+
+* **La API no tiene lógica de negocio.** Compone `src/analytics` con los parámetros del front
+  (canasta, tolerancia, filtros), igual que hacía la vista. El semáforo viaja como código
+  (`conveniente`, `mercado`, `sobreprecio`, `sin_referencia`, mapeado desde `EVAL_*`) y no como la
+  etiqueta con emoji: la presentación la decide el front.
+* **Caché sin TTL, invalidado por la base** (`src/api/cache.py`). `PRAGMA data_version` cambia cada
+  vez que **otra** conexión confirma una escritura; una conexión vigía dedicada lo consulta en cada
+  pedido (microsegundos) y, si cambió, se descarta todo. Cubre al pipeline, a la tarea programada,
+  y a las escrituras de la propia API (van por otras conexiones del pool). Un
+  hilo vigía mira el número cada 5 s y **precalienta** el snapshot y el resumen de 30 días con los
+  parámetros por defecto: la primera visita tras una corrida encuentra todo listo (el carrito
+  responde en ~0,04 s; en frío, ~4 s). Los resultados parametrizados (serie por canasta y
+  tolerancia, optimizador) se guardan con tope (`MAXIMO_ENTRADAS`).
+* **La portada es el flujo diario**: el carrito ordenado por Dólar Efectivo y, arriba, si los
+  datos están viejos, el paso que toca. `/api/estado` lo decide en `flujo`: el pase hace falta
+  solo si el pricelist en caché pasó las 12 h y el pase no sirve; correr se propone si los precios
+  locales pasan `HORAS_DATOS_VIEJOS` (20 h), si el benchmark pasa `DIAS_BENCHMARK_VIEJO` o si el
+  caché de CK está vencido.
+* **"Renovar pase y actualizar todo" se encadena en el servidor.** `POST /api/pase/renovacion`
+  con `luego_correr` deja un hilo esperando al asistente y lanza la corrida de todas las tiendas
+  activas apenas termina **bien**; si falla o se cancela, no corre. No depende de que el navegador
+  siga abierto, y el sondeo de `/api/estado` repite el chequeo por si el servidor se reinició.
+* **Los subprocesos son los de `src/runner.py`** (un ejecutor por proceso, disparo exclusivo, Reglas
+  #6 y #8). Una corrida viva que esta API no lanzó (la programada, otra consola, o una suya de antes
+  de reiniciarse) se detecta por `corrida_en_curso()` y su avance se lee del log modificado más
+  recientemente entre `ultima_corrida_programada.log` y `ultima_ejecucion.log`: el formato de las
+  líneas es el mismo contrato de `src/progreso.py`.
+* **Buscar carta** guarda la extracción bajo un id (`/api/busquedas/{id}`, en memoria y en
+  `fact_busqueda`) y rehace la medición en cada consulta: un veredicto o mover la canasta no
+  vuelve a las tiendas. Una extracción a la vez, como el bot. El id va en la URL del front, y la
+  comparación con una búsqueda anterior también (`?id=...&con=...`). `/api/busquedas/historial`
+  y `/api/busquedas/{antes}/comparar/{despues}` se declaran antes que `/{id}` para que FastAPI
+  no tome "historial" por un id.
+* **Ajustes escribe solo por los helpers de `src/db/`** (Reglas #6). Los `aplicar_cambios_*`
+  nacieron para la grilla de Streamlit (`{posición: cambios}` + filas dibujadas); la API los llama
+  con una sola fila (posición 0), así la validación de rangos sigue en un único lugar. Cada
+  escritura invalida el caché.
+* **Escucha solo en 127.0.0.1**: lanza corridas y abre Chrome en este equipo y no tiene usuarios.
+* **Los parámetros de la vista** (canasta, tolerancia, filtros) se recuerdan en `localStorage`
+  del navegador, no en la base: no son configuración del sistema.
+* **Rutas del front con comodín (`ajustes/*`) usan enlaces absolutos.** En React Router 7 un enlace
+  relativo dentro de una ruta comodín se resuelve contra la URL completa: `tokens` desde
+  `/ajustes/wishlist` llevaba a `/ajustes/wishlist/tokens`. Hay una prueba que lo fija.
+* **Logo (2026-10-05):** Urza con la Mightstone y la Weakstone por ojos, recortado del arte de
+  *Urza, Planeswalker* (Ryan Pancoast, BRO) — uso de fan, no comercial, con crédito al artista; si
+  el sistema se publica, el retrato se reemplaza por arte propio. Dos piezas: el **medallón**
+  (`marca/medallon.svg`, con "MTG PRICE TRACKER" grabado) para donde hay espacio, y el **sello**
+  (`web/public/sello.svg`, solo el retrato encuadrado en los ojos) para el favicon y la barra, porque
+  a 16-32 px el texto sería ruido. Los SVG son autocontenidos: el arte va en base64 (ya limpio de la
+  trama de impresión del escaneo) y **el texto va convertido a trazos**, porque un SVG cargado como
+  `<img>` o favicon no carga fuentes web y caía a Georgia. No hay script que los regenere: se hicieron
+  con Playwright, que en el repo solo puede usar `renovar_pase.py` (Stack).
+* **Gráficos:** un solo eje Y siempre (dos medidas, dos gráficos), cruz guía con tooltip de todas
+  las series, leyenda y rótulos directos hasta 4 series, y paleta categórica de **orden fijo**
+  (`--serie-1..8`) validada para daltonismo en claro y oscuro. Tres colores del modo claro quedan
+  bajo 3:1 de contraste, por eso los gráficos nunca van sin leyenda ni tabla.
+
+## Archivos de este tema
+
+| Ruta | Rol |
+|---|---|
+| `src/api/app.py` | App web (FastAPI): arma la API y sirve el front compilado (`web/dist`) |
+| `src/api/cache.py` | Caché de lo que la API lee, invalidado por `PRAGMA data_version` y precalentado |
+| `src/api/rutas/*.py` | Una ruta por área: `operacion` (estado, corrida, pase), `mercado` (carrito, ofertas, optimizador), `evolucion`, `busqueda`, `sondeos`, `ajustes`, `imagenes`, `whatsapp` |
+| `src/api/serializar.py` | De DataFrame a JSON (NaN, numpy, marcas de tiempo) |
+| `scripts/servidor.py` | Levanta la app web en 127.0.0.1 (`--abrir`, `--compilar`, `--puerto`) |
+| `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Sondeos, Evolución, WhatsApp, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
+| `marca/` | Logo: el medallón (`medallon.svg`, y `medallon-1024.png` para la foto del bot). El sello chico es `web/public/sello.svg` |
+| `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
+| `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |

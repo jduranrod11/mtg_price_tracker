@@ -1,0 +1,263 @@
+---
+paths:
+  - "src/extractors/**"
+  - "tests/test_*_filtro.py"
+  - "tests/test_parsers_idioma.py"
+---
+
+# Tiendas y plataformas: lo medido de cada una
+
+### Tiendas y plataformas
+
+| Plataforma | Tiendas | Fuente de datos |
+|---|---|---|
+| Shopify | oasisgames, paytowin, reino-eldrazi, gameofmagicsingles, tiendalacomarca | `/search/suggest.json` + `/products/{handle}.js` |
+| WooCommerce | cardnexus, huntercardtcg, rhysticbazaar, lacripta | `/wp-json/wc/store/products` |
+| Cat Lotus | catlotus | API nativa `/api/cards` (paginada) |
+| Jumpseller | magic4ever, gamequest, cartaslafortaleza | HTML de `/search?q=`; magic4ever además la ficha (`product-json`) por sus variantes |
+| A medida (Next.js) | cartasmagicsur | Datos RSC de `/catalogo?q=` (subcadena sobre el nombre), una oferta por variante con stock |
+| Marketplace | marketplace.scry.cl | HTML de `/filtros?nombre_carta=&pagina=N` (tarjetas `article.scry-search-listing`) |
+| Card Kingdom | cardkingdom | `ck_pricelist_cache.json` (ver Reglas de Negocio #1) |
+
+Tokens: los venden las tres Shopify, Cat Lotus, magic4ever, el marketplace y Card Kingdom;
+WooCommerce, gamequest y cartasmagicsur no (medido el 2026-09-15, ver *Tokens y emblemas*).
+
+**Shopify se acelera pidiendo menos, no pidiendo más rápido.** `suggest.json` ya trae el
+`title` y el `available` de cada producto, así que el filtro estricto y el stock se aplican
+**antes** de pedir la ficha `.js` (`_vale_la_ficha`). Antes se pedían las 10 fichas de cada
+sugerencia —mayoría homónimos o agotadas— con su pausa de 1,5 s cada una: medido el
+2026-09-29 sobre la wishlist completa, oasisgames pedía 1.318 fichas para usar 63 y paytowin
+1.346 para usar 341, sin perder ninguna oferta de la corrida anterior. Corriendo contra las
+tiendas, una muestra de 32 cartas trajo exactamente las mismas ofertas que la corrida en vivo,
+a 7,2 s por carta en vez de ~17,6. Subir la tasa es el camino equivocado y está medido: el
+2026-08-15, con 5 cartas concurrentes por tienda (~2,8 req/s), hubo 3.579 respuestas 429; al ritmo actual
+(~0,55 req/s) no hay un solo bloqueo desde el 2026-08-20.
+Límite conocido: la sugerencia devuelve **10 productos como máximo** y su ranking es difuso
+(`Verdant Command` trae los "Starter Commander Decks" antes que la carta, y un día cambia
+respecto del anterior). La consulta **entre comillas** recupera esas cartas, pero pierde
+tokens (`"Spirit Token"` no calza con `Spirit // Elemental Double-Sided Token`) y acentos
+(`"Kíli"` ≠ `Kili`); combinada con la actual (solo para cartas, no tokens) no pierde nada y
+sumó +2 fichas en oasisgames y +9 en paytowin, a cambio de una sugerencia más por carta
+(~+5 min por tienda). No está aplicada.
+
+**marketplace.scry.cl** no es una tienda sino un marketplace: agrega el stock de decenas de
+vendedores chilenos bajo un mismo dominio, y cada fila del resultado es la oferta de uno
+distinto. Todas se cargan contra la misma fila de `dim_tiendas` porque `fact_precios` no
+tiene dónde guardar el vendedor; para el Dólar Efectivo eso es lo correcto (el mejor precio
+del marketplace es el mejor precio al que se consigue ahí la carta), pero **para totalizar
+un pedido es falso**: comprarle a dos vendedores del mismo sitio son dos transacciones.
+
+El vendedor **sí se puede recuperar**, aunque no esté en la tabla: va en la URL de la oferta
+(`marketplace.scry.cl/<vendedor>/<carta>`), en el 100% de las filas del snapshot medido.
+`vendedor_de_url()` y `unidad_de_pedido()`, en la analítica, lo sacan de ahí en vez de migrar
+el esquema — es un dato de presentación del marketplace, no un hecho nuevo. Si el sitio
+cambia el formato de sus enlaces, la función devuelve `None` y cada oferta vuelve a contarse
+por separado: sobreestimar los pedidos es el lado seguro del error.
+
+**El 2026-09-18 el sitio cambió de formato y el extractor devolvió cero ofertas una semana
+sin un solo WARNING**: la tabla `#edhTable` pasó a ser tarjetas `article.scry-search-listing`,
+el parser no encontraba la tabla y lo anotaba como DEBUG. Lo delató la frescura del dashboard
+(174 h), porque la analítica seguía mostrando la última corrida sana. Ahora una página sin
+tarjetas y sin el contador "publicaciones en esta página" se registra como **cambio de
+formato** (WARNING); una búsqueda vacía responde **404** con la página completa, y eso no es
+un error. Formato medido el 2026-09-25:
+* Todo server-side: nombre, impresión ("PIP · 239" o "Dominaria United · #9": unos
+  vendedores declaran el código y otros el nombre del set), detalle ("NM · Normal ·
+  Inglés"), vendedor, precio en CLP reales y "N unidad(es) publicada(s)" como stock.
+* **Pagina de a 30** con `&pagina=N`. El viejo tope de 200 filas sin paginación ya no existe.
+* La edición prefiere el **código** (el declarado, o el del slug de la ficha) sobre el nombre
+  del set, porque el nombre completo también lo lee `parsear_atributos_carta` como parte del
+  título.
+
+Dos límites del buscador condicionan la consulta y conviene no redescubrirlos:
+**el apóstrofe devuelve cero resultados** (`Akroma's Memorial` → 0), pero **cambiado por
+espacio sí funciona y calza con las dos escrituras** de los vendedores: `Akroma s Memorial`
+trae `Akroma's Memorial` y `Akroma S Memorial`. Es la consulta más específica: sobre 10 cartas
+con apóstrofe encontró todo lo que encontraba el segmento más largo sin apóstrofe (la
+estrategia anterior), en una página cada una, mientras que el segmento "Champion" (de
+`Champion's Helm`) pasaba 10 páginas sin llegar a la carta. La coma y la doble barra
+funcionan tal cual. Y **la palabra "Token" devuelve cero** (ver *Tokens y emblemas*).
+
+Su `robots.txt` declara `Disallow: /*?`, con el comentario "evitar indexación de variantes
+con parámetros (paginación/filtros/orden)". La regla apunta a los indexadores, y la consulta
+del pipeline es una por carta con delay de cortesía, no un rastreo; queda anotado acá para
+que la decisión sea explícita y revisable.
+
+**cardnexus publica cada impresión dos veces** en la Store API: una *ficha* no comprable
+(`/product/demonic-tutor-5/`, SKU `STA 27`, con la edición) y un *hijo* comprable por
+idioma/estado/acabado (`/product/cn-child-<hash>/`, SKU `STA 27 Inglés NM`) con el precio
+pero **sin edición y con un permalink que responde 404**. El extractor toma la oferta del
+hijo y el enlace y la edición de su ficha, que es la de SKU prefijo más largo en la misma
+respuesta (`_ficha_de`). Sin ficha, queda el permalink propio, que en las otras WooCommerce
+es el correcto.
+
+**Cat Lotus declara el estado como un código** (`state`), y la tabla es la de su propio front
+(`ESTADOS` en el extractor, leída del chunk `5527-*.js` el 2026-10-25): 0 NM, 1 SP, 2 MP, 3 HP,
+4 DMG, 5 ALT. El mapeo anterior estaba corrido en uno (1 = NM, 2 = LP), así que toda copia SP
+entraba como NM y toda MP como LP: `Master of the Feast` de Journey into Nyx, MP en la página,
+competía en el ranking como EN/LP. SP es el LP de la escala del proyecto; DMG se escribe "DM"
+porque es lo que lee `parsear_atributos_carta`, y ALT o un código desconocido se descartan en vez
+de caer a NM. Si el sitio cambia la tabla, se vuelve a leer de ahí, no se adivina.
+
+**cartasmagicsur** tiene dos caminos muertos que conviene no volver a explorar. Su backend
+es Supabase, pero el cliente nunca consulta las cartas desde ahí (solo `customers`, `sets`
+y `events_public_view`) y su `robots.txt` declara `Disallow: /api/`: llegar a los precios
+por esa vía exigiría enumerar su esquema, y queda descartado. La ficha
+`/carta/{set}-{n}-{slug}` tampoco sirve, porque renderiza en el servidor solo las
+recomendaciones del pie — el precio del producto principal lo pide el navegador después.
+Y recorrer `/catalogo?page=N` sin `q` **parece** traer el catálogo completo (termina cerca
+de la página 101), pero está truncado y omite cartas con stock: `Solemn Simulacrum (TSR)`,
+`Skullclamp (FIC)` y `Feign Death (AFR)` aparecen en el buscador y no en ese recorrido.
+Lo que sí funciona es `/catalogo?q=`, que filtra por **subcadena sobre el nombre**: se
+consulta carta por carta y se filtra localmente, como el resto de las tiendas.
+
+**Es la excepción a la Búsqueda Amplia (Arquitectura #6): se consulta el nombre completo**
+(la primera cara, si es doble), sin cortar por apóstrofe ni coma, porque este buscador los
+tolera. Medido el 2026-09-25 sobre 20 cartas en stock (`Gaea's Cradle`, `Akroma's Will`,
+`Teferi, Hero of Dominaria`, cartas dobles...): el nombre completo trajo todas, y la raíz
+no encontró ninguna que él no trajera. La raíz solo agregaba ruido: "Wizard" (de
+`Wizard's Staff`) llenaba el tope de 10 páginas sin traer la carta, y "Druid" pedía 8.
+Lo que **no** hay que copiar del marketplace es cambiar el apóstrofe por espacio: acá
+`Gaea s Cradle` devuelve cero. Verificado contra la wishlist completa: ninguna oferta
+perdida respecto de la consulta por raíz.
+
+**De esa página se leen los datos, no las tarjetas.** El listado trae serializado (flujo RSC
+de Next.js, `self.__next_f.push`) cada impresión con sus **variantes** idioma × condición,
+cada una con `price_clp` y `stock`, y el extractor carga una oferta por variante con stock.
+La tarjeta dibujada mentía de dos formas (destapado el 2026-09-25):
+* Su "desde $X" es el mínimo de **todas** las variantes, agotadas incluidas, y el badge de
+  al lado es el de otra variante, la que se agregaría al carrito. `Mystic Remora (ICE)` se
+  cargaba como EN/LP a $6.900 cuando ese precio era el de la española MP con stock 0; la
+  inglesa LP disponible costaba $10.490. `price_from` no se usa nunca.
+* Cada página trae **30** impresiones pero dibuja 12: las otras 18 van en `deferredCards`.
+  Leyendo tarjetas se perdían las posiciones 13-30 de cada página. Por eso se pagina de a 30.
+
+En los datos el español es `SP`, no `ES`. Un código de idioma o condición desconocido se
+descarta en vez de caer a EN/NM. Una búsqueda vacía no trae el payload sino el marcador
+`emptyState`; sin ninguno de los dos, la página cambió de formato y se registra un WARNING.
+
+Jumpseller no tiene API pública de storefront: `/api/products` exige credenciales de
+administrador y no existe `/products.json`, así que se parsea el HTML del listado con
+BeautifulSoup. Su buscador hace **OR** entre las palabras ("Sol Ring" devuelve 120 páginas
+de cualquier cosa con "sol" o "ring"), pero ordena por relevancia y agrupa las coincidencias
+exactas al principio: por eso solo se pide la página siguiente si hubo una coincidencia en
+los últimos `COLA_PARA_SEGUIR` (10) bloques de la actual. Los precios vienen ya formateados
+en pesos (`$2.000`), nunca en centésimas.
+
+**magic4ever publica cada carta como UN producto con variantes** (Lenguaje / Acabado /
+Condición), cada una con su precio y su stock, y el listado solo muestra el mínimo
+("desde $60.000") con un título que no dice de qué variante es. Leer el listado cargaba
+`Rhystic Study` como Inglés NM a $60.000 cuando esa era la copia **en español MP** —que
+el pipeline ni acepta— y la inglesa LP valía $67.500 (destapado el 2026-09-15). Por eso,
+cuando el título no declara atributos (`atributos_declarados`), el extractor baja la
+**ficha** del producto —una petición más por producto que calza, con su pausa— y lee el
+JSON de `<script class="product-json">`: una oferta por variante con stock, con idioma,
+estado y acabado reconocidos por el texto de sus valores (vienen sin orden fijo). Dos
+detalles medidos que conviene no deshacer: **todos** los productos tienen variantes, aun
+sin "desde" (`Bird` a $300 son dos, EN y ES), y una variante con `stock: 0` sigue
+diciendo `status: available` — la etiqueta "Agotado" del listado es del producto entero, el
+stock se mira por variante. gamequest no usa variantes (`product-json` vacío) y sus
+títulos ya traen los atributos con pipes, así que sigue por el listado sin petición extra.
+
+**El límite de tasa de Jumpseller es de la plataforma, no del sitio, y va por ventanas de
+alrededor de un minuto.** Las dos evidencias están en el log: los 429 de gamequest y
+magic4ever caen juntos (13 de 23 a menos de 10 s uno del otro, y los racimos grandes son
+mitad y mitad, cosa que dos servidores independientes no harían por casualidad), y los
+racimos se repiten cada ~60 s (10:57:38, 10:58:41, 10:59:37, 11:00:42, 11:01:47...).
+De ahí salen las dos decisiones del extractor:
+
+* `MAX_REINTENTOS = 5` con `BACKOFF_BASE = 4.0` da esperas de 4, 8, 16 y 32 s, o sea 60 s
+  acumulados: recién eso cubre la ventana. Con el backoff por defecto (hasta 4 s) los tres
+  intentos se gastaban dentro del mismo bloqueo y **la búsqueda se perdía**: 10 y 11
+  búsquedas caídas en las dos últimas corridas completas, sobre 126 cartas por tienda.
+* Un 429 en una tienda frena también a la otra, con una pausa compartida en la instancia
+  del extractor (`_al_bloquearse` / `_antes_de_pedir`). El pipeline crea **una sola**
+  instancia por motor y le pasa todas sus URLs, así que el estado se comparte solo. No es un
+  cerrojo permanente: fuera de un bloqueo siguen en paralelo, al ritmo de abajo.
+* **La plataforma tiene un solo ritmo, no uno por tienda** (`INTERVALO_PLATAFORMA` = 2,5 s
+  entre dos peticiones cualesquiera, por orden de llegada). El `delay` es por tienda, así que
+  cada tienda nueva sumaba su ritmo al total contra un límite que es de Jumpseller. Se agregó
+  al sumar cartaslafortaleza (2026-10-06), con la medición antes de tocar nada, sobre las
+  mismas 40 cartas:
+
+  | | 2 tiendas, sin ritmo | 3 tiendas, con ritmo |
+  |---|---|---|
+  | Peticiones/s a la plataforma | 0,39 | 0,37 |
+  | Respuestas 429 | 16 | 7 |
+  | Búsquedas perdidas | 0 | 0 |
+  | Duración | 5,0 min | 6,7 min |
+
+  Las dos de antes ya estaban en el borde (24-29 peticiones por minuto y ~25 respuestas 429
+  por tienda en cada corrida completa). Con el ritmo la plataforma recibe **lo mismo o menos
+  aunque se agreguen tiendas**, y se bloquea menos porque la carga llega pareja en vez de a
+  ráfagas; magic4ever y gamequest trajeron exactamente las mismas ofertas. Lo que crece es lo
+  que tarda el motor (~19 → ~25 min proyectado sobre la wishlist): **sumar otra tienda
+  Jumpseller cuesta tiempo de corrida, no carga**. Bajar el intervalo es subir la carga, y
+  no se hace sin medir.
+
+Ojo al medir: el buscador cachea la consulta repetida, así que golpear mil veces el mismo
+`q=Sol+Ring` no reproduce nada. Con consultas distintas el `x-runtime` del servidor llega a
+15-18 s en magic4ever. No manda `Retry-After` (es OpenResty con `limit_req`).
+
+**Jumpseller se aceleró igual que Shopify: pidiendo menos.** magic4ever tardaba el doble que
+cualquier otra tienda (31,7 min el 2026-10-01, contra 15,6 de gamequest), y no por las
+fichas (~1 s cada una) sino por el **buscador**, que tarda en proporción a cuántos productos
+calzan con cada palabra de la consulta. Medido el 2026-10-02 (`x-runtime`): `in` 33 s
+(33.016 productos), `of` 11 s, `the` 10 s, contra 0,7 s de `Opal`; `Sign in Blood` tardaba
+32 s y `Sign Blood` 0,7 s. Las comillas no ayudan (`"Sign in Blood"`: 32 s). De ahí dos
+cambios en `JumpsellerExtractor`:
+* **La consulta va sin palabras vacías** (`_PALABRAS_VACIAS`, en `_consulta_busqueda`), una
+  vez cortada la raíz. Como la búsqueda hace OR, quitar una palabra que está en todo el
+  catálogo no pierde nada: sobre las 157 cartas de la wishlist, en las dos tiendas, la
+  consulta nueva encontró **exactamente** los mismos productos que la vieja.
+* **La página siguiente se pide solo si el grupo de coincidencias llega a la cola**
+  (`COLA_PARA_SEGUIR` = 10 bloques). Antes bastaba con una coincidencia en cualquier lugar, y
+  en esa misma medición eso pidió 76 páginas extra en magic4ever y 15 en gamequest sin que
+  ninguna trajera una coincidencia. No se mira solo el último bloque porque las coincidencias
+  no son contiguas: `Spirit Token` las tiene salteadas hasta la posición 24 de 40.
+Con los dos cambios, el extractor real recorrió la wishlist completa de magic4ever en
+**14,7 min** (31,7 el 2026-10-01; 43,8 en la corrida del 2026-10-02, con 21 `ReadTimeout`
+de búsquedas que el servidor no alcanzaba a responder en 25 s). Comparado contra esa corrida:
+ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por timeout).
+
+## Deuda conocida (actualizar al resolverla)
+
+* `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
+  a propósito para no tocar el filtro de Shopify ya validado.
+* **huntercardtcg.com responde 200 con lista vacía** para casi toda consulta: su catálogo o
+  su buscador están caídos del lado de la tienda. Quedó con 0 filas en la última corrida.
+* **Las impresiones publicadas con el nombre traducido se pierden.** En marketplace.scry.cl
+  algunos vendedores cargan la carta por su nombre localizado (`anillo solar`,
+  `torre de mando`, `befehlsturm`), y el filtro estricto —que compara contra el nombre de
+  Scryfall en inglés— las descarta: ~2 de 49 filas en `Sol Ring`, 2 de 11 en
+  `Akroma, Angel of Fury`. Es el comportamiento correcto según la regla de igualdad exacta
+  (aflojarla traería homónimos), pero deja fuera copias en español que el pipeline sí
+  aceptaría. Resolverlo pide una tabla de nombres impresos por idioma (`printed_name` de
+  Scryfall), no tocar el filtro.
+* Los 403 masivos de las Shopify (paytowin 134, oasisgames 119, reino-eldrazi 101) son
+  **todos del 2026-08-20** y no reaparecieron: los resolvió la configuración anti-Cloudflare
+  (`HTTP2 = False` + headers de Chrome 124 coherentes). Si vuelven a aparecer, el problema
+  es esa configuración, no el backoff. Los 429 de Jumpseller, en cambio, siguieron los tres
+  días, y por eso llevan política de reintentos propia.
+* `parsear_atributos_carta` reconocía solo español, japonés y chino: una impresión en
+  portugués o italiano caía al idioma por defecto (EN) y pasaba el filtro del pipeline como
+  si fuera inglesa. Caso vivo: cardnexus publica un `Demonic Tutor` de Revised **en
+  italiano** a $85.990 (`Demonic Tutor [Revised Edition] - Italiano NM`, 2026-09-22) y
+  entraba como EN/NM. **Corregido el 2026-10-06**, al sumar gameofmagicsingles, que declara
+  el idioma de cada copia (`Sol Ring [FINAL FANTASY Commander] - NM Italian`): ahora se
+  reconocen italiano, portugués, alemán, francés, ruso y coreano, en inglés y en español,
+  como **palabra entera** (`_OTROS_IDIOMAS`). También cerró una fuga que nadie había visto:
+  cartasmagicsur arma su título con "Italiano", "Portugués"... y esas copias también
+  entraban como inglesas. Contra las 152.177 filas del pricelist de Card Kingdom ningún
+  nombre de carta ni de edición calza con esas palabras; "Phyrexian" queda fuera a
+  propósito porque está en el nombre de muchas cartas.
+  El error inverso ya está corregido (2026-09-25): el chino se detectaba con la subcadena
+  `CHIN`, que calza con "Ma**chin**e", así que una copia inglesa de `[March of the Machine]`
+  quedaba como CN y la carga la descartaba en silencio. Ahora es `\bCHIN` (palabra que empieza
+  así: Chinese, Chino). Las detecciones de español y japonés siguen siendo por subcadena.
+
+## Archivos de este tema
+
+| Ruta | Rol |
+|---|---|
+| `src/extractors/scry_marketplace.py` | Marketplace scry.cl: tabla server-side, decenas de vendedores |
