@@ -14,7 +14,7 @@ compran. Por eso es una herramienta aparte, como la búsqueda puntual:
 * **Usa los mismos extractores y el mismo filtro estricto** que el pipeline, sobre
   las tiendas activas del sistema menos Card Kingdom, que es benchmark y no oferta.
 * **Mira además tiendas que no están en el sistema** (`EXTERNAS_POR_MOTOR`,
-  `piedrabruja`, `zendicard`, `tcgmatch`), salidas del mapeo de tiendas chilenas
+  `zendicard`, `tcgmatch`), salidas del mapeo de tiendas chilenas
   del 2026-10-06, y las listas de WhatsApp ya importadas.
 
 **Qué cuenta como copia del set.** Una carta que nunca se imprimió antes
@@ -92,7 +92,6 @@ MARGEN_IDS = 10
 MOTIVO_OTRA = "otra impresión"
 SUFIJO_PARCIAL = "_parcial"
 FUENTE_TCGMATCH = "tcgmatch.cl"
-FUENTE_PIEDRABRUJA = "piedrabruja.cl"
 FUENTE_ZENDICARD = "zendicard.cl"
 ARCHIVO_META = "meta.json"
 
@@ -346,43 +345,6 @@ async def _tcgmatch(cliente: httpx.AsyncClient, set_nombre: str) -> Tuple[List[d
 
 # --- Otras fuentes externas -----------------------------------------------------------
 
-async def _piedrabruja(cliente: httpx.AsyncClient) -> List[dict]:
-    """El catálogo completo: su buscador no sirve ("Sol Ring" trae anillos de El
-    Señor de los Anillos) y el catálogo son ~26 páginas de `/products.json`."""
-    productos, pagina = [], 1
-    # El total de páginas no se sabe de antemano: el tablero solo la ve "buscando".
-    BaseExtractor._log_buscando(FUENTE_PIEDRABRUJA, 1, 1, "catálogo completo")
-    while True:
-        r = await cliente.get("https://piedrabruja.cl/products.json", params={"limit": 250, "page": pagina})
-        await asyncio.sleep(PAUSA)
-        r.raise_for_status()
-        lote = r.json().get("products", [])
-        if not lote:
-            break
-        productos.extend(lote)
-        pagina += 1
-    logger.info(f"[piedrabruja.cl] {len(productos)} productos en {pagina - 1} páginas")
-    return productos
-
-
-def ofertas_piedrabruja(
-    productos: List[dict], indice: Dict[str, CartaDelSet], set_code: str, set_nombre: str
-) -> List[dict]:
-    filas = []
-    for p in productos:
-        carta = carta_del_titulo(p["title"], indice)
-        if carta is None:
-            continue
-        for v in p.get("variants", []):
-            if not v.get("available"):
-                continue
-            filas.append(fila_oferta(
-                FUENTE_PIEDRABRUJA, False, carta, f"{p['title']} · {v.get('title')}", float(v["price"]),
-                f"https://piedrabruja.cl/products/{p['handle']}?variant={v['id']}", set_code, set_nombre,
-            ))
-    return filas
-
-
 async def _zendicard(
     cliente: httpx.AsyncClient, cartas: List[CartaDelSet], set_code: str, set_nombre: str
 ) -> List[dict]:
@@ -458,7 +420,7 @@ def nombres_fuentes(tiendas_sistema: Iterable[str], externas: bool = True) -> Li
         urls += [u for urls_motor in EXTERNAS_POR_MOTOR.values() for u in urls_motor]
         urls += EXTERNAS_JUMPSELLER
     nombres = [BaseExtractor._nombre_tablero(u) for u in urls]
-    return nombres + ([FUENTE_TCGMATCH, FUENTE_PIEDRABRUJA, FUENTE_ZENDICARD] if externas else [])
+    return nombres + ([FUENTE_TCGMATCH, FUENTE_ZENDICARD] if externas else [])
 
 
 async def _sondear(
@@ -499,12 +461,6 @@ async def _sondear(
                     avisos.append(aviso)
             except httpx.HTTPError as e:
                 avisos.append(f"tcgmatch falló: {e!r}")
-            try:
-                propias = ofertas_piedrabruja(await _piedrabruja(cliente), indice, set_code, set_nombre)
-                _fuente_terminada(FUENTE_PIEDRABRUJA, propias, len(cartas))
-                filas += propias
-            except (httpx.HTTPError, ValueError) as e:
-                avisos.append(f"piedrabruja falló: {e!r}")
             try:
                 propias = await _zendicard(cliente, cartas, set_code, set_nombre)
                 _fuente_terminada(FUENTE_ZENDICARD, propias, len(cartas))

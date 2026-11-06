@@ -21,7 +21,6 @@ from src.sondeo_set import (
     motivo_no_es_del_set,
     nombres_fuentes,
     ofertas_de_extractores,
-    ofertas_piedrabruja,
 )
 
 SET, SET_NOMBRE = "mbc", "Mystery Booster Commander Edition"
@@ -90,15 +89,6 @@ def test_ofertas_de_extractores_marcan_si_son_del_set():
     filas = ofertas_de_extractores(registros, INDICE, False, SET, SET_NOMBRE)
     assert [f["Del_Set"] for f in filas] == [True, False]
     assert filas[1]["Fuente"] == "metagame.cl"
-
-
-def test_piedrabruja_solo_variantes_disponibles():
-    productos = [{"title": "Ekthi, Contaminator Priest", "handle": "ekthi", "variants": [
-        {"id": 1, "title": "Regular (inglés)", "price": "35000", "available": True},
-        {"id": 2, "title": "Foil (inglés)", "price": "150000", "available": False},
-    ]}]
-    filas = ofertas_piedrabruja(productos, INDICE, SET, SET_NOMBRE)
-    assert len(filas) == 1 and filas[0]["Precio_CLP"] == 35000 and filas[0]["Del_Set"]
 
 
 FICHA_EKTHI = (
