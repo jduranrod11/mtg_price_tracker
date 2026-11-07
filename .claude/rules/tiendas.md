@@ -222,6 +222,22 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
 
 ## Deuda conocida (actualizar al resolverla)
 
+* **El límite de tasa de Shopify es de la plataforma, por IP, como el de Jumpseller** (medido el
+  2026-11-07, sin corregir). Las cinco tiendas Shopify recibieron su primer 429 con 8 s de
+  diferencia (12:47:13 a 12:47:21), y en 34 de 85 minutos estuvieron bloqueadas las cinco a la
+  vez. Ese día hubo 1.721 respuestas 429 en las Shopify, contra cero del 2026-10-06 al 11-02 con
+  las mismas cinco tiendas, y caían en las fichas `.js`, nunca en `suggest.json`. Antes de la
+  corrida había corrido un sondeo en paralelo con otra corrida (10:23 a 11:16, que también recorre
+  las Shopify y afkstore), así que no está claro si el límite bajó o si la IP quedó castigada. Si
+  vuelve a pasar, el arreglo candidato es un ritmo único para la plataforma
+  (`INTERVALO_PLATAFORMA`, como Jumpseller), medido antes de fijar el intervalo.
+* **El cortacircuitos no ve una tienda que responde la búsqueda pero bloquea las fichas.** El
+  2026-11-07 paytowin perdió 111 búsquedas por 429 en las fichas `.js` y nunca se abandonó,
+  porque cada `suggest.json` con 200 reiniciaba la racha (Arquitectura #5: "una respuesta buena
+  reinicia la racha"). Con las fichas bloqueadas, cada carta gastaba la escalera de reintentos
+  de cada ficha (~65 s cada una). El arreglo candidato es que una carta cuyas fichas fallan
+  todas cuente como fallo; no se aplicó.
+
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
   a propósito para no tocar el filtro de Shopify ya validado.
 * **huntercardtcg.com responde 200 con lista vacía** para casi toda consulta: su catálogo o

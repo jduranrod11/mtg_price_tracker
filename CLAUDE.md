@@ -154,7 +154,7 @@ Esta es la numeración que cita el código. Son resúmenes: el detalle está en 
    comisión, entrega). La unidad de costo es el pedido: en el marketplace, cada vendedor. A Card
    Kingdom no se le aplican costos. Son configuración: editarlas re-evalúa las corridas ya cargadas.
 8. **Registro de corridas** (`corridas.md`): `fact_precios` no escribe sin su fila en `dim_ejecucion`,
-   que además es el cerrojo entre procesos.
+   que además es el cerrojo entre procesos: bloquea mientras viva el proceso (`pid`) de la corrida.
 9. **Corrida diaria** (`corridas.md`): es una tarea del Programador de tareas de Windows, y no renueva
    el pase de Card Kingdom.
 10. **Alertas** (`alertas.md`): al cerrar, la corrida avisa por Telegram con la foto del mercado y lo

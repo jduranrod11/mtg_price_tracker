@@ -11,6 +11,7 @@ las tiendas de `dim_tiendas` (las que tienen `activa`) y la tasa CLP/USD de
 """
 
 import asyncio
+import os
 import urllib.parse
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -474,8 +475,9 @@ def ejecutar_pipeline(
     —el selector del dashboard, o una prueba— sin tocar la configuración.
 
     El disparo es exclusivo **entre procesos**: si `dim_ejecucion` tiene una
-    corrida `en_curso` viva (`HORAS_CORRIDA_VIVA`), se aborta con
-    `CorridaEnCurso` antes de tocar la red. Hace falta porque la corrida
+    corrida `en_curso` viva (su proceso existe, o sin PID registrado, menos de
+    `HORAS_CORRIDA_VIVA`), se aborta con `CorridaEnCurso` antes de tocar la red.
+    La corrida guarda su PID para eso. Hace falta porque la corrida
     programada y la del dashboard no se conocen entre sí. `forzar` lo salta,
     para cuando se sabe que esa `en_curso` es el rastro de una corrida muerta.
 
@@ -514,12 +516,16 @@ def ejecutar_pipeline(
 
         viva = estados_corrida.corrida_en_curso(session)
         if viva is not None and not forzar:
+            motivo = (
+                f"su proceso {viva.pid} sigue vivo" if viva.pid is not None
+                else f"empezó hace menos de {estados_corrida.HORAS_CORRIDA_VIVA} h"
+            )
             raise estados_corrida.CorridaEnCurso(
-                f"La corrida {viva.ejecucion_id} sigue en curso (empezó hace menos de "
-                f"{estados_corrida.HORAS_CORRIDA_VIVA} h). Si sabes que murió, repite con --forzar."
+                f"La corrida {viva.ejecucion_id} sigue en curso ({motivo}). "
+                "Si sabes que murió, repite con --forzar."
             )
 
-        abrir_ejecucion(session, run_id, tasa_usd_clp, len(tiendas_target), modo)
+        abrir_ejecucion(session, run_id, tasa_usd_clp, len(tiendas_target), modo, pid=os.getpid())
         corrida_abierta = True
 
         sincronizar_dimensiones(session, tiendas_target, cartas_target)

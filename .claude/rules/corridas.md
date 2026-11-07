@@ -37,10 +37,27 @@ paths:
    * **El disparo es exclusivo entre procesos, y el cerrojo es esta tabla.** `PipelineEnCurso`
      del runner solo ve las corridas lanzadas desde ese servidor; la corrida programada o una
      segunda consola no lo conocen. Por eso `ejecutar_pipeline` consulta `corrida_en_curso()`
-     antes de abrir la suya: si hay una `en_curso` de menos de `HORAS_CORRIDA_VIVA` (2 h; una
-     corrida completa tarda ~32 min, medido sobre las ocho últimas) aborta con `CorridaEnCurso`
-     y código de salida distinto de cero. Una `en_curso` más vieja es el rastro de una corrida
-     muerta y no bloquea. `--forzar` lo salta para cuando se sabe que murió hace poco.
+     antes de abrir la suya y, si hay una viva, aborta con `CorridaEnCurso` y código de salida
+     distinto de cero. `--forzar` lo salta.
+   * **Viva es que su proceso exista, no que sea reciente** (`dim_ejecucion.pid`, 2026-11-07,
+     autorizado por el usuario). La regla era "`en_curso` de menos de `HORAS_CORRIDA_VIVA` (2 h)",
+     y ese día se equivocó en las dos direcciones: a las 11:17 *Renovar pase y actualizar todo*
+     abortó por una corrida detenida minutos antes, y a las 19:00 la programada partió con otra
+     viva que llevaba más de 2 h porque **el equipo se suspendió 4 h 48 min a mitad de la
+     corrida**. Las dos en paralelo duplicaron la carga sobre las Shopify, que ya respondían 429.
+     Decisiones que conviene no deshacer:
+     - El pipeline guarda `os.getpid()` al abrir la corrida, y `creacion_proceso` pregunta al
+       sistema si ese proceso sigue vivo (ctypes en Windows: ahí `os.kill(pid, 0)` **mata** el
+       proceso en vez de consultarlo).
+     - **Un PID reciclado no la mantiene viva**: el proceso tiene que haberse creado antes de
+       abrirse la corrida (`HOLGURA_CREACION`, 1 min de holgura de reloj). Medido en la
+       corrida real: el intérprete se creó 0,4 s antes.
+     - **Se revisan todas las `en_curso`**, no solo la última: una muerta más nueva tapaba a una
+       viva más vieja.
+     - Las filas **sin PID** (anteriores a la columna) siguen con la regla de las 2 h.
+     - Es el PID del intérprete, no del lanzador del `.venv` (`Scripts\python.exe` es un
+       lanzador que crea otro proceso): matar solo el lanzador deja vivo al intérprete, y el
+       cerrojo dice la verdad, que la corrida sigue.
 
 9. **La corrida diaria es una tarea del Programador de tareas de Windows, no un proceso
    residente.** `scripts/programar_corrida.py` la registra por PowerShell
@@ -58,6 +75,14 @@ paths:
    Detalle de PowerShell que costó encontrar: el script de estado termina con `exit 0` porque,
    si la tarea no existe, el último comando es el `Get-ScheduledTask` fallido y PowerShell
    devuelve 1 aunque `-ErrorAction SilentlyContinue` se haya tragado el error.
+
+## Deuda conocida (actualizar al resolverla)
+
+* **Nada impide que el equipo se suspenda a mitad de una corrida.** La tarea programada tiene
+  `-WakeToRun`, pero eso solo lo despierta para empezar: el 2026-11-07 una corrida lanzada desde
+  la app web quedó congelada de 14:11 a 18:59 (suspensión por inactividad, eventos
+  Kernel-Power 42/107). Se propuso pedirle a Windows que no suspenda mientras corre el pipeline
+  o un sondeo (`SetThreadExecutionState`) y el usuario no lo eligió por ahora.
 
 ## Archivos de este tema
 

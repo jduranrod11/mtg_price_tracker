@@ -6,6 +6,8 @@ de corrida —con qué tasa se convirtió Card Kingdom y si la corrida llegó
 entera— y las funciones para abrirla y cerrarla.
 """
 
+import os
+import sys
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
@@ -28,11 +30,23 @@ HISTORICA = "historica"  # Corrida anterior a esta tabla: no sabemos cómo le fu
 COMPLETA = "completa"
 SELECCION = "seleccion"
 
-# Hasta cuántas horas una corrida `en_curso` se considera viva. Una corrida
-# completa tarda ~32 minutos (medido sobre las ocho últimas del 2026-09-15:
-# entre 30 y 35), así que dos horas es 4x de margen. Pasado eso, una `en_curso`
-# es una corrida que murió de un corte y no bloquea a la siguiente.
+# Hasta cuántas horas una corrida `en_curso` **sin PID registrado** se considera
+# viva. Una corrida completa tarda ~32 minutos (medido sobre las ocho últimas del
+# 2026-09-15: entre 30 y 35), así que dos horas es 4x de margen. Ya solo aplica a
+# las corridas anteriores a `dim_ejecucion.pid`: las demás se juzgan por su
+# proceso (ver `corrida_en_curso`).
 HORAS_CORRIDA_VIVA = 2
+
+# Cuánto después de abrirse la corrida puede figurar creado su proceso. El
+# proceso nace antes de abrirla, así que esto es solo holgura de reloj; un
+# proceso creado más tarde es otro que heredó el PID.
+HOLGURA_CREACION = timedelta(minutes=1)
+
+# GetExitCodeProcess devuelve esto mientras el proceso no termina.
+_STILL_ACTIVE = 259
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_ERROR_ACCESS_DENIED = 5
+_EPOCA_FILETIME = datetime(1601, 1, 1, tzinfo=timezone.utc)
 
 
 class CorridaEnCurso(RuntimeError):
@@ -52,6 +66,7 @@ def abrir_ejecucion(
     tasa_usd_clp: float,
     tiendas_pedidas: int,
     modo: str = COMPLETA,
+    pid: Optional[int] = None,
 ) -> Ejecucion:
     """Registra la corrida antes de salir a la red, en estado `en_curso`.
 
@@ -59,6 +74,9 @@ def abrir_ejecucion(
     tabla: la fila tiene que existir —y estar comprometida— antes de la carga.
     Que quede en `en_curso` es a propósito: una corrida que muere de un corte de
     luz se queda con ese estado, que es exactamente lo que pasó.
+
+    `pid` es el proceso que la corre (el pipeline pasa `os.getpid()`): con él,
+    el cerrojo sabe si sigue viva. Sin él, la juzga por la edad.
     """
     ejecucion = session.get(Ejecucion, ejecucion_id)
     if ejecucion is None:
@@ -73,6 +91,7 @@ def abrir_ejecucion(
     ejecucion.tiendas_con_datos = None
     ejecucion.filas_cargadas = None
     ejecucion.modo = modo
+    ejecucion.pid = pid
 
     session.commit()
     logger.info(
@@ -82,28 +101,94 @@ def abrir_ejecucion(
     return ejecucion
 
 
+def creacion_proceso(pid: int) -> Optional[datetime]:
+    """Cuándo se creó el proceso `pid`, si sigue vivo; None si no existe o terminó.
+
+    En Windows va por la API del sistema (ctypes), sin dependencias: `os.kill(pid,
+    0)` ahí no consulta, **mata** el proceso (es un `TerminateProcess`). Un
+    proceso vivo que no deja leer su hora de creación devuelve `datetime.min`:
+    se sabe que está vivo y no se puede descartar que sea el de la corrida.
+    Fuera de Windows no hay hora de creación y basta con que exista.
+    """
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return None
+        except PermissionError:
+            pass
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    manejador = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not manejador:
+        if ctypes.get_last_error() == _ERROR_ACCESS_DENIED:
+            return datetime.min.replace(tzinfo=timezone.utc)
+        return None
+    try:
+        codigo = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(manejador, ctypes.byref(codigo)) or codigo.value != _STILL_ACTIVE:
+            return None
+        creacion, salida, nucleo, usuario = (wintypes.FILETIME() for _ in range(4))
+        if not kernel32.GetProcessTimes(
+            manejador, ctypes.byref(creacion), ctypes.byref(salida), ctypes.byref(nucleo), ctypes.byref(usuario)
+        ):
+            return datetime.min.replace(tzinfo=timezone.utc)
+        # FILETIME: intervalos de 100 ns desde 1601, en UTC.
+        intervalos = (creacion.dwHighDateTime << 32) | creacion.dwLowDateTime
+        return _EPOCA_FILETIME + timedelta(microseconds=intervalos // 10)
+    finally:
+        kernel32.CloseHandle(manejador)
+
+
+def _en_utc(marca: datetime) -> datetime:
+    # SQLite devuelve la marca sin zona aunque se haya guardado en UTC.
+    return marca.replace(tzinfo=timezone.utc) if marca.tzinfo is None else marca
+
+
+def _sigue_viva(corrida: Ejecucion, limite_edad: datetime) -> bool:
+    """Con PID, si su proceso sigue vivo; sin PID, si es más nueva que el límite."""
+    if corrida.inicio_utc is None:
+        return False
+    inicio = _en_utc(corrida.inicio_utc)
+    if corrida.pid is None:
+        return inicio >= limite_edad
+    creado = creacion_proceso(corrida.pid)
+    # Creado después de abrir la corrida: es otro proceso que heredó el PID.
+    return creado is not None and creado <= inicio + HOLGURA_CREACION
+
+
 def corrida_en_curso(
     session: Session, max_horas: float = HORAS_CORRIDA_VIVA
 ) -> Optional[Ejecucion]:
-    """La corrida `en_curso` más reciente si empezó hace menos de `max_horas`, o None.
+    """La corrida `en_curso` más reciente que sigue viva, o None.
 
-    Una `en_curso` más vieja que eso no cuenta: es el rastro de una corrida
-    que murió de un corte (Reglas #8), no una que esté corriendo.
+    Con PID registrado, viva es que su proceso exista, sin importar cuánto
+    lleve. La edad sola se equivocó en las dos direcciones el 2026-11-07: a las
+    11:17 bloqueó por una corrida detenida hacía minutos, y a las 19:00 dejó
+    partir la programada con otra viva que llevaba más de 2 h porque el equipo
+    durmió 4 h 48 min a mitad de camino. Las dos en paralelo duplicaron la carga
+    sobre las tiendas (Reglas #8).
+
+    Sin PID (corridas anteriores a la columna), sigue la regla de la edad: más
+    vieja que `max_horas` es el rastro de una corrida que murió de un corte.
+
+    Se revisan **todas** las `en_curso`, no solo la última: una muerta más nueva
+    no puede tapar a una viva más vieja.
     """
-    limite = datetime.now(timezone.utc) - timedelta(hours=max_horas)
-    abierta = (
+    limite_edad = datetime.now(timezone.utc) - timedelta(hours=max_horas)
+    abiertas = (
         session.query(Ejecucion)
         .filter(Ejecucion.estado == EN_CURSO)
         .order_by(Ejecucion.ejecucion_id.desc())
-        .first()
+        .all()
     )
-    if abierta is None or abierta.inicio_utc is None:
-        return None
-    inicio = abierta.inicio_utc
-    # SQLite devuelve la marca sin zona aunque se haya guardado en UTC.
-    if inicio.tzinfo is None:
-        inicio = inicio.replace(tzinfo=timezone.utc)
-    return abierta if inicio >= limite else None
+    return next((c for c in abiertas if _sigue_viva(c, limite_edad)), None)
 
 
 def evaluar_estado(tiendas_pedidas: Optional[int], tiendas_con_datos: Optional[int]) -> str:

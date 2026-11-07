@@ -433,6 +433,11 @@ class Ejecucion(Base):
     # el día: la hora del pricelist va en una zona que CK no declara.
     benchmark_fecha = Column(Date, nullable=True)
 
+    # El proceso que corre esta corrida: el cerrojo entre procesos pregunta si
+    # sigue vivo en vez de adivinarlo por la edad (Reglas #8). NULL en las
+    # corridas anteriores a la columna, que siguen con la regla de la edad.
+    pid = Column(Integer, nullable=True)
+
 
 class CorridaTienda(Base):
     """Cómo le fue a cada tienda en cada corrida: la salud, no los precios.

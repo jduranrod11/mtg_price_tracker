@@ -137,6 +137,81 @@ def test_una_en_curso_vieja_es_una_corrida_muerta_y_no_bloquea(session):
     assert ejecuciones.corrida_en_curso(session, max_horas=48) is not None
 
 
+def _envejecer(session, corrida, horas: float) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    corrida.inicio_utc = datetime.now(timezone.utc) - timedelta(hours=horas)
+    session.commit()
+
+
+def _proceso_terminado() -> int:
+    """El PID de un proceso que ya terminó."""
+    import subprocess
+    import sys
+
+    proceso = subprocess.Popen([sys.executable, "-c", "pass"])
+    proceso.wait()
+    return proceso.pid
+
+
+def test_el_proceso_propio_esta_vivo_y_uno_terminado_no():
+    """La consulta real al sistema, sin reemplazos: es la que decide el cerrojo."""
+    import os
+    from datetime import datetime, timezone
+
+    creado = ejecuciones.creacion_proceso(os.getpid())
+    assert creado is not None and creado <= datetime.now(timezone.utc)
+    assert ejecuciones.creacion_proceso(_proceso_terminado()) is None
+
+
+def test_con_pid_vivo_bloquea_aunque_lleve_mas_de_dos_horas(session, monkeypatch):
+    """Regresión del 2026-11-07: la corrida de las 12:45 llevaba más de 2 h
+    porque el equipo durmió 4 h 48 min, y la programada de las 19:00 la dio por
+    muerta y partió en paralelo. Con su proceso vivo, sigue bloqueando."""
+    from datetime import datetime, timedelta, timezone
+
+    corrida = abrir_ejecucion(session, RUN_ID, 800.0, 14, pid=4242)
+    _envejecer(session, corrida, horas=7)
+    creado = datetime.now(timezone.utc) - timedelta(hours=7, minutes=1)
+    monkeypatch.setattr(ejecuciones, "creacion_proceso", lambda pid: creado if pid == 4242 else None)
+
+    viva = ejecuciones.corrida_en_curso(session)
+    assert viva is not None and viva.ejecucion_id == RUN_ID
+
+
+def test_con_pid_muerto_no_bloquea_aunque_sea_reciente(session):
+    """Regresión del 2026-11-07: a las 11:17 'Renovar pase y actualizar todo'
+    abortó por una corrida detenida minutos antes, que seguía `en_curso`."""
+    abrir_ejecucion(session, RUN_ID, 800.0, 14, pid=_proceso_terminado())
+    assert ejecuciones.corrida_en_curso(session) is None
+
+
+def test_un_pid_reciclado_no_es_la_corrida(session):
+    """Windows recicla PID: un proceso vivo creado después de abrir la corrida
+    es otro que heredó el número, y no la mantiene viva."""
+    import os
+
+    corrida = abrir_ejecucion(session, RUN_ID, 800.0, 14, pid=os.getpid())
+    # Abierta hace 30 días: el proceso de las pruebas nació mucho después.
+    _envejecer(session, corrida, horas=24 * 30)
+    assert ejecuciones.corrida_en_curso(session) is None
+
+
+def test_una_muerta_mas_nueva_no_tapa_a_una_viva_mas_vieja(session, monkeypatch):
+    """Hoy la detenida de las 19:00 era la `en_curso` más reciente y la viva era
+    la de las 12:45: hay que mirarlas todas, no solo la última."""
+    from datetime import datetime, timedelta, timezone
+
+    vieja = abrir_ejecucion(session, "20261107_154501", 800.0, 14, pid=1111)
+    _envejecer(session, vieja, horas=7)
+    abrir_ejecucion(session, "20261107_220002", 800.0, 14, pid=2222)
+    creado = datetime.now(timezone.utc) - timedelta(hours=8)
+    monkeypatch.setattr(ejecuciones, "creacion_proceso", lambda pid: creado if pid == 1111 else None)
+
+    viva = ejecuciones.corrida_en_curso(session)
+    assert viva is not None and viva.ejecucion_id == "20261107_154501"
+
+
 def test_la_corrida_anterior_es_la_inmediatamente_previa(session):
     """Las alertas la usan para saber si hoy ya hubo otra corrida: los
     snapshots son diarios, así que la segunda del día repite el mismo diff."""
