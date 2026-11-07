@@ -64,7 +64,7 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 | `src/whatsapp.py`, `src/listas_venta.py`, `src/importar_whatsapp.py`, `src/correo_whatsapp.py` | Ofertas de WhatsApp |
 | `src/mazos.py`, `src/identidad_tokens.py` | Importar mazos e identificar tokens |
 | `src/runner.py`, `src/progreso.py`, `src/programacion.py` | Subprocesos, avance del tablero y tarea diaria |
-| `src/utils/` | `parsers.py` (atributos del título), `tokens.py`, `logger.py` |
+| `src/utils/` | `parsers.py` (atributos del título), `tokens.py`, `logger.py`, `energia.py` (no suspender en corrida) |
 | `scripts/` | Las consolas de la sección *Comandos* |
 | `migrations/`, `tests/` | Alembic (dueño del esquema) y pruebas |
 | `.claude/rules/` | El detalle de cada tema: decisiones, mediciones y deuda (ver índice abajo) |

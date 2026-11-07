@@ -33,6 +33,7 @@ import argparse
 from typing import List, Optional
 
 from src.pipeline import ejecutar_pipeline
+from src.utils.energia import mantener_despierto
 
 
 def parsear_argumentos(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -62,7 +63,10 @@ def parsear_argumentos(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
 def main(argv: Optional[List[str]] = None) -> None:
     args = parsear_argumentos(argv)
-    ejecutar_pipeline(tiendas_target=args.tiendas, forzar=args.forzar)
+    # Una corrida congelada por una suspensión parece muerta a quien la mire por
+    # el reloj, y se pierden horas (2026-11-07: 4 h 48 min). Ver `src/utils/energia.py`.
+    with mantener_despierto("la corrida de precios"):
+        ejecutar_pipeline(tiendas_target=args.tiendas, forzar=args.forzar)
 
 
 if __name__ == "__main__":

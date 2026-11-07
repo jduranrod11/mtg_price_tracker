@@ -34,6 +34,7 @@ from src.sondeo_set import (  # noqa: E402
     sondeo_anterior,
     sondeos_completos,
 )
+from src.utils.energia import mantener_despierto  # noqa: E402
 
 MAXIMO_FILAS = 15
 
@@ -128,7 +129,9 @@ def main(argv=None) -> int:
 
     print(f"Sondeando {set_nombre} ({len(cartas)} cartas, "
           f"{sum(c.reimpresion for c in cartas)} reimpresiones)...")
-    resultado = sondear(set_code, set_nombre, cartas, tiendas, tasa, engine, externas=not args.solo_sistema)
+    # ~20 min contra las tiendas: que una suspensión no lo congele a medias.
+    with mantener_despierto(f"el sondeo de {set_nombre}"):
+        resultado = sondear(set_code, set_nombre, cartas, tiendas, tasa, engine, externas=not args.solo_sistema)
     carpeta = guardar(resultado, parcial=bool(args.cartas))
     texto = resumen(carpeta, sondeo_anterior(set_code, carpeta.name), resultado.avisos)
     (carpeta / "resumen.txt").write_text(texto, encoding="utf-8")

@@ -6,6 +6,8 @@ paths:
   - "src/db/ejecuciones.py"
   - "src/programacion.py"
   - "scripts/programar_corrida.py"
+  - "src/utils/energia.py"
+  - "scripts/sondear_set.py"
   - "tests/test_ejecuciones.py"
   - "tests/test_programacion.py"
   - "tests/test_runner.py"
@@ -58,6 +60,14 @@ paths:
      - Es el PID del intérprete, no del lanzador del `.venv` (`Scripts\python.exe` es un
        lanzador que crea otro proceso): matar solo el lanzador deja vivo al intérprete, y el
        cerrojo dice la verdad, que la corrida sigue.
+   * **El equipo no se suspende por inactividad mientras corre** (`src/utils/energia.py`,
+     2026-11-07). `main.py` y `scripts/sondear_set.py` envuelven el trabajo en
+     `mantener_despierto`, que llama a `SetThreadExecutionState(ES_CONTINUOUS |
+     ES_SYSTEM_REQUIRED)`. Ese día una corrida lanzada desde la app web quedó congelada de 14:11
+     a 18:59 (evento Kernel-Power 42, "Sleep Reason: System Idle"); `-WakeToRun` de la tarea solo
+     despierta el equipo para empezar. No impide suspender a mano ni cerrar la tapa, no enciende
+     la pantalla, y se libera solo si el proceso muere. Si la API no responde, la corrida sigue
+     igual. Verificarlo con `powercfg /requests` pide una consola de administrador.
 
 9. **La corrida diaria es una tarea del Programador de tareas de Windows, no un proceso
    residente.** `scripts/programar_corrida.py` la registra por PowerShell
@@ -76,14 +86,6 @@ paths:
    si la tarea no existe, el último comando es el `Get-ScheduledTask` fallido y PowerShell
    devuelve 1 aunque `-ErrorAction SilentlyContinue` se haya tragado el error.
 
-## Deuda conocida (actualizar al resolverla)
-
-* **Nada impide que el equipo se suspenda a mitad de una corrida.** La tarea programada tiene
-  `-WakeToRun`, pero eso solo lo despierta para empezar: el 2026-11-07 una corrida lanzada desde
-  la app web quedó congelada de 14:11 a 18:59 (suspensión por inactividad, eventos
-  Kernel-Power 42/107). Se propuso pedirle a Windows que no suspenda mientras corre el pipeline
-  o un sondeo (`SetThreadExecutionState`) y el usuario no lo eligió por ahora.
-
 ## Archivos de este tema
 
 | Ruta | Rol |
@@ -91,6 +93,7 @@ paths:
 | `main.py` | Punto de entrada: dispara el pipeline, sin configuración propia |
 | `src/pipeline.py` | Orquestación: motores por tienda, `asyncio.gather`, dimensiones y carga |
 | `src/runner.py` | Dispara y vigila el pipeline, el asistente del pase y el sondeo de un set como subprocesos (para la app web) |
+| `src/utils/energia.py` | Que Windows no suspenda el equipo por inactividad mientras corre el pipeline o un sondeo |
 | `src/db/ejecuciones.py` | Ciclo de vida de una corrida: abrirla, cerrarla y su estado (`dim_ejecucion`) |
 | `scripts/programar_corrida.py` | Consola de la corrida diaria; la lógica está en `src/programacion.py` |
 | `src/programacion.py` | Tarea diaria del Programador de tareas (PowerShell) y su ejecutor con log propio |
