@@ -225,16 +225,38 @@ def test_un_429_en_una_shopify_frena_a_las_demas(dormidas):
     assert 59.0 < dormidas[0] <= 60.0
 
 
-def test_sin_bloqueo_las_shopify_no_se_esperan(dormidas):
-    """Fuera de un bloqueo no hay ritmo de plataforma: no está medido que haga falta."""
+def test_las_shopify_comparten_un_solo_ritmo(dormidas):
+    """Regresión del 2026-11-07: cinco tiendas a 1,5 s cada una (~2,5 peticiones/s
+    en total) ya no caben en el límite de la plataforma. Pedidas a la vez, cada
+    una espera su hueco, en orden de llegada."""
     extractor = ShopifyExtractor()
+    intervalo = extractor.INTERVALO_PLATAFORMA
 
     async def escenario():
         for url in ("https://www.paytowin.cl/a.js", "https://www.oasisgames.cl/b.js", "https://reino-eldrazi.cl/c.js"):
             await extractor._antes_de_pedir(url)
 
     _correr(escenario())
-    assert dormidas == []
+
+    assert len(dormidas) == 2
+    assert intervalo - 0.1 < dormidas[0] <= intervalo
+    assert 2 * intervalo - 0.1 < dormidas[1] <= 2 * intervalo
+
+
+def test_al_vencer_una_pausa_las_shopify_salen_de_a_una(dormidas):
+    """Regresión del 2026-11-07: al vencer cada pausa las cinco salían juntas, y
+    esa ráfaga provocaba el 429 siguiente."""
+    extractor = ShopifyExtractor()
+
+    async def escenario():
+        await extractor._al_bloquearse("https://www.paytowin.cl/a.js", 60.0)
+        for url in ("https://www.oasisgames.cl/b.js", "https://reino-eldrazi.cl/c.js"):
+            await extractor._antes_de_pedir(url)
+
+    _correr(escenario())
+
+    assert 59.0 < dormidas[0] <= 60.0
+    assert 59.0 + extractor.INTERVALO_PLATAFORMA < dormidas[1] <= 60.0 + extractor.INTERVALO_PLATAFORMA
 
 
 def test_la_ficha_de_shopify_espera_el_retry_after_completo(monkeypatch, sin_jitter):
@@ -248,7 +270,7 @@ def test_la_ficha_de_shopify_espera_el_retry_after_completo(monkeypatch, sin_jit
         reloj[0] += segundos
 
     monkeypatch.setattr(asyncio, "sleep", dormir)
-    monkeypatch.setattr("src.extractors.shopify.time.monotonic", lambda: reloj[0])
+    monkeypatch.setattr("src.extractors.plataforma.time.monotonic", lambda: reloj[0])
     extractor = ShopifyExtractor()
     cliente = ClienteFalso(429, 200, headers={"retry-after": "60"})
 

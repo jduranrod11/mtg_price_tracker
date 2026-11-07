@@ -57,8 +57,10 @@ paths:
 
 5. **Manejo de bloqueos (429/403):** siempre *Exponential Backoff* (`_get_with_retry`) y
    pausas de cortesía (`asyncio.sleep(self.delay)`) entre cartas y entre páginas.
-   Delays vigentes: Shopify 1.5 s, WooCommerce 2.0 s, Cat Lotus 2.0 s, Jumpseller 2.0 s,
+   Delays vigentes (por tienda): Shopify 1.5 s, WooCommerce 2.0 s, Cat Lotus 2.0 s, Jumpseller 2.0 s,
    cartasmagicsur 2.0 s, scry marketplace 2.0 s.
+   Además, por plataforma (`INTERVALO_PLATAFORMA`, entre dos peticiones cualesquiera de sus
+   tiendas): Jumpseller 2,5 s, Shopify 1,0 s (provisorio, 2026-11-07).
 
    La política de reintentos se ajusta por extractor con tres constantes de clase
    (`MAX_REINTENTOS`, `BACKOFF_BASE`, `BACKOFF_MAX`), nunca reescribiendo el algoritmo:
@@ -79,9 +81,11 @@ paths:
      salían disparados sin esperar, tres golpes seguidos a un servidor que ya sufría.
 
    Para imponer un ritmo propio sin tocar el algoritmo hay dos ganchos vacíos en la base,
-   `_antes_de_pedir()` y `_al_bloquearse()`. Los usan Jumpseller (pausa y ritmo de
-   plataforma) y Shopify (solo la pausa: un 429 en una tienda frena a las cinco); ver
-   `tiendas.md`.
+   `_antes_de_pedir()` y `_al_bloquearse()`. Los implementa el mixin `RitmoDePlataforma`
+   (`src/extractors/plataforma.py`), que usan Jumpseller y Shopify: un intervalo mínimo entre
+   dos peticiones cualesquiera a la plataforma (`INTERVALO_PLATAFORMA`) y una pausa compartida
+   ante un 429. Al vencer la pausa las tiendas salen de a una, separadas por el intervalo, y no
+   en ráfaga; ver `tiendas.md`.
 
    **Un `Retry-After` del servidor manda sobre `BACKOFF_MAX`**, hasta `RETRY_AFTER_MAX`
    (120 s), con el jitter encima. `BACKOFF_MAX` acota lo que adivinamos, no lo que la tienda
@@ -220,5 +224,6 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
 |---|---|
 | `src/extractors/base.py` | Clase base: red, reintentos, normalización y filtro de nombres |
 | `src/extractors/*.py` | Un extractor por tecnología de tienda + `factory.py` |
+| `src/extractors/plataforma.py` | `RitmoDePlataforma`: intervalo y pausa compartidos por las tiendas de una plataforma (Jumpseller, Shopify) |
 | `src/utils/parsers.py` | Extracción de edición/idioma/acabado/estado desde el título de tienda |
 | `src/utils/tokens.py` | Tokens y emblemas: convención de nombres de la wishlist y su filtro de coincidencia |

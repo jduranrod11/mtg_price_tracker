@@ -231,11 +231,17 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
   es del 2026-11-03 09:43, en una corrida normal y sin cambios de código: el cambio es de Shopify.
   Antes de la corrida del 11-07 había corrido un sondeo en paralelo con otra corrida (10:23 a
   11:16, que también recorre las Shopify y afkstore), así que no está claro si el límite bajó o
-  si la IP quedó castigada. **Aplicado ese día:** respetar el `Retry-After` completo
-  (`RETRY_AFTER_MAX`) y que un 429 pause a las cinco (`ShopifyExtractor._al_bloquearse`).
-  **Pendiente:** si con eso siguen apareciendo 429 en régimen normal, un ritmo único para la
-  plataforma (`INTERVALO_PLATAFORMA`, como Jumpseller), medido antes de fijar el intervalo. El
-  sondeo de un set recorre afkstore con la misma instancia que las Shopify del sistema, para que
+  si la IP quedó castigada. **Aplicado ese día, en dos pasos:**
+  1. Respetar el `Retry-After` completo (`RETRY_AFTER_MAX`) y que un 429 pause a las cinco.
+     Medido en la corrida `20261107_234349`: a los dos minutos las cinco se bloquearon igual, y
+     al vencer cada pausa salían juntas y la ráfaga provocaba el 429 siguiente. De 20:46 a 20:50
+     las cinco avanzaron 6 cartas entre todas; se canceló.
+  2. Un ritmo único para la plataforma (`INTERVALO_PLATAFORMA` = 1,0 s, ~1 petición/s entre las
+     cinco), con el mismo mixin que Jumpseller (`RitmoDePlataforma`). **Es provisorio**: sale de
+     que ~2,5 peticiones/s ya no caben y ~0,47 de una sola tienda sí, no de una medición del
+     umbral. Si en corridas completas sigue habiendo 429, se sube el intervalo; bajarlo es subir
+     la carga y no se hace sin medir.
+  El sondeo de un set recorre afkstore con la misma instancia que las Shopify del sistema, para que
   comparta la pausa.
 
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así

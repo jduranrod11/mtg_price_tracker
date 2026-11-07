@@ -2,13 +2,13 @@ import asyncio
 import httpx
 import json
 import re
-import time
 import urllib.parse
 from typing import Dict, List, Optional
 
 from bs4 import BeautifulSoup
 
 from src.extractors.base import BaseExtractor
+from src.extractors.plataforma import RitmoDePlataforma
 from src.utils.logger import get_logger
 from src.utils.tokens import consulta_token, es_token
 
@@ -64,7 +64,7 @@ _PALABRAS_VACIAS = frozenset({
 _ACABADOS_FICHA = {"foil": "Foil", "no foil": "No Foil", "non foil": "No Foil", "non-foil": "No Foil"}
 
 
-class JumpsellerExtractor(BaseExtractor):
+class JumpsellerExtractor(RitmoDePlataforma, BaseExtractor):
     """
     Extractor para tiendas Jumpseller (magic4ever.cl, gamequest.cl, cartaslafortaleza.cl).
 
@@ -115,12 +115,8 @@ class JumpsellerExtractor(BaseExtractor):
     INTERVALO_PLATAFORMA = 2.5
 
     def __init__(self, delay_entre_peticiones: float = 2.0):
-        # Pausa y turno compartidos por TODAS las tiendas Jumpseller de esta
-        # instancia (el pipeline crea una sola por motor y le pasa sus URLs).
-        self._pausa_hasta = 0.0
-        self._proximo_turno = 0.0
-        self._cerrojo = asyncio.Lock()
-
+        # La pausa y el turno compartidos por TODAS las tiendas Jumpseller de esta
+        # instancia los pone `RitmoDePlataforma` (src/extractors/plataforma.py).
         super().__init__(
             delay_entre_peticiones=delay_entre_peticiones,
             # Pedimos HTML, no JSON: los sec-fetch-* deben describir una navegación
@@ -133,42 +129,6 @@ class JumpsellerExtractor(BaseExtractor):
                 'Upgrade-Insecure-Requests': '1',
             },
         )
-
-    # ---------- Ritmo compartido entre las tiendas de la plataforma ----------
-
-    async def _antes_de_pedir(self, url: str) -> None:
-        """Respeta la pausa que haya dejado un bloqueo y el ritmo de la plataforma.
-
-        Cada petición reserva el siguiente hueco libre, separado del anterior por
-        `INTERVALO_PLATAFORMA` y nunca antes de que venza la pausa de un bloqueo
-        (un 429 de cualquier tienda frena a todas). Reservar en vez de esperar y
-        volver a mirar hace que el orden sea el de llegada y que dos tiendas no
-        tomen el mismo hueco.
-        """
-        async with self._cerrojo:
-            ahora = time.monotonic()
-            turno = max(ahora, self._proximo_turno, self._pausa_hasta)
-            self._proximo_turno = turno + self.INTERVALO_PLATAFORMA
-
-        espera = turno - ahora
-        if espera > 0:
-            logger.debug(f"Turno de la plataforma: {espera:.1f}s antes de pedir {url}")
-            await asyncio.sleep(espera)
-
-    async def _al_bloquearse(self, url: str, espera: float) -> None:
-        """Un 429 en una tienda frena también a la otra.
-
-        El límite es de la plataforma, no del sitio: en el log los 429 de
-        gamequest y magic4ever caen juntos (13 de 23 a menos de 10 s uno del
-        otro, y los racimos grandes son mitad y mitad), cosa que dos servidores
-        independientes no harían por casualidad. Mientras una tienda espera, la
-        otra seguía pidiendo y sostenía el bloqueo de las dos.
-
-        No es un cerrojo permanente: fuera de un bloqueo ambas siguen corriendo
-        en paralelo al ritmo de siempre.
-        """
-        async with self._cerrojo:
-            self._pausa_hasta = max(self._pausa_hasta, time.monotonic() + espera)
 
     # ---------- Parseo del HTML ----------
 
