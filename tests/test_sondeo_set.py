@@ -159,3 +159,36 @@ def test_sondeo_sin_meta_se_lee_igual(tmp_path):
     """Los primeros sondeos no guardaban el nombre del set ni los avisos."""
     assert leer_meta(tmp_path) == {"set_nombre": None, "avisos": []}
 
+
+
+def test_afkstore_comparte_la_instancia_shopify_del_sistema(monkeypatch):
+    """El límite de Shopify es de la plataforma (2026-11-07): afkstore tiene que
+    compartir la pausa ante un 429 con las Shopify del sistema, o un bloqueo no
+    la frena a ella ni ella a las otras."""
+    import asyncio
+
+    import src.sondeo_set as sondeo
+    from src.extractors.shopify import ShopifyExtractor
+
+    llamadas = []
+
+    async def correr_falso(motores, nombres):
+        llamadas.append(motores)
+        return []
+
+    async def tcgmatch_falso(cliente, set_nombre):
+        return [], None
+
+    async def zendicard_falso(cliente, cartas, set_code, set_nombre):
+        return []
+
+    monkeypatch.setattr(sondeo, "_correr_motores", correr_falso)
+    monkeypatch.setattr(sondeo, "_tcgmatch", tcgmatch_falso)
+    monkeypatch.setattr(sondeo, "_zendicard", zendicard_falso)
+
+    asyncio.run(sondeo._sondear([CHAOS_WARP], ["https://www.paytowin.cl"], 800.0, SET, SET_NOMBRE, True))
+
+    shopify = [m for motores in llamadas for m, urls in motores if isinstance(m, ShopifyExtractor)]
+    urls = [u for motores in llamadas for m, us in motores if isinstance(m, ShopifyExtractor) for u in us]
+    assert len({id(m) for m in shopify}) == 1
+    assert "https://www.paytowin.cl" in urls and "https://www.afkstore.cl" in urls

@@ -235,8 +235,8 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
   (`RETRY_AFTER_MAX`) y que un 429 pause a las cinco (`ShopifyExtractor._al_bloquearse`).
   **Pendiente:** si con eso siguen apareciendo 429 en régimen normal, un ritmo único para la
   plataforma (`INTERVALO_PLATAFORMA`, como Jumpseller), medido antes de fijar el intervalo. El
-  sondeo de un set crea su propio `ShopifyExtractor` para afkstore, que no comparte la pausa con
-  el de las tiendas del sistema.
+  sondeo de un set recorre afkstore con la misma instancia que las Shopify del sistema, para que
+  comparta la pausa.
 
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
   a propósito para no tocar el filtro de Shopify ya validado.

@@ -431,8 +431,17 @@ async def _sondear(
     nombres = [c.nombre for c in cartas]
     avisos: List[str] = []
 
+    motores_sistema = agrupar_tiendas_por_motor(tiendas_sistema, tasa)
+    # afkstore es Shopify y el límite de Shopify es de la plataforma, por IP
+    # (2026-11-07): va con la MISMA instancia que las Shopify del sistema, para
+    # compartir su pausa ante un 429. Con una instancia propia, un bloqueo no la
+    # frenaba a ella ni ella a las otras.
+    shopify = motores_sistema.get(ShopifyExtractor.__name__, {}).get("instancia") or ShopifyExtractor(
+        delay_entre_peticiones=1.5
+    )
+
     async def carril_sistema() -> List[dict]:
-        motores = [(m["instancia"], m["urls"]) for m in agrupar_tiendas_por_motor(tiendas_sistema, tasa).values()]
+        motores = [(m["instancia"], m["urls"]) for m in motores_sistema.values()]
         filas = ofertas_de_extractores(await _correr_motores(motores, nombres), indice, True, set_code, set_nombre)
         if externas:
             jumpseller = [(JumpsellerExtractor(delay_entre_peticiones=2.0), EXTERNAS_JUMPSELLER)]
@@ -446,7 +455,7 @@ async def _sondear(
             return [], []
         motores = [
             (WooCommerceExtractor(delay_entre_peticiones=2.0), EXTERNAS_POR_MOTOR["woocommerce"]),
-            (ShopifyExtractor(delay_entre_peticiones=1.5), EXTERNAS_POR_MOTOR["shopify"]),
+            (shopify, EXTERNAS_POR_MOTOR["shopify"]),
         ]
         tarea_motores = asyncio.create_task(_correr_motores(motores, nombres))
         filas: List[dict] = []
