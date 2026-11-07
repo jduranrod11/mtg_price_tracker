@@ -223,14 +223,20 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
 ## Deuda conocida (actualizar al resolverla)
 
 * **El límite de tasa de Shopify es de la plataforma, por IP, como el de Jumpseller** (medido el
-  2026-11-07, sin corregir). Las cinco tiendas Shopify recibieron su primer 429 con 8 s de
-  diferencia (12:47:13 a 12:47:21), y en 34 de 85 minutos estuvieron bloqueadas las cinco a la
-  vez. Ese día hubo 1.721 respuestas 429 en las Shopify, contra cero del 2026-10-06 al 11-02 con
-  las mismas cinco tiendas, y caían en las fichas `.js`, nunca en `suggest.json`. Antes de la
-  corrida había corrido un sondeo en paralelo con otra corrida (10:23 a 11:16, que también recorre
-  las Shopify y afkstore), así que no está claro si el límite bajó o si la IP quedó castigada. Si
-  vuelve a pasar, el arreglo candidato es un ritmo único para la plataforma
-  (`INTERVALO_PLATAFORMA`, como Jumpseller), medido antes de fijar el intervalo.
+  2026-11-07). Las cinco tiendas Shopify recibieron su primer 429 con 8 s de diferencia
+  (12:47:13 a 12:47:21), y en 34 de 85 minutos estuvieron bloqueadas las cinco a la vez. Ese día
+  hubo 1.721 respuestas 429 en las Shopify, contra cero del 2026-10-06 al 11-02 con las mismas
+  cinco tiendas; casi todas en las fichas `.js` (paytowin: 2.595 contra 80 en `suggest.json`),
+  con `Retry-After: 60` y el cuerpo "You have sent too many requests". El primero de la historia
+  es del 2026-11-03 09:43, en una corrida normal y sin cambios de código: el cambio es de Shopify.
+  Antes de la corrida del 11-07 había corrido un sondeo en paralelo con otra corrida (10:23 a
+  11:16, que también recorre las Shopify y afkstore), así que no está claro si el límite bajó o
+  si la IP quedó castigada. **Aplicado ese día:** respetar el `Retry-After` completo
+  (`RETRY_AFTER_MAX`) y que un 429 pause a las cinco (`ShopifyExtractor._al_bloquearse`).
+  **Pendiente:** si con eso siguen apareciendo 429 en régimen normal, un ritmo único para la
+  plataforma (`INTERVALO_PLATAFORMA`, como Jumpseller), medido antes de fijar el intervalo. El
+  sondeo de un set crea su propio `ShopifyExtractor` para afkstore, que no comparte la pausa con
+  el de las tiendas del sistema.
 * **El cortacircuitos no ve una tienda que responde la búsqueda pero bloquea las fichas.** El
   2026-11-07 paytowin perdió 111 búsquedas por 429 en las fichas `.js` y nunca se abandonó,
   porque cada `suggest.json` con 200 reiniciaba la racha (Arquitectura #5: "una respuesta buena

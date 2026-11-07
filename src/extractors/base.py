@@ -53,6 +53,15 @@ class BaseExtractor(ABC):
     BACKOFF_MAX = 30.0
     BACKOFF_JITTER = 0.25  # Fracción aleatoria que se suma para romper el lockstep
 
+    # Techo de la espera que DECLARA el servidor (`Retry-After`), aparte del de
+    # nuestro backoff: `BACKOFF_MAX` acota lo que adivinamos, no lo que la tienda
+    # pide. Shopify manda `Retry-After: 60` desde el 2026-11-03 y la espera se
+    # recortaba a 30 s: reintentábamos a mitad de la ventana y el bloqueo no se
+    # levantaba nunca (paytowin perdió 190 de 292 fichas bloqueadas, el 65%).
+    # Dejando de pedir, dos minutos después respondió 30 de 30 al primer intento.
+    # El techo solo existe para que un valor absurdo no cuelgue la corrida.
+    RETRY_AFTER_MAX = 120.0
+
     # Cortacircuitos: fallos definitivos SEGUIDOS tras los cuales se abandona la
     # tienda y se sigue con las demás. Una tienda caída si no se lleva la corrida
     # entera de rehén: cardnexus, el 2026-08-30, gastó 1m25s por carta agotando la
@@ -110,9 +119,10 @@ class BaseExtractor(ABC):
         """Segundos declarados por el servidor en `Retry-After`, si los declara.
 
         Solo se interpreta la forma numérica: la variante con fecha HTTP es rara
-        y depende del reloj del servidor. Nadie de las tiendas actuales lo manda
-        (OpenResty no lo emite con `limit_req`), pero cuando llega es mejor dato
-        que cualquier backoff que adivinemos.
+        y depende del reloj del servidor. Jumpseller no lo manda (OpenResty no lo
+        emite con `limit_req`); Shopify sí, desde el 2026-11-03 (`60` en las
+        fichas `.js`). Cuando llega es mejor dato que cualquier backoff que
+        adivinemos.
         """
         try:
             segundos = float((valor or "").strip())
@@ -135,12 +145,15 @@ class BaseExtractor(ABC):
         * **Jitter:** dos tiendas de la misma plataforma que se bloquean juntas
           reintentaban en lockstep, porque la espera era una constante. Un
           desfase aleatorio evita que vuelvan a colisionar.
+
+        Un `Retry-After` del servidor manda sobre el techo de nuestro backoff,
+        hasta `RETRY_AFTER_MAX`. El jitter se suma encima: reintentar justo al
+        vencer la ventana es arriesgarse a caer todavía dentro.
         """
-        espera = max(self.delay, self.BACKOFF_BASE * (2 ** intento))
+        espera = min(max(self.delay, self.BACKOFF_BASE * (2 ** intento)), self.BACKOFF_MAX)
         declarada = self._leer_retry_after(retry_after)
         if declarada is not None:
-            espera = max(espera, declarada)
-        espera = min(espera, self.BACKOFF_MAX)
+            espera = max(espera, min(declarada, self.RETRY_AFTER_MAX))
         return espera * (1 + random.uniform(0, self.BACKOFF_JITTER))
 
     @staticmethod

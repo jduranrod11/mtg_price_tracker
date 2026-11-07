@@ -16,6 +16,7 @@ import pytest
 
 from src.extractors.base import BaseExtractor
 from src.extractors.jumpseller import JumpsellerExtractor
+from src.extractors.shopify import ShopifyExtractor
 
 
 class ExtractorDePrueba(BaseExtractor):
@@ -90,6 +91,29 @@ def test_respeta_el_retry_after_que_declara_el_servidor(sin_jitter):
     assert extractor._calcular_espera(0, "17") == 17.0
     # Nunca por debajo de nuestro propio backoff, aunque el servidor pida menos.
     assert extractor._calcular_espera(2, "1") == 8.0
+
+
+def test_el_retry_after_del_servidor_manda_sobre_el_techo_del_backoff(sin_jitter):
+    """Regresión del 2026-11-07: Shopify pide `Retry-After: 60` y la espera se
+    recortaba a `BACKOFF_MAX` (30 s). Se reintentaba a mitad de la ventana y el
+    bloqueo no se levantaba: paytowin perdió 190 de 292 fichas bloqueadas."""
+    extractor = ExtractorDePrueba(delay_entre_peticiones=1.5)
+    assert extractor.BACKOFF_MAX < 60
+    assert extractor._calcular_espera(0, "60") == 60.0
+    # Sin Retry-After, nuestro propio backoff sigue topando en BACKOFF_MAX.
+    assert extractor._calcular_espera(10) == extractor.BACKOFF_MAX
+
+
+def test_un_retry_after_absurdo_no_cuelga_la_corrida(sin_jitter):
+    extractor = ExtractorDePrueba(delay_entre_peticiones=1.5)
+    assert extractor._calcular_espera(0, "3600") == extractor.RETRY_AFTER_MAX
+
+
+def test_el_jitter_va_encima_del_retry_after(monkeypatch):
+    """Reintentar justo al vencer la ventana es arriesgarse a caer dentro."""
+    monkeypatch.setattr("src.extractors.base.random.uniform", lambda a, b: b)
+    extractor = ExtractorDePrueba(delay_entre_peticiones=1.5)
+    assert extractor._calcular_espera(0, "60") == 60.0 * (1 + extractor.BACKOFF_JITTER)
 
 
 @pytest.mark.parametrize("valor", [None, "", "Wed, 21 Oct 2026 07:28:00 GMT", "cero"])
@@ -182,6 +206,57 @@ def test_un_500_si_se_reintenta(dormidas):
     assert respuesta.status_code == 200
     assert len(cliente.pedidos) == 2
     assert dormidas and dormidas[0] >= 2.0
+
+
+# --- Shopify: un bloqueo frena a todas las tiendas de la plataforma ----------
+
+def test_un_429_en_una_shopify_frena_a_las_demas(dormidas):
+    """Regresión del 2026-11-07: las cinco Shopify se bloquearon con 8 s de
+    diferencia, y mientras una esperaba las otras mantenían caliente la IP."""
+    extractor = ShopifyExtractor()
+
+    async def escenario():
+        await extractor._al_bloquearse("https://www.paytowin.cl/products/x.js", 60.0)
+        await extractor._antes_de_pedir("https://www.oasisgames.cl/search/suggest.json?q=y")
+
+    _correr(escenario())
+
+    assert len(dormidas) == 1
+    assert 59.0 < dormidas[0] <= 60.0
+
+
+def test_sin_bloqueo_las_shopify_no_se_esperan(dormidas):
+    """Fuera de un bloqueo no hay ritmo de plataforma: no está medido que haga falta."""
+    extractor = ShopifyExtractor()
+
+    async def escenario():
+        for url in ("https://www.paytowin.cl/a.js", "https://www.oasisgames.cl/b.js", "https://reino-eldrazi.cl/c.js"):
+            await extractor._antes_de_pedir(url)
+
+    _correr(escenario())
+    assert dormidas == []
+
+
+def test_la_ficha_de_shopify_espera_el_retry_after_completo(monkeypatch, sin_jitter):
+    """De punta a punta: un 429 con `Retry-After: 60` se reintenta a los 60 s,
+    no a los 30 de antes, y la pausa no se duerme dos veces."""
+    reloj = [1000.0]
+    dormidas = []
+
+    async def dormir(segundos):
+        dormidas.append(segundos)
+        reloj[0] += segundos
+
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    monkeypatch.setattr("src.extractors.shopify.time.monotonic", lambda: reloj[0])
+    extractor = ShopifyExtractor()
+    cliente = ClienteFalso(429, 200, headers={"retry-after": "60"})
+
+    respuesta = _correr(extractor._get_with_retry(cliente, "https://www.paytowin.cl/products/x.js"))
+
+    assert respuesta is not None and respuesta.status_code == 200
+    assert dormidas == [60.0]
+    assert len(cliente.pedidos) == 2
 
 
 # --- Jumpseller: límite compartido por la plataforma ------------------------

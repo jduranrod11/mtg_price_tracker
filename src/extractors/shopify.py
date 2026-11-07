@@ -1,6 +1,7 @@
 import asyncio
 import httpx
 import re
+import time
 import unicodedata
 import urllib.parse
 from typing import List, Dict
@@ -37,7 +38,35 @@ class ShopifyExtractor(BaseExtractor):
         """
         :param delay_entre_peticiones: Segundos a esperar entre consultas a la misma tienda.
         """
+        # Pausa compartida por TODAS las tiendas Shopify de esta instancia (el
+        # pipeline crea una sola por motor y le pasa sus URLs). Ver `_al_bloquearse`.
+        self._pausa_hasta = 0.0
+        self._cerrojo = asyncio.Lock()
         super().__init__(delay_entre_peticiones=delay_entre_peticiones)
+
+    # ---------- Pausa compartida entre las tiendas de la plataforma ----------
+
+    async def _antes_de_pedir(self, url: str) -> None:
+        """Ninguna tienda Shopify pide mientras dure la pausa de un bloqueo."""
+        async with self._cerrojo:
+            espera = self._pausa_hasta - time.monotonic()
+        if espera > 0:
+            logger.debug(f"Pausa de la plataforma: {espera:.1f}s antes de pedir {url}")
+            await asyncio.sleep(espera)
+
+    async def _al_bloquearse(self, url: str, espera: float) -> None:
+        """Un 429 en una tienda Shopify frena a las cinco.
+
+        El límite es de la plataforma, por IP, como el de Jumpseller: el
+        2026-11-07 las cinco recibieron su primer 429 con 8 s de diferencia
+        (12:47:13 a 12:47:21) y en 34 de 85 minutos estuvieron bloqueadas a la
+        vez. Mientras una esperaba, las otras cuatro seguían pidiendo y
+        mantenían caliente la IP. A diferencia de Jumpseller no hay un ritmo
+        fijo de plataforma: no está medido que haga falta, y fuera de un
+        bloqueo las tiendas siguen en paralelo a su `delay` de siempre.
+        """
+        async with self._cerrojo:
+            self._pausa_hasta = max(self._pausa_hasta, time.monotonic() + espera)
 
     @staticmethod
     def _normalizar(texto: str) -> str:

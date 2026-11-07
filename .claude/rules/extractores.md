@@ -79,7 +79,16 @@ paths:
      salían disparados sin esperar, tres golpes seguidos a un servidor que ya sufría.
 
    Para imponer un ritmo propio sin tocar el algoritmo hay dos ganchos vacíos en la base,
-   `_antes_de_pedir()` y `_al_bloquearse()`. Los usa Jumpseller (ver abajo).
+   `_antes_de_pedir()` y `_al_bloquearse()`. Los usan Jumpseller (pausa y ritmo de
+   plataforma) y Shopify (solo la pausa: un 429 en una tienda frena a las cinco); ver
+   `tiendas.md`.
+
+   **Un `Retry-After` del servidor manda sobre `BACKOFF_MAX`**, hasta `RETRY_AFTER_MAX`
+   (120 s), con el jitter encima. `BACKOFF_MAX` acota lo que adivinamos, no lo que la tienda
+   pide. Hasta el 2026-11-07 el `Retry-After: 60` de Shopify se recortaba a 30 s: el
+   reintento caía dentro de la ventana y la ficha se perdía igual (paytowin, 190 de 292
+   fichas bloqueadas). Medido ese día: dos minutos sin pedirle nada bastaron para que
+   respondiera 30 de 30 fichas al primer intento.
 
    **Cortacircuitos por tienda (`FALLOS_PARA_ABANDONAR`, por defecto 8).** Tras esa cantidad
    de fallos definitivos **seguidos**, `_procesar_tienda` abandona esa tienda y sigue con las
