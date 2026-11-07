@@ -514,3 +514,67 @@ def test_un_404_no_cuenta_como_tienda_caida(dormidas):
 
     assert resultados == []
     assert len(ext.cartas_pedidas) == 20  # se recorre entera, no se abandona
+
+
+# --- Shopify: la búsqueda sana no tapa fichas bloqueadas ---------------------
+
+SUGERENCIA_SOL_RING = (
+    '{"resources": {"results": {"products": [{"title": "Sol Ring [Commander Masters]", '
+    '"handle": "sol-ring-cmm", "available": true}]}}}'
+)
+
+
+class ClienteShopifySoloBusqueda:
+    """`suggest.json` responde; las fichas `.js` dan 429 salvo las que se indiquen.
+
+    Es lo que hizo paytowin el 2026-11-07: la búsqueda de cada carta salía bien
+    y todas sus fichas daban 429.
+    """
+
+    def __init__(self, fichas_buenas=()):
+        self.fichas_buenas = set(fichas_buenas)
+        self.busquedas = 0
+        self.fichas = 0
+
+    async def get(self, url, follow_redirects=False):
+        peticion = httpx.Request("GET", url)
+        if "suggest.json" in url:
+            self.busquedas += 1
+            return httpx.Response(200, text=SUGERENCIA_SOL_RING, request=peticion)
+        self.fichas += 1
+        if self.busquedas in self.fichas_buenas:
+            return httpx.Response(200, text='{"title": "Sol Ring", "variants": []}', request=peticion)
+        return httpx.Response(429, request=peticion)
+
+
+def test_shopify_se_abandona_si_fallan_todas_las_fichas_aunque_la_busqueda_responda(dormidas, caplog):
+    """Regresión del 2026-11-07: cada `suggest.json` con 200 reiniciaba la racha
+    y paytowin perdió 111 búsquedas sin abandonarse nunca."""
+    ext = ShopifyExtractor(delay_entre_peticiones=0)
+    cliente = ClienteShopifySoloBusqueda()
+
+    with caplog.at_level(logging.ERROR):
+        asyncio.run(ext._procesar_tienda(cliente, "https://www.paytowin.cl", ["Sol Ring"] * 30))
+
+    assert cliente.busquedas == BaseExtractor.FALLOS_PARA_ABANDONAR
+    assert any("Tienda abandonada" in r.getMessage() for r in caplog.records)
+
+
+def test_shopify_una_ficha_buena_reinicia_la_racha_de_fichas(dormidas):
+    """Un bloqueo intermitente no abandona la tienda: lo que cuenta son las
+    fichas perdidas SEGUIDAS (en los días de bloqueo leve la racha más larga
+    fue de 2)."""
+    ext = ShopifyExtractor(delay_entre_peticiones=0)
+    cliente = ClienteShopifySoloBusqueda(fichas_buenas=range(0, 31, 5))
+
+    asyncio.run(ext._procesar_tienda(cliente, "https://www.paytowin.cl", ["Sol Ring"] * 30))
+
+    assert cliente.busquedas == 30  # se recorre entera
+
+
+def test_shopify_separa_la_racha_de_busqueda_de_la_de_fichas():
+    ext = ShopifyExtractor()
+    assert ext._familia_peticion("https://www.paytowin.cl/products/sol-ring-cmm.js") == "ficha"
+    assert ext._familia_peticion("https://www.paytowin.cl/search/suggest.json?q=Sol") == "busqueda"
+    # Las demás plataformas siguen con una sola racha por tienda.
+    assert ExtractorDePrueba()._familia_peticion("https://cardnexus.cl/wp-json/x") == ""

@@ -44,6 +44,19 @@ class ShopifyExtractor(BaseExtractor):
         self._cerrojo = asyncio.Lock()
         super().__init__(delay_entre_peticiones=delay_entre_peticiones)
 
+    def _familia_peticion(self, url: str) -> str:
+        """La búsqueda y las fichas llevan rachas de fallos separadas.
+
+        Desde el 2026-11-03 Shopify limita las fichas `.js` y deja pasar
+        `suggest.json`. Con una sola racha, la búsqueda buena de cada carta la
+        reiniciaba y la tienda no se abandonaba nunca: el 2026-11-07 paytowin
+        perdió 111 búsquedas así, con rachas de hasta 24 fichas perdidas
+        seguidas. En los días con bloqueos leves (11-03, 11-04) la racha de
+        fichas más larga en una tienda que siguió trayendo ofertas fue de 2,
+        así que el umbral de siempre (8) conserva su margen de 4x.
+        """
+        return "ficha" if "/products/" in urllib.parse.urlparse(url).path else "busqueda"
+
     # ---------- Pausa compartida entre las tiendas de la plataforma ----------
 
     async def _antes_de_pedir(self, url: str) -> None:

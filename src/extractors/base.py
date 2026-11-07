@@ -5,7 +5,7 @@ import re
 import unicodedata
 import urllib.parse
 from abc import ABC, abstractmethod
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
 from src.utils.logger import get_logger
 from src.utils.tokens import es_token, token_coincide
 
@@ -91,28 +91,50 @@ class BaseExtractor(ABC):
         """
         self.delay = delay_entre_peticiones
         self.headers = {**self.DEFAULT_HEADERS, **(headers or {})}
-        # Fallos definitivos seguidos por host. Va por host y no por instancia
-        # porque un mismo extractor atiende varias tiendas (Jumpseller tiene dos,
-        # Shopify tres) y que una se caiga no dice nada de las otras.
-        self._fallos_seguidos: Dict[str, int] = {}
+        # Fallos definitivos seguidos por (host, familia de petición). Va por host
+        # y no por instancia porque un mismo extractor atiende varias tiendas
+        # (Jumpseller tres, Shopify cinco) y que una se caiga no dice nada de las
+        # otras. La familia está en `_familia_peticion`.
+        self._fallos_seguidos: Dict[Tuple[str, str], int] = {}
 
     @staticmethod
     def _host(url: str) -> str:
         """El dominio de una URL, sin `www.`. Clave del contador de fallos."""
         return urllib.parse.urlparse(url).netloc.replace("www.", "")
 
+    def _familia_peticion(self, url: str) -> str:
+        """A qué racha de fallos cuenta esta petición, dentro de su tienda.
+
+        Por defecto hay una sola por tienda. Un extractor que pide dos cosas
+        distintas puede separarlas, porque una tienda puede estar sana para una y
+        bloqueada para la otra: Shopify responde la búsqueda y limita las fichas,
+        y con una sola racha cada búsqueda buena la reiniciaba (ver
+        `ShopifyExtractor._familia_peticion`).
+        """
+        return ""
+
+    def _clave_racha(self, url: str) -> Tuple[str, str]:
+        return self._host(url), self._familia_peticion(url)
+
     def _anotar_fallo(self, url: str) -> None:
-        """Suma un fallo definitivo al host de esta URL."""
-        host = self._host(url)
-        self._fallos_seguidos[host] = self._fallos_seguidos.get(host, 0) + 1
+        """Suma un fallo definitivo a la racha de esta URL."""
+        clave = self._clave_racha(url)
+        self._fallos_seguidos[clave] = self._fallos_seguidos.get(clave, 0) + 1
 
     def _anotar_exito(self, url: str) -> None:
-        """Una respuesta buena reinicia la racha: la tienda está viva."""
-        self._fallos_seguidos[self._host(url)] = 0
+        """Una respuesta buena reinicia su racha: esa parte de la tienda está viva."""
+        self._fallos_seguidos[self._clave_racha(url)] = 0
 
     def _tienda_caida(self, tienda: str) -> bool:
-        """True si esta tienda ya agotó el cortacircuitos."""
-        return self._fallos_seguidos.get(self._host(tienda), 0) >= self.FALLOS_PARA_ABANDONAR
+        """True si alguna racha de esta tienda ya agotó el cortacircuitos.
+
+        Basta una: si las fichas fallan todas, que la búsqueda responda no trae
+        ninguna oferta, y seguir le cuesta a cada carta la escalera de reintentos.
+        """
+        host = self._host(tienda)
+        return any(
+            n >= self.FALLOS_PARA_ABANDONAR for (h, _), n in self._fallos_seguidos.items() if h == host
+        )
 
     @staticmethod
     def _leer_retry_after(valor: Optional[str]) -> Optional[float]:

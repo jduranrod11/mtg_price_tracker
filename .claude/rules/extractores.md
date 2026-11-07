@@ -99,9 +99,16 @@ paths:
    (`asyncio.gather` y recién después `cargar_precios`), así que el costo de una tienda
    muerta lo paga la corrida entera.
    * El contador va **por host, no por instancia**: un mismo extractor atiende varias tiendas
-     (Shopify tres, Jumpseller dos) y que una se caiga no dice nada de las otras.
+     (Shopify cinco, Jumpseller tres) y que una se caiga no dice nada de las otras.
    * **Una respuesta buena reinicia la racha.** Solo cuentan los fallos consecutivos: una
      tienda que responde de a ratos no se abandona.
+   * **Dentro de una tienda, cada familia de petición lleva su racha** (`_familia_peticion`,
+     2026-11-07), y basta que una llegue al umbral. Por defecto hay una sola; Shopify separa
+     la búsqueda de las fichas. Con una sola racha, el `suggest.json` bueno de cada carta la
+     reiniciaba y paytowin, con todas sus fichas en 429, perdió 111 búsquedas en 7 horas sin
+     abandonarse. El 8 vale también para las fichas, medido igual: en los días de bloqueo
+     leve (11-03 y 11-04) la racha de fichas perdidas más larga en una tienda que siguió
+     trayendo ofertas fue de 2; en el bloqueo del 11-07, de 14 a 36.
    * **Un 4xx que no es bloqueo no cuenta.** Un 404 es una respuesta legítima de una tienda
      viva, no un síntoma de que esté caída.
    * El 8 está **medido** sobre `tracker.log`, no elegido a ojo: la racha más larga de fallos

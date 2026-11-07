@@ -237,12 +237,6 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
   plataforma (`INTERVALO_PLATAFORMA`, como Jumpseller), medido antes de fijar el intervalo. El
   sondeo de un set crea su propio `ShopifyExtractor` para afkstore, que no comparte la pausa con
   el de las tiendas del sistema.
-* **El cortacircuitos no ve una tienda que responde la búsqueda pero bloquea las fichas.** El
-  2026-11-07 paytowin perdió 111 búsquedas por 429 en las fichas `.js` y nunca se abandonó,
-  porque cada `suggest.json` con 200 reiniciaba la racha (Arquitectura #5: "una respuesta buena
-  reinicia la racha"). Con las fichas bloqueadas, cada carta gastaba la escalera de reintentos
-  de cada ficha (~65 s cada una). El arreglo candidato es que una carta cuyas fichas fallan
-  todas cuente como fallo; no se aplicó.
 
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
   a propósito para no tocar el filtro de Shopify ya validado.
