@@ -79,6 +79,11 @@ paths:
      una tienda que limita por tasa cada reintento inútil le come cupo a la carta
      siguiente. Los 5xx y los errores de red sí se reintentan, ahora con pausa: antes
      salían disparados sin esperar, tres golpes seguidos a un servidor que ya sufría.
+   * **Una API GraphQL responde 200 aunque frene o falle** (Shopify Storefront, 2026-11-08).
+     `_get_with_retry` hace POST si recibe `cuerpo_json`, y dos ganchos leen el cuerpo:
+     `_bloqueo_en_el_cuerpo` (se trata como un 429: pausa, reintento, escalada) y
+     `_error_en_el_cuerpo` (fallo definitivo sin reintento, que **sí** cuenta para el
+     cortacircuitos: una tienda que corta su API se abandona en vez de parecer sin stock).
 
    Para imponer un ritmo propio sin tocar el algoritmo hay dos ganchos vacíos en la base,
    `_antes_de_pedir()` y `_al_bloquearse()`. Los implementa el mixin `RitmoDePlataforma`
@@ -87,7 +92,8 @@ paths:
    ante un 429. Al vencer la pausa las tiendas salen de a una, separadas por el intervalo, y no
    en ráfaga; ver `tiendas.md`. Con `ESCALAR_PAUSA` la pausa se duplica si el bloqueo sigue al
    vencer, y la cuenta de bloqueos seguidos va **por familia de petición**, como las rachas del
-   cortacircuitos: una búsqueda sana no reinicia la de las fichas (2026-11-08). Con
+   cortacircuitos: una búsqueda sana no reinicia la de las fichas (2026-11-08; hoy ninguna
+   plataforma separa familias, porque Shopify dejó las fichas ese mismo día). Con
    `PAUSAS_PARA_ABANDONAR` (Shopify 4) se abandonan **todas** las tiendas de la plataforma en
    esa corrida; una petición que esperaba turno o pausa ya no sale (`_get_with_retry` revisa
    `_tienda_caida` antes de cada intento).
@@ -112,8 +118,9 @@ paths:
    * **Una respuesta buena reinicia la racha.** Solo cuentan los fallos consecutivos: una
      tienda que responde de a ratos no se abandona.
    * **Dentro de una tienda, cada familia de petición lleva su racha** (`_familia_peticion`,
-     2026-11-07), y basta que una llegue al umbral. Por defecto hay una sola; Shopify separa
-     la búsqueda de las fichas. Con una sola racha, el `suggest.json` bueno de cada carta la
+     2026-11-07), y basta que una llegue al umbral. Por defecto hay una sola; Shopify separaba
+     la búsqueda de las fichas hasta pasar a la Storefront API (2026-11-08), que es una sola
+     consulta por carta. Con una sola racha, el `suggest.json` bueno de cada carta la
      reiniciaba y paytowin, con todas sus fichas en 429, perdió 111 búsquedas en 7 horas sin
      abandonarse. El 8 vale también para las fichas, medido igual: en los días de bloqueo
      leve (11-03 y 11-04) la racha de fichas perdidas más larga en una tienda que siguió

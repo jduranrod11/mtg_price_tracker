@@ -45,6 +45,16 @@ class ClienteFalso:
             request=httpx.Request("GET", url),
         )
 
+    async def post(self, url, json=None, headers=None):
+        respuesta = await self.get(url)
+        respuesta.request = httpx.Request("POST", url)
+        return respuesta
+
+
+# Una página vacía de la Storefront API de Shopify (sin errores).
+STOREFRONT = "https://www.paytowin.cl/api/2026-10/graphql.json"
+PAGINA_VACIA = '{"data": {"products": {"nodes": [], "pageInfo": {"hasNextPage": false, "endCursor": null}}}}'
+
 
 @pytest.fixture
 def dormidas(monkeypatch):
@@ -259,7 +269,7 @@ def test_al_vencer_una_pausa_las_shopify_salen_de_a_una(dormidas):
     assert 59.0 + extractor.INTERVALO_PLATAFORMA < dormidas[1] <= 60.0 + extractor.INTERVALO_PLATAFORMA
 
 
-def test_la_ficha_de_shopify_espera_el_retry_after_completo(monkeypatch, sin_jitter):
+def test_shopify_espera_el_retry_after_completo(monkeypatch, sin_jitter):
     """De punta a punta: un 429 con `Retry-After: 60` se reintenta a los 60 s,
     no a los 30 de antes, y la pausa no se duerme dos veces."""
     reloj = [1000.0]
@@ -272,9 +282,9 @@ def test_la_ficha_de_shopify_espera_el_retry_after_completo(monkeypatch, sin_jit
     monkeypatch.setattr(asyncio, "sleep", dormir)
     monkeypatch.setattr("src.extractors.plataforma.time.monotonic", lambda: reloj[0])
     extractor = ShopifyExtractor()
-    cliente = ClienteFalso(429, 200, headers={"retry-after": "60"})
+    cliente = ClienteFalso(429, 200, headers={"retry-after": "60"}, cuerpo=PAGINA_VACIA)
 
-    respuesta = _correr(extractor._get_with_retry(cliente, "https://www.paytowin.cl/products/x.js"))
+    respuesta = _correr(extractor._get_with_retry(cliente, STOREFRONT, cuerpo_json={"query": "{}"}))
 
     assert respuesta is not None and respuesta.status_code == 200
     assert dormidas == [60.0]
@@ -538,68 +548,81 @@ def test_un_404_no_cuenta_como_tienda_caida(dormidas):
     assert len(ext.cartas_pedidas) == 20  # se recorre entera, no se abandona
 
 
-# --- Shopify: la búsqueda sana no tapa fichas bloqueadas ---------------------
+# --- Shopify: la Storefront API frenada ---------------------------------------
 
-SUGERENCIA_SOL_RING = (
-    '{"resources": {"results": {"products": [{"title": "Sol Ring [Commander Masters]", '
-    '"handle": "sol-ring-cmm", "available": true}]}}}'
-)
+class ClienteStorefrontFrenado:
+    """La Storefront API responde 429 salvo en las cartas que se indiquen."""
 
+    def __init__(self, cartas_buenas=()):
+        self.cartas_buenas = set(cartas_buenas)
+        self.consultas = 0
 
-class ClienteShopifySoloBusqueda:
-    """`suggest.json` responde; las fichas `.js` dan 429 salvo las que se indiquen.
-
-    Es lo que hizo paytowin el 2026-11-07: la búsqueda de cada carta salía bien
-    y todas sus fichas daban 429.
-    """
-
-    def __init__(self, fichas_buenas=()):
-        self.fichas_buenas = set(fichas_buenas)
-        self.busquedas = 0
-        self.fichas = 0
-
-    async def get(self, url, follow_redirects=False):
-        peticion = httpx.Request("GET", url)
-        if "suggest.json" in url:
-            self.busquedas += 1
-            return httpx.Response(200, text=SUGERENCIA_SOL_RING, request=peticion)
-        self.fichas += 1
-        if self.busquedas in self.fichas_buenas:
-            return httpx.Response(200, text='{"title": "Sol Ring", "variants": []}', request=peticion)
+    async def post(self, url, json=None, headers=None):
+        self.consultas += 1
+        peticion = httpx.Request("POST", url)
+        if self.consultas in self.cartas_buenas:
+            return httpx.Response(200, text=PAGINA_VACIA, request=peticion)
         return httpx.Response(429, request=peticion)
 
 
-def test_shopify_se_abandona_si_fallan_todas_las_fichas_aunque_la_busqueda_responda(dormidas, caplog):
-    """Regresión del 2026-11-07: cada `suggest.json` con 200 reiniciaba la racha
-    y paytowin perdió 111 búsquedas sin abandonarse nunca."""
+def test_shopify_se_abandona_si_la_api_frena_todas_las_cartas(dormidas, caplog):
+    """El cortacircuitos de siempre: 8 cartas perdidas seguidas abandonan la tienda."""
     ext = ShopifyExtractor(delay_entre_peticiones=0)
-    cliente = ClienteShopifySoloBusqueda()
+    cliente = ClienteStorefrontFrenado()
 
     with caplog.at_level(logging.ERROR):
         asyncio.run(ext._procesar_tienda(cliente, "https://www.paytowin.cl", ["Sol Ring"] * 30))
 
-    assert cliente.busquedas == BaseExtractor.FALLOS_PARA_ABANDONAR
+    assert cliente.consultas == BaseExtractor.FALLOS_PARA_ABANDONAR * ext.MAX_REINTENTOS
     assert any("Tienda abandonada" in r.getMessage() for r in caplog.records)
 
 
-def test_shopify_una_ficha_buena_reinicia_la_racha_de_fichas(dormidas):
-    """Un bloqueo intermitente no abandona la tienda: lo que cuenta son las
-    fichas perdidas SEGUIDAS (en los días de bloqueo leve la racha más larga
-    fue de 2)."""
+def test_shopify_una_consulta_buena_reinicia_la_racha(dormidas):
+    """Un freno intermitente no abandona la tienda: cuentan las cartas perdidas SEGUIDAS."""
     ext = ShopifyExtractor(delay_entre_peticiones=0)
-    cliente = ClienteShopifySoloBusqueda(fichas_buenas=range(0, 31, 5))
+    # Cada carta perdida gasta 3 intentos: una buena cada 10 consultas corta la racha.
+    cliente = ClienteStorefrontFrenado(cartas_buenas=range(10, 400, 10))
 
     asyncio.run(ext._procesar_tienda(cliente, "https://www.paytowin.cl", ["Sol Ring"] * 30))
 
-    assert cliente.busquedas == 30  # se recorre entera
+    assert cliente.consultas > BaseExtractor.FALLOS_PARA_ABANDONAR * ext.MAX_REINTENTOS  # no se abandonó
 
 
-def test_shopify_separa_la_racha_de_busqueda_de_la_de_fichas():
-    ext = ShopifyExtractor()
-    assert ext._familia_peticion("https://www.paytowin.cl/products/sol-ring-cmm.js") == "ficha"
-    assert ext._familia_peticion("https://www.paytowin.cl/search/suggest.json?q=Sol") == "busqueda"
-    # Las demás plataformas siguen con una sola racha por tienda.
+def test_shopify_lleva_una_sola_racha_por_tienda():
+    """Con la Storefront API toda petición es la misma consulta: no hay fichas aparte."""
+    assert ShopifyExtractor()._familia_peticion(STOREFRONT) == ""
     assert ExtractorDePrueba()._familia_peticion("https://cardnexus.cl/wp-json/x") == ""
+
+
+def test_un_error_de_graphql_cuenta_para_el_cortacircuitos(dormidas, caplog):
+    """Una tienda que corta el acceso público responde 200 con `errors`: tiene que
+    abandonarse, no devolver cero cartas como si no tuviera stock."""
+    ext = ShopifyExtractor(delay_entre_peticiones=0)
+    cuerpo = '{"errors": [{"message": "Access denied", "extensions": {"code": "ACCESS_DENIED"}}]}'
+    cliente = ClienteFalso(*([200] * 50), cuerpo=cuerpo)
+
+    with caplog.at_level(logging.ERROR):
+        asyncio.run(ext._procesar_tienda(cliente, "https://www.paytowin.cl", ["Sol Ring"] * 30))
+
+    assert len(cliente.pedidos) == BaseExtractor.FALLOS_PARA_ABANDONAR  # sin reintentos: no mejora insistiendo
+    assert any("Respuesta con error" in r.getMessage() for r in caplog.records)
+    assert any("Tienda abandonada" in r.getMessage() for r in caplog.records)
+
+
+def test_throttled_se_reintenta_como_un_429(dormidas):
+    ext = ShopifyExtractor(delay_entre_peticiones=0)
+    frenada = '{"errors": [{"message": "Throttled", "extensions": {"code": "THROTTLED"}}]}'
+
+    class Cliente:
+        def __init__(self):
+            self.cuerpos = [frenada, PAGINA_VACIA]
+
+        async def post(self, url, json=None, headers=None):
+            return httpx.Response(200, text=self.cuerpos.pop(0), request=httpx.Request("POST", url))
+
+    respuesta = _correr(ext._get_with_retry(Cliente(), STOREFRONT, cuerpo_json={"query": "{}"}))
+    assert respuesta is not None and "products" in respuesta.text
+    assert dormidas  # esperó antes de reintentar
 
 
 # --- Pausa que escala y tope de tiempo por tienda -----------------------------
@@ -634,7 +657,7 @@ def test_los_429_durante_la_pausa_no_la_escalan(reloj_plataforma):
     _correr(ext._al_bloquearse("https://www.paytowin.cl/a.js", 60.0))
     reloj_plataforma[0] += 5
     _correr(ext._al_bloquearse("https://www.oasisgames.cl/b.js", 60.0))
-    assert ext._bloqueos_seguidos == {"busqueda": 1}
+    assert ext._bloqueos_seguidos == {"": 1}
     assert _pausa_restante(ext, reloj_plataforma) == 60.0
 
 
@@ -652,11 +675,20 @@ FICHA = "https://www.paytowin.cl/products/city-of-brass-double-masters-2022.js"
 BUSQUEDA = "https://www.paytowin.cl/search/suggest.json?q=City%20of%20Brass"
 
 
+class PlataformaConFamilias(ShopifyExtractor):
+    """La cuenta por familia sigue en el mixin, aunque Shopify ya no la use: la
+    ejercita una plataforma con búsqueda y fichas aparte, como fue Shopify hasta
+    el 2026-11-08."""
+
+    def _familia_peticion(self, url):
+        return "ficha" if "/products/" in url else "busqueda"
+
+
 def test_la_busqueda_sana_no_reinicia_la_escalada_de_las_fichas(reloj_plataforma):
     """Regresión del 2026-11-08 10:53: con la IP castigada, cada `suggest.json`
     con 200 entre dos fichas en 429 devolvía la pausa a 60 s, y el log nunca pasó
     de "2 pausas seguidas" mientras las fichas seguían todas bloqueadas."""
-    ext = ShopifyExtractor()
+    ext = PlataformaConFamilias()
     pausas = []
     for _ in range(3):
         _correr(ext._al_responder_bien(BUSQUEDA))
@@ -667,7 +699,7 @@ def test_la_busqueda_sana_no_reinicia_la_escalada_de_las_fichas(reloj_plataforma
 
 
 def test_una_ficha_buena_si_reinicia_la_escalada(reloj_plataforma):
-    ext = ShopifyExtractor()
+    ext = PlataformaConFamilias()
     for _ in range(2):
         _correr(ext._al_bloquearse(FICHA, 60.0))
         reloj_plataforma[0] = ext._pausa_hasta
@@ -691,9 +723,10 @@ def reloj_que_duerme(monkeypatch):
 
 def test_con_la_ip_castigada_se_abandonan_todas_las_shopify(reloj_que_duerme, sin_jitter, caplog):
     """Regresión del 2026-11-08: con las fichas en 429 tras 60 + 120 + 240 s de
-    silencio, las cinco seguían a una carta por minuto hasta su tope de ~1 h."""
+    silencio, las cinco seguían a una carta por minuto hasta su tope de ~1 h. El
+    corte vale igual para la Storefront API si algún día también frena."""
     ext = ShopifyExtractor(delay_entre_peticiones=0)
-    clientes = {t: ClienteShopifySoloBusqueda() for t in ("https://www.paytowin.cl", "https://oasisgames.cl")}
+    clientes = {t: ClienteStorefrontFrenado() for t in ("https://www.paytowin.cl", "https://oasisgames.cl")}
 
     async def correr():
         return await asyncio.gather(*[ext._procesar_tienda(c, t, ["Sol Ring"] * 30) for t, c in clientes.items()])
@@ -706,7 +739,8 @@ def test_con_la_ip_castigada_se_abandonan_todas_las_shopify(reloj_que_duerme, si
     assert sum("se abandonan todas sus tiendas" in m for m in mensajes) == 1
     assert sum("abandonada porque su plataforma sigue bloqueada" in m for m in mensajes) == 2
     for c in clientes.values():
-        assert c.busquedas < 8  # antes que el cortacircuitos de cada tienda
+        # antes que el cortacircuitos de cada tienda
+        assert c.consultas < BaseExtractor.FALLOS_PARA_ABANDONAR * ext.MAX_REINTENTOS
 
 
 def test_tras_abandonar_la_plataforma_no_sale_ninguna_peticion(dormidas):
@@ -714,7 +748,7 @@ def test_tras_abandonar_la_plataforma_no_sale_ninguna_peticion(dormidas):
     ext = ShopifyExtractor(delay_entre_peticiones=0)
     ext._plataforma_caida = True
     cliente = ClienteFalso(200)
-    assert _correr(ext._get_with_retry(cliente, FICHA)) is None
+    assert _correr(ext._get_with_retry(cliente, STOREFRONT, cuerpo_json={"query": "{}"})) is None
     assert cliente.pedidos == []
     assert ext._fallos_seguidos == {}  # no suma a ninguna racha
 

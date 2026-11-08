@@ -69,67 +69,153 @@ def test_rechaza_homonimos_y_parciales(carta, titulo):
     assert coincide(carta, titulo) is False
 
 
-# Respuesta real de oasisgames.cl/search/suggest.json?q=Chatter of the Squirrel
-# (2026-09-29): 2 fichas útiles, 2 de la carta agotadas y 6 de otras cartas.
-SUGERENCIA_CHATTER = [
-    ("chatter-of-the-squirrel-secret-lair-drop-series", "Chatter of the Squirrel [Secret Lair Drop Series]", True),
-    ("mtg-chatter-of-the-squirrelodyssey", "Chatter of the Squirrel [Odyssey]", True),
-    ("scurrid-colony-strixhaven-school-of-mages", "Scurrid Colony [Strixhaven: School of Mages]", True),
-    ("prairie-dog-outlaws-of-thunder-junction", "Prairie Dog [Outlaws of Thunder Junction]", True),
-    ("chatter-of-the-squirrel-double-masters", "Chatter of the Squirrel [Double Masters]", False),
-    ("chatter-of-the-squirrel-the-list", "Chatter of the Squirrel [The List]", False),
-    ("chatterfang-squirrel-general-borderless-raised-foil-bloomburrow-commander",
-     "Chatterfang, Squirrel General (Borderless) (Raised Foil) [Bloomburrow Commander]", False),
-    ("chatterfang-squirrel-general-borderless-bloomburrow-commander",
-     "Chatterfang, Squirrel General (Borderless) [Bloomburrow Commander]", False),
-    ("chatterfang-squirrel-general-extended-modern-horizons-2",
-     "Chatterfang, Squirrel General (Borderless Alternate Art) [Modern Horizons 2]", False),
-    ("mtg-guardian-projectravnica-allegiance-1", "JAPANESE Guardian Project [Ravnica Allegiance]", True),
+
+
+# --- Storefront API (desde el 2026-11-08) ------------------------------------
+
+import asyncio  # noqa: E402
+
+import httpx  # noqa: E402
+
+
+def _variante(id_, titulo, disponible, precio, moneda="CLP"):
+    return {
+        "id": f"gid://shopify/ProductVariant/{id_}", "title": titulo,
+        "availableForSale": disponible, "price": {"amount": precio, "currencyCode": moneda},
+    }
+
+
+# Productos reales de oasisgames.cl para `title:Fog` (2026-11-08): la carta y
+# dos homónimos que la consulta por palabras trae y el filtro estricto descarta.
+PRODUCTOS_FOG = [
+    {"handle": "mtg-fogseventh-edition", "title": "Fog [Seventh Edition]", "variants": {"nodes": [
+        _variante(30996895203414, "Near Mint", False, "500.0"),
+        _variante(30996895367254, "Lightly Played", True, "450.0"),
+        _variante(30996895924310, "Near Mint Foil Spanish", True, "48940.0"),
+    ]}},
+    {"handle": "fog-of-war-the-brothers-war", "title": "Fog of War [The Brothers' War]", "variants": {"nodes": [
+        _variante(40124616671318, "Near Mint", True, "500.0"),
+    ]}},
+    {"handle": "mtg-fog-patchnemesis", "title": "Fog Patch [Nemesis]", "variants": {"nodes": [
+        _variante(30987997413462, "Lightly Played", True, "450.0"),
+    ]}},
 ]
 
 
-def test_solo_pide_la_ficha_de_lo_que_calza_y_tiene_stock(monkeypatch):
-    """La sugerencia ya trae título y `available`: antes se pedían las 10 fichas
-    para quedarse con 2, y cada una costaba su pausa de 1,5 s."""
-    import asyncio
+def _pagina(productos, siguiente=None):
+    return {"data": {"products": {
+        "pageInfo": {"hasNextPage": siguiente is not None, "endCursor": siguiente},
+        "nodes": productos,
+    }}}
 
-    pedidas = []
 
-    class Respuesta:
-        def __init__(self, datos):
-            self._datos = datos
+class ClienteStorefront:
+    """Responde las páginas en orden; `None` en la lista es un 429."""
 
-        def json(self):
-            return self._datos
+    def __init__(self, paginas):
+        self.paginas = list(paginas)
+        self.cuerpos = []
 
-    async def _get_falso(self, client, url, max_retries=None):
-        if "suggest.json" in url:
-            productos = [{"handle": h, "title": t, "available": a} for h, t, a in SUGERENCIA_CHATTER]
-            return Respuesta({"resources": {"results": {"products": productos}}})
-        handle = url.rsplit("/", 1)[-1].removesuffix(".js")
-        pedidas.append(handle)
-        titulo = next(t for h, t, _ in SUGERENCIA_CHATTER if h == handle)
-        return Respuesta({"title": titulo, "variants": [
-            {"id": 1, "title": "NM / Inglés", "price": 150000, "available": True},
-        ]})
+    async def post(self, url, json=None, headers=None):
+        self.cuerpos.append(json)
+        pagina = self.paginas.pop(0)
+        peticion = httpx.Request("POST", url)
+        if pagina is None:
+            return httpx.Response(429, request=peticion)
+        return httpx.Response(200, json=pagina, request=peticion)
 
-    async def _sin_pausa(*args, **kwargs):
+
+@pytest.fixture
+def sin_esperas(monkeypatch):
+    async def nada(*args, **kwargs):
         return None
-
-    monkeypatch.setattr(ShopifyExtractor, "_get_with_retry", _get_falso)
-    monkeypatch.setattr(asyncio, "sleep", _sin_pausa)
-
-    filas = asyncio.run(ShopifyExtractor(0)._fetch_single_card(
-        None, "https://www.oasisgames.cl", "Chatter of the Squirrel"))
-
-    assert pedidas == ["chatter-of-the-squirrel-secret-lair-drop-series", "mtg-chatter-of-the-squirrelodyssey"]
-    assert [f["precio_clp"] for f in filas] == [1500.0, 1500.0]
+    monkeypatch.setattr(asyncio, "sleep", nada)
 
 
-def test_sin_titulo_o_sin_available_en_la_sugerencia_pide_la_ficha_igual():
-    """Un tema que no publique esos campos no puede hacer desaparecer la carta."""
-    vale = ShopifyExtractor._vale_la_ficha
-    assert vale("Sol Ring", {"handle": "sol-ring-c21"})
-    assert vale("Sol Ring", {"handle": "sol-ring-c21", "title": "Sol Ring [Commander 2021]"})
-    assert not vale("Sol Ring", {"handle": "x", "title": "Sol Ring [Commander 2021]", "available": False})
-    assert not vale("Sol Ring", {"handle": "x", "title": "Solemn Simulacrum [Commander 2021]", "available": True})
+def _buscar(cliente, carta="Fog", tienda="https://www.oasisgames.cl"):
+    return asyncio.run(ShopifyExtractor(0)._fetch_single_card(cliente, tienda, carta))
+
+
+def test_una_oferta_por_variante_con_stock_y_sin_homonimos(sin_esperas):
+    cliente = ClienteStorefront([_pagina(PRODUCTOS_FOG)])
+
+    filas = _buscar(cliente)
+
+    assert [(f["titulo_tienda"], f["precio_clp"]) for f in filas] == [
+        ("Fog [Seventh Edition] - Lightly Played", 450.0),
+        ("Fog [Seventh Edition] - Near Mint Foil Spanish", 48940.0),
+    ]
+    # Pesos, no centésimas como la ficha `.js`; enlace a la variante exacta.
+    assert filas[0]["url_oferta"] == "https://www.oasisgames.cl/products/mtg-fogseventh-edition?variant=30996895367254"
+    assert filas[0]["stock"] is None
+    assert cliente.cuerpos[0]["variables"]["consulta"] == "title:Fog AND available_for_sale:true"
+    assert cliente.cuerpos[0]["query"].count("first: 100") == 2
+
+
+def test_pide_la_pagina_siguiente_con_el_cursor(sin_esperas):
+    cliente = ClienteStorefront([_pagina(PRODUCTOS_FOG[1:], siguiente="cursor-1"), _pagina(PRODUCTOS_FOG[:1])])
+
+    filas = _buscar(cliente)
+
+    assert len(filas) == 2
+    assert [c["variables"]["despues"] for c in cliente.cuerpos] == [None, "cursor-1"]
+
+
+def test_una_carta_a_medias_no_se_carga(sin_esperas, monkeypatch):
+    """Punto 3 del 2026-11-08: si se pierde una página se descartan también las
+    anteriores. Una carta a medias puede perder justo la oferta más barata."""
+    monkeypatch.setattr(ShopifyExtractor, "MAX_REINTENTOS", 1)
+    cliente = ClienteStorefront([_pagina(PRODUCTOS_FOG, siguiente="cursor-1"), None])
+
+    assert _buscar(cliente) == []
+
+
+def test_un_precio_que_no_viene_en_pesos_se_descarta(sin_esperas):
+    producto = {"handle": "x", "title": "Fog [Seventh Edition]", "variants": {"nodes": [
+        _variante(1, "Near Mint", True, "4.99", moneda="USD"),
+        _variante(2, "Lightly Played", True, "450.0"),
+    ]}}
+    filas = _buscar(ClienteStorefront([_pagina([producto])]))
+    assert [f["precio_clp"] for f in filas] == [450.0]
+
+
+@pytest.mark.parametrize("carta, consulta", [
+    ("Bolas's Citadel", "title:Bolas's AND title:Citadel AND available_for_sale:true"),
+    ("Orcrist, Goblin-cleaver", "title:Orcrist AND title:Goblin-cleaver AND available_for_sale:true"),
+    ("Fire // Ice", "title:Fire AND title:Ice AND available_for_sale:true"),
+    # Los tokens van sin su marca: `Spirit (002/016) [Ultimate Masters Tokens]`
+    # no dice "Token" y con `title:Token` se perdía (oasisgames, 2026-11-08).
+    ("Spirit Token", "title:Spirit AND available_for_sale:true"),
+    ("Elephant Token // Zombie Token", "title:Elephant AND available_for_sale:true"),
+    # Lo que la sintaxis de Shopify lee como operador no viaja.
+    ('Kongming, "Sleeping Dragon"', "title:Kongming AND title:Sleeping AND title:Dragon AND available_for_sale:true"),
+    ("-Altar (Test)", "title:Altar AND title:Test AND available_for_sale:true"),
+])
+def test_la_consulta_pide_cada_palabra_en_el_titulo(carta, consulta):
+    assert ShopifyExtractor._consulta_titulo(carta) == consulta
+
+
+def _respuesta(cuerpo):
+    return httpx.Response(200, json=cuerpo, request=httpx.Request("POST", "https://x.cl/api/2026-10/graphql.json"))
+
+
+def test_throttled_en_el_cuerpo_es_un_bloqueo():
+    ext = ShopifyExtractor()
+    frenada = _respuesta({"errors": [{"message": "Throttled", "extensions": {"code": "THROTTLED"}}]})
+    assert ext._bloqueo_en_el_cuerpo(frenada)
+    assert not ext._bloqueo_en_el_cuerpo(_respuesta(_pagina(PRODUCTOS_FOG)))
+
+
+def test_otro_error_de_graphql_es_un_fallo_definitivo():
+    """Respuesta real de reino-eldrazi.cl al pedir `quantityAvailable` sin el
+    permiso de inventario (2026-11-08): trae datos a medias junto con el error."""
+    ext = ShopifyExtractor()
+    sin_permiso = _respuesta({"errors": [{
+        "message": "Access denied for quantityAvailable field. Required access: "
+                   "`unauthenticated_read_product_inventory` access scope.",
+        "extensions": {"code": "ACCESS_DENIED"},
+    }], "data": _pagina(PRODUCTOS_FOG)["data"]})
+    assert "Access denied" in ext._error_en_el_cuerpo(sin_permiso)
+    assert not ext._bloqueo_en_el_cuerpo(sin_permiso)
+    assert ext._error_en_el_cuerpo(_respuesta({"data": None})) == "respuesta sin `data.products`"
+    assert ext._error_en_el_cuerpo(_respuesta(_pagina(PRODUCTOS_FOG))) is None

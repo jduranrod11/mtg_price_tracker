@@ -2,12 +2,11 @@ import asyncio
 import httpx
 import re
 import unicodedata
-import urllib.parse
-from typing import List, Dict
+from typing import List, Dict, Optional
 from src.extractors.base import BaseExtractor
 from src.extractors.plataforma import RitmoDePlataforma
 from src.utils.logger import get_logger
-from src.utils.tokens import es_token, token_coincide
+from src.utils.tokens import consulta_token, es_token, token_coincide
 
 logger = get_logger(__name__)
 
@@ -32,32 +31,83 @@ _ESPACIOS = re.compile(r"\s+")
 # entre corchetes/llaves, en el pipe y en el número de coleccionista.
 _CORTE_TITULO_TOKEN = re.compile(r"[\[\]{}|]|\s#")
 
+# Lo que separa las palabras de la consulta por título, y lo que la sintaxis de
+# búsqueda de Shopify lee como operador (`title:(...)`, comillas) y se quita.
+_SEPARADORES_CONSULTA = re.compile(r"[\s,/]+")
+_OPERADORES_CONSULTA = re.compile(r'[():"\\]')
+
+# Una consulta de la Storefront API trae los productos de una carta con TODAS
+# sus variantes: lo que antes costaba un `suggest.json` más una ficha `.js` por
+# producto. Los topes de `first` no son decorativos: paytowin tiene productos
+# con 40 variantes (idioma x estado x acabado), y con 30 se perdían.
+_CONSULTA_PRODUCTOS = """
+query Productos($consulta: String!, $despues: String) {
+  products(first: %(productos)d, after: $despues, query: $consulta) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      handle
+      title
+      variants(first: %(variantes)d) {
+        nodes { id title availableForSale price { amount currencyCode } }
+      }
+    }
+  }
+}
+"""
+
 
 class ShopifyExtractor(RitmoDePlataforma, BaseExtractor):
+    """Tiendas Shopify, por la Storefront API (GraphQL, acceso público sin token).
+
+    Hasta el 2026-11-08 se leía `/search/suggest.json` y después la ficha
+    `/products/{handle}.js` de cada producto que calzaba. Desde el 2026-11-03
+    Shopify limita esas fichas por IP en toda la plataforma, y las cinco tiendas
+    se bloqueaban a los ~2 min de corrida (ver `tiendas.md`). La Storefront API
+    es la vía que Shopify publica para que terceros lean el catálogo: una
+    consulta por carta trae sus productos con todas las variantes. Medido ese
+    día sobre la wishlist completa en las cinco tiendas, con la IP todavía
+    bloqueada para las fichas: ni un freno en ~950 consultas a 1 por segundo, y
+    las mismas ofertas que el camino anterior (58 de 58 idénticas en las cartas
+    que la corrida de las 19:00 alcanzó a traer) más los tokens que la sugerencia
+    cortaba en 10 productos.
+
+    No es un rodeo del límite: no se cambia IP ni huella, se usa la puerta
+    documentada para leer, a la misma tasa, y con ~10 veces menos peticiones.
+    Si esta API también frena (429, 430 o `THROTTLED` en el cuerpo), se respeta
+    con la misma pausa compartida y el mismo corte de plataforma.
+    """
+
+    # Versión de la API. Shopify mantiene cada una ~12 meses y responde con la
+    # más vieja vigente si se pide una retirada; al vencer, se sube y se mide.
+    VERSION_API = "2026-10"
+    PRODUCTOS_POR_PAGINA = 100
+    VARIANTES_POR_PRODUCTO = 100
+    # Con la consulta por título, la wishlist completa entró en una página por
+    # carta en las cinco tiendas. El tope existe por si una consulta se vuelve
+    # amplia de golpe (una carta de nombre muy común): se avisa, no se cuelga.
+    MAX_PAGINAS = 5
+
+    # 430 es el "Security Rejection" de Shopify: un freno, como el 429.
+    RETRY_STATUS_CODES = {403, 429, 430}
+
     # Separación mínima entre dos peticiones cualesquiera a la plataforma, sea de
     # la tienda que sea (ver `RitmoDePlataforma`). Desde el 2026-11-03 Shopify
     # limita por IP en toda la plataforma: con cinco tiendas a su `delay` de
-    # 1,5 s (~2,5 peticiones/s en total, el ritmo de siempre) el 2026-11-07 las
-    # cinco se bloquearon juntas a los dos minutos de corrida, y una sola tienda
-    # a ~0,47 peticiones/s respondió 30 de 30 fichas sin un 429. 1 s deja a la
-    # plataforma en ~1 petición/s; las tiendas Shopify pasan a tardar ~20 min,
-    # del orden de Jumpseller. Bajar el intervalo es subir la carga: no sin medir.
+    # 1,5 s (~2,5 peticiones/s en total) el 2026-11-07 las cinco se bloquearon
+    # juntas a los dos minutos. Con la Storefront API es una consulta por carta y
+    # tienda: ~600 por corrida, ~10 min para las cinco. Bajar el intervalo es
+    # subir la carga: no sin medir.
     INTERVALO_PLATAFORMA = 1.0
 
-    # El `Retry-After: 60` de Shopify se queda corto con la IP castigada: en la
-    # corrida del 2026-11-07 a las 20:53, cada reintento tras 60-72 s de silencio
-    # total de las cinco tiendas volvía a recibir 429, y una vez bastaron ~2 min
-    # (20:22 → 20:24). Si el bloqueo sigue al vencer la pausa, la siguiente dura
-    # el doble: 60, 120, 240 s, hasta `PAUSA_MAXIMA` (300 s).
+    # Si un freno sigue al vencer la pausa, la siguiente dura el doble: 60, 120,
+    # 240 s, hasta `PAUSA_MAXIMA` (300 s). Con las fichas `.js`, el 2026-11-07 cada
+    # reintento tras 60-72 s de silencio total volvía a recibir 429.
     ESCALAR_PAUSA = True
 
-    # Si tras 60 + 120 + 240 s de silencio total las fichas siguen en 429, la IP
-    # está castigada y no se levanta dentro de la corrida: el 2026-11-07 el
-    # castigo duró ~22 h (12:47 → 10:50 del día siguiente). Seguir costaba hasta
-    # el tope de tiempo de cada tienda (~1 h) a una carta por minuto, y los 429 de
-    # más no ayudan a que se levante. Al cuarto bloqueo seguido se abandonan las
-    # cinco; lo que trajeron se carga y la analítica sigue con su último snapshot
-    # sano (Reglas #2).
+    # Si tras 60 + 120 + 240 s de silencio total la plataforma sigue frenando, no
+    # se levanta dentro de la corrida (con las fichas, el castigo del 2026-11-07
+    # duró ~22 h). Al cuarto bloqueo seguido se abandonan las cinco; lo que
+    # trajeron se carga y la analítica sigue con su último snapshot sano (Reglas #2).
     PAUSAS_PARA_ABANDONAR = 4
 
     def __init__(self, delay_entre_peticiones: float = 1.5):
@@ -65,19 +115,6 @@ class ShopifyExtractor(RitmoDePlataforma, BaseExtractor):
         :param delay_entre_peticiones: Segundos a esperar entre consultas a la misma tienda.
         """
         super().__init__(delay_entre_peticiones=delay_entre_peticiones)
-
-    def _familia_peticion(self, url: str) -> str:
-        """La búsqueda y las fichas llevan rachas de fallos separadas.
-
-        Desde el 2026-11-03 Shopify limita las fichas `.js` y deja pasar
-        `suggest.json`. Con una sola racha, la búsqueda buena de cada carta la
-        reiniciaba y la tienda no se abandonaba nunca: el 2026-11-07 paytowin
-        perdió 111 búsquedas así, con rachas de hasta 24 fichas perdidas
-        seguidas. En los días con bloqueos leves (11-03, 11-04) la racha de
-        fichas más larga en una tienda que siguió trayendo ofertas fue de 2,
-        así que el umbral de siempre (8) conserva su margen de 4x.
-        """
-        return "ficha" if "/products/" in urllib.parse.urlparse(url).path else "busqueda"
 
     @staticmethod
     def _normalizar(texto: str) -> str:
@@ -152,93 +189,165 @@ class ShopifyExtractor(RitmoDePlataforma, BaseExtractor):
         return carta in cls._nombres_candidatos(titulo)
 
     @classmethod
-    def _vale_la_ficha(cls, carta_nombre: str, producto: Dict) -> bool:
-        """Decide, con lo que ya trae `suggest.json`, si vale pedir la ficha `.js`.
+    def _consulta_titulo(cls, carta_nombre: str) -> str:
+        """La consulta de búsqueda: cada palabra del nombre en el título, con stock.
 
-        La sugerencia devuelve el `title` y el `available` del producto, que
-        son los mismos datos con los que después se descartaba la ficha: el
-        título es el mismo campo y `available` es True si alguna variante lo
-        está. Filtrar antes no pierde ofertas y ahorra la petición con su pausa.
-        Medido el 2026-09-29 sobre las 157 cartas de la wishlist: oasisgames
-        pedía 1.318 fichas para usar 63, y paytowin 1.346 para usar 341
-        (~46 min por tienda → ~7 y ~15 min), sin perder ninguna de las ofertas
-        de la corrida anterior. El ritmo por petición no cambia: acelerar
-        subiendo la tasa es lo que causó la tormenta de 429 del 2026-08-15.
+        `Bolas's Citadel` -> `title:Bolas's AND title:Citadel AND available_for_sale:true`
 
-        Si el tema de la tienda no publica alguno de los dos campos, se pide la
-        ficha igual, como antes: la duda no descarta.
+        Es la Búsqueda Amplia (Arquitectura #6) en la sintaxis de Shopify: pide
+        las palabras, no la frase, así que trae de más (`Citadel Siege` no, pero
+        `Bolas's Citadel (Promo Pack)` sí) y el filtro estricto decide después.
+        Se eligió sobre el `search` libre de la Storefront API, que en
+        tiendalacomarca devolvía hasta 1.000 productos por relevancia difusa
+        para cualquier carta y dejaba coincidencias reales en la posición 59,
+        entre ruido: medido el 2026-11-08 sobre la wishlist en las cinco
+        tiendas, por título fue una página por carta con las mismas coincidencias.
+
+        Un token se busca sin su marca (`consulta_token`): `Spirit (002/016)
+        [Ultimate Masters Tokens]` no dice "Token" en el título y con
+        `title:Token` se perdía. `//` se quita: cada cara aporta sus palabras.
         """
-        titulo = producto.get('title')
-        if titulo is not None and not cls._titulo_coincide(carta_nombre, titulo):
-            logger.debug(f"Descartado por filtro estricto (sugerencia): '{titulo}' no es '{carta_nombre}'")
-            return False
-        if producto.get('available') is False:
-            logger.debug(f"Descartado sin stock (sugerencia): '{titulo}'")
-            return False
-        return True
+        base = consulta_token(carta_nombre) if es_token(carta_nombre) else carta_nombre
+        palabras = []
+        for palabra in _SEPARADORES_CONSULTA.split(base):
+            # Un guion al principio es el NOT de la sintaxis de Shopify.
+            palabra = _OPERADORES_CONSULTA.sub("", palabra).lstrip("-")
+            if palabra:
+                palabras.append(f"title:{palabra}")
+        palabras.append("available_for_sale:true")
+        return " AND ".join(palabras)
+
+    @staticmethod
+    def _errores_graphql(response: httpx.Response) -> List[Dict]:
+        try:
+            datos = response.json()
+        except ValueError:
+            return []
+        errores = datos.get("errors") if isinstance(datos, dict) else None
+        return errores if isinstance(errores, list) else []
+
+    def _bloqueo_en_el_cuerpo(self, response: httpx.Response) -> bool:
+        """La Storefront API frena con 200 y `THROTTLED` en el cuerpo."""
+        return any(
+            (e.get("extensions") or {}).get("code") == "THROTTLED"
+            for e in self._errores_graphql(response)
+            if isinstance(e, dict)
+        )
+
+    def _error_en_el_cuerpo(self, response: httpx.Response) -> Optional[str]:
+        """Cualquier otro error de GraphQL hace inservible la respuesta.
+
+        GraphQL puede devolver datos a medias junto con `errors` (un campo sin
+        permiso, por ejemplo): se descartan enteros, porque una carta a medias
+        es peor que una carta que falta (ver `_fetch_single_card`).
+        """
+        errores = self._errores_graphql(response)
+        if errores:
+            return "; ".join(str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in errores)[:300]
+        try:
+            productos = response.json()["data"]["products"]
+            productos["nodes"], productos["pageInfo"]
+        except (ValueError, KeyError, TypeError):
+            return "respuesta sin `data.products`"
+        return None
 
     async def _fetch_single_card(self, client: httpx.AsyncClient, tienda_url: str, carta_nombre: str) -> List[Dict]:
-        """Busca el identificador de la carta y luego extrae sus variantes exactas."""
-        query = urllib.parse.quote(carta_nombre)
-        search_url = f"{tienda_url.rstrip('/')}/search/suggest.json?q={query}&resources[type]=product"
+        """Los productos de la carta con sus variantes, en una consulta (o pocas, si pagina).
+
+        **Una carta se carga entera o no se carga.** Si se pierde una página, se
+        descartan también las anteriores: una carta a medias puede dejar fuera
+        justo la oferta más barata, y la tienda aparecería ese día más cara de lo
+        que está. Sin la carta, la analítica la trata como cualquier búsqueda
+        perdida. Con las fichas `.js` pasaba seguido: el 2026-11-08 a las 19:00,
+        `Overgrown Tomb` de reino-eldrazi se cargó con 3 ofertas tras perder una
+        ficha.
+        """
+        base = tienda_url.rstrip('/')
+        url = f"{base}/api/{self.VERSION_API}/graphql.json"
+        consulta = _CONSULTA_PRODUCTOS % {
+            "productos": self.PRODUCTOS_POR_PAGINA,
+            "variantes": self.VARIANTES_POR_PRODUCTO,
+        }
+        variables = {"consulta": self._consulta_titulo(carta_nombre), "despues": None}
+
+        productos: List[Dict] = []
+        for pagina in range(1, self.MAX_PAGINAS + 1):
+            if pagina > 1:
+                await asyncio.sleep(self.delay)
+            response = await self._get_with_retry(
+                client, url, cuerpo_json={"query": consulta, "variables": variables}
+            )
+            if response is None:
+                if productos:
+                    logger.warning(
+                        f"[{self._nombre_tablero(tienda_url)}] Se perdió la página {pagina} de "
+                        f"'{carta_nombre}': la carta no se carga en esta corrida, para no cargarla a medias."
+                    )
+                return []
+            datos = response.json()["data"]["products"]
+            productos.extend(n for n in datos["nodes"] if n)
+            if not datos["pageInfo"]["hasNextPage"]:
+                break
+            variables = {**variables, "despues": datos["pageInfo"]["endCursor"]}
+        else:
+            logger.warning(
+                f"[{self._nombre_tablero(tienda_url)}] '{carta_nombre}' llegó al tope de "
+                f"{self.MAX_PAGINAS} páginas: puede haber productos sin revisar."
+            )
 
         resultados = []
-
-        # 1. Obtener los identificadores (handles)
-        response = await self._get_with_retry(client, search_url)
-        if not response:
-            return resultados
-
-        data = response.json()
-        products = data.get('resources', {}).get('results', {}).get('products', [])
-        handles = [p['handle'] for p in products if p.get('handle') and self._vale_la_ficha(carta_nombre, p)]
-
-        # 2. Consultar el JSON detallado de cada producto encontrado
-        for handle in handles:
-            await asyncio.sleep(self.delay)  # Pausa de cortesía para la API
-
-            prod_url = f"{tienda_url.rstrip('/')}/products/{handle}.js"
-            prod_response = await self._get_with_retry(client, prod_url)
-
-            if not prod_response:
-                continue
-
-            prod_data = prod_response.json()
-            titulo_base = prod_data.get('title', '')
+        for producto in productos:
+            titulo_base = producto.get("title") or ""
 
             # Filtro estricto: descarta homónimos parciales ('Defiler of Flesh' para 'Defile')
             if not self._titulo_coincide(carta_nombre, titulo_base):
                 logger.debug(f"Descartado por filtro estricto: '{titulo_base}' no es '{carta_nombre}'")
                 continue
 
-            variantes = prod_data.get('variants', [])
+            variantes = (producto.get("variants") or {}).get("nodes") or []
+            if len(variantes) >= self.VARIANTES_POR_PRODUCTO:
+                logger.warning(
+                    f"[{self._nombre_tablero(tienda_url)}] '{titulo_base}' tiene "
+                    f"{self.VARIANTES_POR_PRODUCTO} variantes o más: puede haber variantes sin revisar."
+                )
 
-            # 3. Iterar sobre las versiones de la carta (NM, Foil, Español, etc.)
-            for variant in variantes:
-                # Omitir lo que no tiene stock
-                if not variant.get('available', False):
+            # Una oferta por versión de la carta (NM, Foil, Español...) con stock.
+            for variante in variantes:
+                if not variante.get("availableForSale"):
                     continue
 
-                titulo_variante = variant.get('title', '')
-                if titulo_variante and titulo_variante.lower() != 'default title':
+                precio = variante.get("price") or {}
+                if precio.get("currencyCode") != "CLP":
+                    # Sin `@inContext` la API responde en la moneda de la tienda.
+                    # Otra moneda sería un precio que no se puede comparar.
+                    logger.warning(
+                        f"[{self._nombre_tablero(tienda_url)}] '{titulo_base}' viene en "
+                        f"{precio.get('currencyCode')}, no en CLP: se descarta."
+                    )
+                    continue
+
+                titulo_variante = variante.get("title") or ""
+                if titulo_variante and titulo_variante.lower() != "default title":
                     titulo_completo = f"{titulo_base} - {titulo_variante}"
                 else:
                     titulo_completo = titulo_base
 
-                # Shopify API (.js) nativamente devuelve los precios multiplicados por 100
-                # Ej: 39500 pesos los devuelve como 3950000. Siempre, sin excepción.
-                precio_clp = self._normalizar_precio_clp(variant.get('price', 0), unidad_menor=2)
+                # `MoneyV2.amount` es un decimal en pesos ("23007.0"), no en
+                # centésimas como la ficha `.js`: la unidad menor es 0.
+                precio_clp = self._normalizar_precio_clp(precio.get("amount", 0), unidad_menor=0)
 
-                # El enlace apunta a la variante exacta, no al producto: una
-                # carta Shopify tiene una variante por idioma/estado y abrir el
-                # producto pelado obliga a volver a elegirla.
-                url_variante = f"{tienda_url.rstrip('/')}/products/{handle}"
-                if variant.get('id'):
-                    url_variante += f"?variant={variant['id']}"
+                # El enlace apunta a la variante exacta, no al producto: una carta
+                # Shopify tiene una variante por idioma/estado y abrir el producto
+                # pelado obliga a volver a elegirla. El id viene como
+                # `gid://shopify/ProductVariant/47005658808493`.
+                url_variante = f"{base}/products/{producto.get('handle')}"
+                id_variante = str(variante.get("id") or "").rsplit("/", 1)[-1]
+                if id_variante.isdigit():
+                    url_variante += f"?variant={id_variante}"
 
-                # `available` es un booleano, no una cantidad: la API `.js` no
-                # publica el inventario, así que el stock queda en None (=no lo
-                # sabemos) en vez de inventar un 1.
+                # `availableForSale` es un booleano, no una cantidad: el inventario
+                # pide un permiso que solo la tienda da, así que el stock queda en
+                # None (= no lo sabemos) en vez de inventar un 1.
                 resultados.append(
                     self._construir_resultado(
                         tienda_url, carta_nombre, titulo_completo, precio_clp,

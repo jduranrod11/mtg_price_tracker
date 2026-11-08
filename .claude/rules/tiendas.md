@@ -11,7 +11,7 @@ paths:
 
 | Plataforma | Tiendas | Fuente de datos |
 |---|---|---|
-| Shopify | oasisgames, paytowin, reino-eldrazi, gameofmagicsingles, tiendalacomarca | `/search/suggest.json` + `/products/{handle}.js` |
+| Shopify | oasisgames, paytowin, reino-eldrazi, gameofmagicsingles, tiendalacomarca | Storefront API (GraphQL `/api/2026-10/graphql.json`, sin token), desde el 2026-11-08 |
 | WooCommerce | cardnexus, huntercardtcg, rhysticbazaar, lacripta | `/wp-json/wc/store/products` |
 | Cat Lotus | catlotus | API nativa `/api/cards` (paginada) |
 | Jumpseller | magic4ever, gamequest, cartaslafortaleza | HTML de `/search?q=`; magic4ever además la ficha (`product-json`) por sus variantes |
@@ -22,7 +22,40 @@ paths:
 Tokens: los venden las tres Shopify, Cat Lotus, magic4ever, el marketplace y Card Kingdom;
 WooCommerce, gamequest y cartasmagicsur no (medido el 2026-09-15, ver *Tokens y emblemas*).
 
-**Shopify se acelera pidiendo menos, no pidiendo más rápido.** `suggest.json` ya trae el
+**Shopify se lee por la Storefront API desde el 2026-11-08.** Es la vía que Shopify publica
+para que terceros lean el catálogo de una tienda (GraphQL, acceso público sin token para
+productos). Una consulta por carta, `products(query: "title:Bolas's AND title:Citadel AND
+available_for_sale:true")`, trae los productos con **todas** sus variantes (estado, idioma,
+acabado, precio en pesos y `availableForSale`): lo que antes costaba un `suggest.json` más una
+ficha `.js` por producto. La razón fue el límite de las fichas (deuda de abajo): con la API,
+~950 consultas a 1/s sobre la wishlist en las cinco tiendas no recibieron un solo freno, con la
+IP todavía bloqueada para las fichas. **No es un rodeo del límite**: misma IP, misma huella, la
+puerta documentada para leer, y ~10 veces menos peticiones. Si esta API también frena (429, 430
+o `THROTTLED` en el cuerpo con 200), se respeta con la misma pausa y el mismo corte.
+Calidad, medida ese día contra lo que traían `suggest.json` + `.js`:
+* **Mismas ofertas:** en las cartas que la corrida de las 19:00 alcanzó a traer completas, 58 de
+  58 idénticas (precio, edición, idioma, acabado, estado). Contra la corrida sana del 11-02, 324
+  variantes en común, todas con los mismos atributos (160 cambiaron de precio en 6 días), y las
+  10 que faltaban estaban agotadas o se había vendido esa variante (verificado una por una).
+* **Más tokens:** ~120 ofertas de más, todas de tokens de nombre común (`Spirit Token`, `Hero
+  Token`): la sugerencia devolvía 10 productos como máximo y la API pagina.
+* **Lo que no trae:** el stock exacto (`quantityAvailable`) pide un permiso que da la tienda;
+  la ficha `.js` tampoco lo traía.
+Decisiones que conviene no deshacer:
+* **Por palabras del título, no el `search` libre.** El `search` de la API ordena por relevancia
+  difusa: en tiendalacomarca devolvía hasta 1.000 productos para muchas cartas, y una
+  coincidencia real de `Spirit Token` quedaba en la posición 59, entre ruido. Por título, la
+  wishlist entró en **una página por carta** con las mismas coincidencias.
+* **Los tokens se consultan sin su marca** (`consulta_token`): `Spirit (002/016) [Ultimate
+  Masters Tokens]` no dice "Token" en el título.
+* **`first: 100` variantes**: paytowin tiene productos con 40 (con 30 se perdían).
+* **Una carta entera o nada**: si se pierde una página, la carta no se carga en esa corrida
+  (con las fichas, `Overgrown Tomb` de reino-eldrazi se cargó el 11-08 con una variante menos).
+* `VERSION_API` vence a los ~12 meses (Shopify responde con la más vieja vigente): al subirla se
+  mide de nuevo.
+
+**Antes, Shopify se aceleró pidiendo menos, no pidiendo más rápido** (histórico, camino
+reemplazado el 2026-11-08). `suggest.json` ya trae el
 `title` y el `available` de cada producto, así que el filtro estricto y el stock se aplican
 **antes** de pedir la ficha `.js` (`_vale_la_ficha`). Antes se pedían las 10 fichas de cada
 sugerencia —mayoría homónimos o agotadas— con su pausa de 1,5 s cada una: medido el
@@ -276,8 +309,12 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
      cinco** en esa corrida (`PAUSAS_PARA_ABANDONAR`), en vez de que cada una siga una hora a una
      carta por minuto. Mientras dure el castigo, cada corrida diaria le cuesta a Shopify ~10 min y
      unos pocos 429, y la analítica sigue con el último snapshot sano de cada tienda (Reglas #2).
-     Pendiente: saber si el castigo se va solo con días de corridas cortas como esas o si el
-     límite de las fichas bajó para siempre; en ese caso habría que pedir muchas menos fichas.
+  6. **Resuelto cambiando de fuente, no de ritmo** (2026-11-08). La corrida de las 19:00, con la
+     IP descansada desde la mañana, se bloqueó a los 2 min igual que las anteriores; después
+     pasaba una ficha suelta cada pausa (una carta cada 3-4 min por tienda) y el corte de
+     plataforma recién saltó a las 19:27, con 13-22 cartas de 119 por tienda. Se pasó a la
+     Storefront API (arriba): ninguna ficha `.js`, una consulta por carta. Ya no hace falta saber
+     si el castigo de las fichas se levanta.
   El sondeo de un set recorre afkstore con la misma instancia que las Shopify del sistema, para que
   comparta la pausa.
 

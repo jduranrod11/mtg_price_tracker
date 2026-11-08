@@ -221,10 +221,37 @@ class BaseExtractor(ABC):
     async def _al_responder_bien(self, url: str) -> None:
         """Gancho tras una respuesta buena. Por defecto no hace nada."""
 
+    def _bloqueo_en_el_cuerpo(self, response: httpx.Response) -> bool:
+        """Si una respuesta 200 es en realidad un bloqueo. Por defecto, nunca.
+
+        Una API GraphQL responde 200 aunque limite: el freno viene en el cuerpo
+        (Shopify Storefront: `errors[].extensions.code == "THROTTLED"`). Se trata
+        igual que un 429: pausa, reintento y racha.
+        """
+        return False
+
+    def _error_en_el_cuerpo(self, response: httpx.Response) -> Optional[str]:
+        """El error que trae una respuesta 200, si trae uno que no es un bloqueo.
+
+        Es un fallo definitivo: una consulta mal armada o un permiso que la
+        tienda no da no mejoran insistiendo, pero tampoco son una búsqueda vacía.
+        Cuenta para el cortacircuitos, así que una tienda que corta su API se
+        abandona en vez de devolver cero cartas como si no tuviera stock.
+        """
+        return None
+
     async def _get_with_retry(
-        self, client: httpx.AsyncClient, url: str, max_retries: Optional[int] = None
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        max_retries: Optional[int] = None,
+        cuerpo_json: Optional[Dict] = None,
     ) -> Optional[httpx.Response]:
-        """Realiza un GET con Exponential Backoff ante bloqueos (429/403). Ver CLAUDE.md #3."""
+        """GET con Exponential Backoff ante bloqueos (429/403). Ver CLAUDE.md #3.
+
+        Con `cuerpo_json` es un POST con ese cuerpo (las API GraphQL), con el
+        mismo ritmo, los mismos reintentos y el mismo cortacircuitos.
+        """
         intentos = max_retries or self.MAX_REINTENTOS
 
         for intento in range(intentos):
@@ -237,9 +264,14 @@ class BaseExtractor(ABC):
                 return None
 
             try:
-                response = await client.get(url, follow_redirects=True)
+                if cuerpo_json is None:
+                    response = await client.get(url, follow_redirects=True)
+                else:
+                    response = await client.post(
+                        url, json=cuerpo_json, headers={"Accept": "application/json"}
+                    )
 
-                if response.status_code in self.RETRY_STATUS_CODES:
+                if response.status_code in self.RETRY_STATUS_CODES or self._bloqueo_en_el_cuerpo(response):
                     if ultimo:
                         # Antes se devolvía None sin decir nada: la carta
                         # desaparecía de esa tienda sin dejar rastro en el log.
@@ -260,6 +292,11 @@ class BaseExtractor(ABC):
                     continue
 
                 response.raise_for_status()
+                error = self._error_en_el_cuerpo(response)
+                if error is not None:
+                    logger.error(f"Respuesta con error en {url}: {error}. La búsqueda se pierde en esta corrida.")
+                    self._anotar_fallo(url)
+                    return None
                 self._anotar_exito(url)
                 await self._al_responder_bien(url)
                 return response
