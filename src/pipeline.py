@@ -446,6 +446,27 @@ def _publicar_foto_movil() -> Optional[str]:
         return None
 
 
+def _mantener_base() -> None:
+    """Estadísticas del planificador, respaldo y, una vez al mes, revisión de índices.
+
+    Va al final, cuando la foto y las alertas ya salieron: nada de esto puede
+    atrasarlas. Cada paso falla por su cuenta y ninguno marca como fallida una
+    corrida que ya cargó (`src/db/respaldo.py`, `src/db/indices.py`).
+    """
+    from src.db import indices, respaldo
+
+    pasos = (
+        ("actualizar las estadísticas de la base", lambda: indices.actualizar_estadisticas(engine)),
+        ("respaldar la base", lambda: respaldo.respaldar_motor(engine)),
+        ("revisar los índices", lambda: indices.revisar_si_toca(engine)),
+    )
+    for descripcion, paso in pasos:
+        try:
+            paso()
+        except Exception as e:
+            logger.error(f"No se pudo {descripcion}: {e}", exc_info=True)
+
+
 def _marcar_fallida(session: Session, run_id: str, corrida_abierta: bool) -> None:
     """Deja la corrida como `fallida` sin tapar el error que la tumbó.
 
@@ -567,6 +588,7 @@ def ejecutar_pipeline(
             # la alerta tiene que llevar a los precios de esta corrida.
             url_movil = _publicar_foto_movil()
             _enviar_alertas(run_id, url_movil)
+            _mantener_base()
 
     except (
         WishlistVacia, SinTiendasActivas, TasaCambioNoDisponible, BenchmarkNoDisponible,

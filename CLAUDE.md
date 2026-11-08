@@ -33,6 +33,7 @@ uv run scripts/bot_telegram.py --instalar  # Bot que busca la carta que se le es
 uv run scripts/publicar_movil.py      # Publica a mano la foto para el móvil (--compilar, --local)
 uv run scripts/importar_whatsapp.py   # Importa los chats de chats_whatsapp/ (--estado, --sin-bajar)
 uv run scripts/sondear_set.py mbc     # Un set entero en todas las tiendas, sin wishlist ni base (--comparar, --solo-sistema)
+uv run scripts/respaldar_base.py      # Respaldo de la base ahora (--listar, --revisar-indices); cada corrida ya respalda sola
 ```
 
 El front vive en `web/` y se maneja con Node (`npm`, desde esa carpeta):
@@ -68,7 +69,7 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 | `scripts/` | Las consolas de la sección *Comandos* |
 | `migrations/`, `tests/` | Alembic (dueño del esquema) y pruebas |
 | `.claude/rules/` | El detalle de cada tema: decisiones, mediciones y deuda (ver índice abajo) |
-| Fuera de git, por máquina | `ck_clearance.txt`, `telegram.env`, `gmail.env`, `cloudflare.env`, `chats_whatsapp/` |
+| Fuera de git, por máquina | `ck_clearance.txt`, `telegram.env`, `gmail.env`, `cloudflare.env`, `respaldo.env`, `chats_whatsapp/`, `respaldos/` |
 
 ## Dónde está el detalle
 
@@ -93,7 +94,7 @@ regla**: ahí está por qué las cosas son como son, y casi todo está medido.
 | `busqueda.md` | *Buscar una sola carta* |
 | `sondeo.md` | *Sondear un set entero* |
 | `bot-telegram.md` | *Bot de Telegram* |
-| `base-de-datos.md` | *Base de datos y migraciones* |
+| `base-de-datos.md` | *Base de datos y migraciones*, respaldo y revisión de índices |
 | `stack.md` | *Stack Tecnológico* completo: por qué está cada dependencia |
 
 **Lo nuevo va a la regla del tema, no aquí**, y la deuda al final de su regla (`## Deuda conocida`;
@@ -192,8 +193,7 @@ carta comprada se desactiva, nunca se borra.
   estándares técnicos. Los comentarios explican *por qué*, no *qué*: las decisiones
   anti-bloqueo y las reglas de negocio se documentan en el punto donde viven.
 * **Higiene del repositorio:** no versionar artefactos que se regeneran en cada corrida
-  (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `tracker.log`,
-  `ultima_corrida_programada.log`, `ultima_renovacion.log`, `ultimo_sondeo.log`, `sondeo_en_curso.json`, `cache_imagenes.json`, HTML de
-  depuración, `publicacion_movil/`, y en `web/` los builds `dist/` y `dist-movil/` y
-  `node_modules/`). Van en `.gitignore`.
+  (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `respaldos/`, `tracker.log`, `ultima_corrida_programada.log`,
+  `ultima_renovacion.log`, `ultimo_sondeo.log`, `sondeo_en_curso.json`, `cache_imagenes.json`, HTML de depuración,
+  `publicacion_movil/`, y en `web/` `dist/`, `dist-movil/` y `node_modules/`). Van en `.gitignore`.
   Tampoco `chats_whatsapp/`, que no se regenera pero trae nombres y teléfonos de terceros.

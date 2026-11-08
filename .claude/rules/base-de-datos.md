@@ -3,6 +3,8 @@ paths:
   - "src/db/**"
   - "migrations/**"
   - "tests/test_configuracion_sqlite.py"
+  - "tests/test_respaldo.py"
+  - "scripts/respaldar_base.py"
 ---
 
 # Base de datos y migraciones
@@ -66,6 +68,38 @@ paths:
   (`currency_minor_unit` en WooCommerce; Shopify `.js` siempre devuelve centésimas).
   No adivinar la escala a partir del valor.
 
+## Respaldo y revisión de índices
+
+Hasta el 2026-11-08 la base no tenía respaldo, y es lo único del sistema que no se puede volver
+a bajar: cada corrida es una foto del mercado de ese día. Al cerrar bien cada corrida, después
+de la foto del móvil y las alertas, el pipeline corre `_mantener_base` (cada paso falla por su
+cuenta y ninguno marca la corrida como fallida):
+
+1. **Estadísticas del planificador** (`indices.actualizar_estadisticas`, `PRAGMA
+   optimize=0x10002`). La base nunca había corrido `ANALYZE`; medido ese día sobre una copia, el
+   snapshot vigente bajó de 0,52 s a 0,18 s. Cuesta ~0,2 s.
+2. **Respaldo** (`src/db/respaldo.py`): copia con la API de respaldo de SQLite (con WAL, copiar
+   el `.db` a mano pierde lo que sigue en el `-wal`), `PRAGMA quick_check` sobre la copia antes
+   de guardarla, zip (147 MB → 28 MB, ~3 s en total) y rotación: el más nuevo de cada uno de los
+   últimos 7 días y de las últimas 4 semanas con respaldo. Solo borra archivos con su propio
+   nombre. La carpeta va en `respaldo.env` (`CARPETA=...`); sin él, `respaldos/` en la raíz,
+   que no protege de que falle el disco: conviene una carpeta sincronizada. Cómo restaurar
+   está en `scripts/respaldar_base.py`.
+3. **Revisión de índices, una vez al mes** (`indices.revisar_si_toca`, `DIAS_ENTRE_REVISIONES`).
+   Mide las consultas que pagan la app, el reporte y las alertas (las arma la analítica misma,
+   no copias), guarda tiempos y planes en `reportes/indices/<fecha>.json` y avisa con WARNING si
+   una pasa su tope (`TOPES_SEGUNDOS`), si tardó más del doble que en la revisión anterior o si
+   su plan lee `fact_precios` entera. Línea base del 2026-11-08, con 448.386 filas: vigentes
+   0,20 s, historial de 30 días 3,10 s (el costo es procesar 175 mil filas, no un índice
+   faltante), cobertura < 0,01 s. Los `SCAN p` del plan son el CTE `Cobertura p`, no la tabla.
+
+**Qué hacer con un aviso de la revisión:** no se crea un índice "por si acaso". Se reproduce la
+consulta con `EXPLAIN QUERY PLAN` sobre una copia (un respaldo sirve), se prueba el índice ahí
+midiendo antes y después, y si gana va en una migración de Alembic con la medición en su
+docstring. Un índice cuesta en cada INSERT de la carga y en tamaño de base. Si un tope se queda
+corto porque la base creció de forma normal, se sube el tope con la medición nueva, no se apaga
+el aviso.
+
 ## Archivos de este tema
 
 | Ruta | Rol |
@@ -73,3 +107,6 @@ paths:
 | `src/db/models.py` | Modelos SQLAlchemy: estrella + tablas de configuración |
 | `src/db/session.py` | Motor, sesiones y los PRAGMA de SQLite (WAL, claves foráneas) |
 | `migrations/` | Alembic: dueño del esquema |
+| `src/db/respaldo.py` | Respaldo de la base al cerrar cada corrida: copia verificada, zip y rotación |
+| `src/db/indices.py` | Estadísticas del planificador y revisión mensual de las consultas críticas |
+| `scripts/respaldar_base.py` | Respaldo a mano, lista de respaldos y revisión de índices sin esperar el mes |

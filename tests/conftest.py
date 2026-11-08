@@ -18,3 +18,15 @@ def sin_sondeo_real(monkeypatch, tmp_path):
     import src.cerrojo_sondeo as cerrojo
 
     monkeypatch.setattr(cerrojo, "ARCHIVO_SONDEO", tmp_path / "sondeo_en_curso.json")
+
+
+@pytest.fixture(autouse=True)
+def sin_respaldo_real(monkeypatch, tmp_path):
+    """Las pruebas no dejan respaldos ni revisiones de índices en la carpeta real,
+    aunque exista `respaldo.env` en la máquina."""
+    import src.db.indices as indices
+    import src.db.respaldo as respaldo
+
+    monkeypatch.setattr(respaldo, "ARCHIVO_CONFIG", tmp_path / "respaldo.env.no-existe")
+    monkeypatch.setattr(respaldo, "CARPETA_POR_DEFECTO", tmp_path / "respaldos")
+    monkeypatch.setattr(indices, "CARPETA_REVISIONES", tmp_path / "indices")

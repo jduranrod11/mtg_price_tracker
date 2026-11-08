@@ -66,3 +66,7 @@ cloudflare.env
 chats_whatsapp/
 # Cerrojo del sondeo de un set mientras corre (src/cerrojo_sondeo.py)
 sondeo_en_curso.json
+
+# Respaldos de la base (src/db/respaldo.py) y la carpeta donde van (por máquina)
+respaldos/
+respaldo.env
