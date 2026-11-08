@@ -12,11 +12,13 @@ from sqlalchemy.orm import sessionmaker
 
 from src.db import agregar_a_wishlist, listar_wishlist
 from src.db.models import Base
+from src.db import listar_mazos, marcar_en_coleccion, membresias, obtener_wishlist_activa
 from src.mazos import (
     COMANDANTE,
     CONSIDERANDO,
     MAINBOARD,
     SIDEBOARD,
+    MazoEnConflicto,
     MazoImportado,
     MazoNoDisponible,
     CartaImportada,
@@ -154,25 +156,97 @@ def test_importar_solo_las_secciones_elegidas_y_sin_basicas(session):
     assert resultado.omitidas == ["Forest"]
     en_base = {w.carta_nombre: w for w in listar_wishlist(session)}
     assert set(en_base) == set(resultado.agregadas)
-    assert all(w.mazo == "Frodo and Sam" and w.activa for w in en_base.values())
+    assert all(w.activa for w in en_base.values())
+    suyas = membresias(session)
+    assert all([m.mazo for m in suyas[n]] == ["Frodo and Sam"] for n in en_base)
+    assert suyas["Frodo, Adventurous Hobbit"][0].dueno == "Yo"
 
 
 def test_importar_sideboard_y_considerando_con_otro_nombre_de_mazo(session):
     mazo = parsear_moxfield(MOXFIELD)
     resultado = importar_a_wishlist(session, mazo, secciones=[SIDEBOARD, CONSIDERANDO], nombre_mazo="Frodo (extras)")
     assert resultado.agregadas == ["Agent of the Iron Throne", "Archangel of Thune"]
-    assert {w.mazo for w in listar_wishlist(session)} == {"Frodo (extras)"}
+    assert {m.mazo for lista in membresias(session).values() for m in lista} == {"Frodo (extras)"}
 
 
-def test_una_carta_que_ya_estaba_conserva_su_mazo(session):
-    """Importar un segundo mazo que comparte cartas con el primero no se las roba."""
-    agregar_a_wishlist(session, "Assassin's Trophy", mazo="Otro mazo", activa=False)
-    resultado = importar_a_wishlist(session, parsear_moxfield(MOXFIELD))
+def test_una_carta_que_ya_estaba_queda_en_los_dos_mazos(session):
+    """El caso que lo motivó (2026-11-08): importar el mazo de un amigo que
+    comparte cartas con el mío. Antes la carta se quedaba con mi mazo y se
+    perdía que él también la necesitaba; ahora queda en los dos, y cada uno la
+    pide hasta tenerla."""
+    agregar_a_wishlist(session, "Assassin's Trophy", mazo="Mi mazo")
+    marcar_en_coleccion(session, "Yo", "Assassin's Trophy", True)
+
+    resultado = importar_a_wishlist(session, parsear_moxfield(MOXFIELD), dueno="Pedro")
 
     assert "Assassin's Trophy" in resultado.ya_estaban
     assert "Assassin's Trophy" not in resultado.agregadas
-    fila = next(w for w in listar_wishlist(session) if w.carta_nombre == "Assassin's Trophy")
-    assert fila.mazo == "Otro mazo" and fila.activa is False
+    trophy = {m.mazo: (m.dueno, m.pendiente) for m in membresias(session)["Assassin's Trophy"]}
+    assert trophy == {"Mi mazo": ("Yo", False), "Frodo and Sam": ("Pedro", True)}
+    # Yo ya la tengo, pero Pedro no: se sigue buscando.
+    assert "Assassin's Trophy" in obtener_wishlist_activa(session)
+
+
+def test_avisa_las_que_tambien_le_faltan_a_otra_persona(session):
+    agregar_a_wishlist(session, "Assassin's Trophy", mazo="Mi mazo")
+    agregar_a_wishlist(session, "Sam, Loyal Attendant", mazo="Mi mazo")
+    marcar_en_coleccion(session, "Yo", "Sam, Loyal Attendant", True)
+
+    resultado = importar_a_wishlist(session, parsear_moxfield(MOXFIELD), dueno="Pedro")
+
+    # A mí me falta Trophy (compartida); Sam ya la tengo (no hay que avisar).
+    assert resultado.compartidas == ["Assassin's Trophy"]
+    assert (resultado.mazo, resultado.dueno, resultado.sincronizado) == ("Frodo and Sam", "Pedro", False)
+
+
+def test_volver_a_importar_sincroniza_sin_borrar(session):
+    """Lo que salió del mazo queda marcado; si vuelve, recupera su lugar."""
+    url = "https://moxfield.com/decks/abc123"
+    primero = MazoImportado(nombre="Burn", fuente="moxfield", url=url, cartas=[
+        CartaImportada("Lightning Bolt", 4, MAINBOARD),
+        CartaImportada("Lava Spike", 4, MAINBOARD),
+    ])
+    importar_a_wishlist(session, primero)
+
+    # En Moxfield: sale Lava Spike, entra Rift Bolt, y el mazo cambió de nombre.
+    segundo = MazoImportado(nombre="Burn v2", fuente="moxfield", url=url, cartas=[
+        CartaImportada("Lightning Bolt", 4, MAINBOARD),
+        CartaImportada("Rift Bolt", 4, MAINBOARD),
+    ])
+    resultado = importar_a_wishlist(session, segundo)
+
+    assert resultado.sincronizado and resultado.mazo == "Burn v2"
+    assert (resultado.agregadas, resultado.salieron) == (["Rift Bolt"], ["Lava Spike"])
+    assert [m["nombre"] for m in listar_mazos(session)] == ["Burn v2"]  # el mismo mazo, no otro
+    assert "Lava Spike" not in obtener_wishlist_activa(session)
+    assert [m.en_mazo for m in membresias(session)["Lava Spike"]] == [False]
+
+    # Vuelve Lava Spike.
+    resultado = importar_a_wishlist(session, primero, nombre_mazo="Burn v2")
+    assert resultado.volvieron == ["Lava Spike"]
+    assert "Lava Spike" in obtener_wishlist_activa(session)
+
+
+def test_un_mazo_del_mismo_nombre_desde_otra_url_no_se_mezcla(session):
+    uno = MazoImportado(nombre="Burn", fuente="moxfield", url="https://moxfield.com/decks/uno",
+                        cartas=[CartaImportada("Lightning Bolt", 4, MAINBOARD)])
+    otro = MazoImportado(nombre="Burn", fuente="moxfield", url="https://moxfield.com/decks/otro",
+                         cartas=[CartaImportada("Lava Spike", 4, MAINBOARD)])
+    importar_a_wishlist(session, uno)
+    with pytest.raises(MazoEnConflicto):
+        importar_a_wishlist(session, otro)
+
+
+def test_un_mazo_viejo_sin_url_se_vincula_al_importarlo_con_su_nombre(session):
+    """Los mazos de antes del 2026-11-08 no tienen URL: importarlos con el mismo
+    nombre los completa en vez de crear otro."""
+    agregar_a_wishlist(session, "Lightning Bolt", mazo="Burn")
+    mazo = MazoImportado(nombre="Burn", fuente="moxfield", url="https://moxfield.com/decks/uno",
+                         cartas=[CartaImportada("Lightning Bolt", 4, MAINBOARD),
+                                 CartaImportada("Lava Spike", 4, MAINBOARD)])
+    resultado = importar_a_wishlist(session, mazo)
+    assert resultado.sincronizado
+    assert listar_mazos(session)[0]["fuente_url"] == "https://moxfield.com/decks/uno"
 
 
 def test_una_carta_repetida_en_el_mazo_entra_una_vez(session):

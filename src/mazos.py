@@ -5,7 +5,8 @@ Tipear cien cartas a mano es la razón por la que una wishlist se queda corta.
 Acá se baja el mazo desde su URL pública (o se parsea la exportación en
 texto) y se separa en secciones —mazo principal, comandante, sideboard,
 considerando— para que quien importa elija cuáles entran. Lo que entra se da
-de alta con `agregar_a_wishlist`, una carta por fila, con el mazo asignado.
+de alta en la wishlist y queda en el mazo (`dim_mazo_carta`): una carta puede
+estar en varios mazos, de varias personas.
 
 Dos fuentes con dos formas de llegar:
 
@@ -29,7 +30,17 @@ from typing import Dict, Iterable, List, Optional, Tuple
 import httpx
 from sqlalchemy.orm import Session
 
-from src.db import agregar_a_wishlist, listar_wishlist
+from sqlalchemy import select
+
+from src.db import (
+    agregar_a_wishlist,
+    asegurar_mazo,
+    listar_wishlist,
+    membresias,
+    poner_en_mazo,
+    validar_dueno,
+)
+from src.db.models import Mazo, MazoCarta
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -111,9 +122,20 @@ class MazoImportado:
 
 @dataclass
 class ResultadoImportacion:
-    agregadas: List[str] = field(default_factory=list)
-    ya_estaban: List[str] = field(default_factory=list)
-    omitidas: List[str] = field(default_factory=list)   # tierras básicas
+    mazo: str = ""
+    dueno: str = ""
+    sincronizado: bool = False                            # el mazo ya existía
+    agregadas: List[str] = field(default_factory=list)    # nuevas en la wishlist
+    ya_estaban: List[str] = field(default_factory=list)   # ya en la wishlist; ahora también en este mazo
+    omitidas: List[str] = field(default_factory=list)     # tierras básicas
+    salieron: List[str] = field(default_factory=list)     # estaban en el mazo y ya no
+    volvieron: List[str] = field(default_factory=list)    # habían salido y volvieron
+    apagadas: List[str] = field(default_factory=list)     # apagadas para todos: no se buscan
+    compartidas: List[str] = field(default_factory=list)  # también las pide otra persona
+
+
+class MazoEnConflicto(ValueError):
+    """Ya hay un mazo con ese nombre que viene de otra URL."""
 
 
 # --- Detección y descarga ---------------------------------------------------
@@ -260,24 +282,71 @@ def es_tierra_basica(nombre: str) -> bool:
     return nombre in TIERRAS_BASICAS
 
 
+def _buscar_mazo(session: Session, nombre: str, url: Optional[str]) -> Optional[Mazo]:
+    """El mazo al que va la importación: el de la misma URL, o el del mismo nombre.
+
+    Por URL primero, para que renombrarlo en Moxfield no cree otro. Un mazo del
+    mismo nombre que viene de **otra** URL es otro mazo: se pide otro nombre en
+    vez de mezclar las cartas de dos.
+    """
+    if url:
+        por_url = session.execute(select(Mazo).where(Mazo.fuente_url == url)).scalar_one_or_none()
+        if por_url is not None:
+            return por_url
+    por_nombre = session.execute(select(Mazo).where(Mazo.nombre == nombre)).scalar_one_or_none()
+    if por_nombre is not None and url and por_nombre.fuente_url and por_nombre.fuente_url != url:
+        raise MazoEnConflicto(
+            f"Ya hay un mazo '{nombre}' importado desde otra URL ({por_nombre.fuente_url}). "
+            "Ponle otro nombre a este."
+        )
+    return por_nombre
+
+
 def importar_a_wishlist(
     session: Session,
     mazo: MazoImportado,
     secciones: Iterable[str] = SECCIONES_POR_DEFECTO,
     nombre_mazo: Optional[str] = None,
     omitir_basicas: bool = True,
+    dueno: Optional[str] = None,
 ) -> ResultadoImportacion:
-    """Da de alta en la wishlist las cartas de las secciones elegidas.
+    """Deja en el mazo las cartas de las secciones elegidas, y lo sincroniza si ya existía.
 
-    Una carta que ya estaba **no se toca**: conserva su mazo y su estado. Es a
-    propósito: importar un segundo mazo que comparte cartas con el primero no
-    debe robárselas. Una carta repetida dentro del mazo entra una vez (la
-    wishlist es por nombre, no por cantidad).
+    **Una carta que ya estaba en la wishlist entra igual a este mazo** (2026-11-08).
+    Antes se dejaba con su mazo de siempre para no "robársela", y con eso se
+    perdía que el mazo nuevo —el de un amigo, por ejemplo— también la
+    necesitaba. Ahora queda en los dos, y cada dueño la pide hasta tenerla.
+
+    Volver a importar el mismo mazo (misma URL, o mismo nombre) lo sincroniza:
+    lo nuevo entra, lo que volvió recupera su lugar y lo que ya no está queda
+    como "salió del mazo" (no se borra). Una carta repetida dentro del mazo
+    entra una vez: una copia por persona alcanza.
     """
     secciones = set(secciones)
     nombre_mazo = (nombre_mazo or mazo.nombre).strip() or mazo.nombre
-    existentes = {w.carta_nombre for w in listar_wishlist(session)}
-    resultado = ResultadoImportacion()
+    existente = _buscar_mazo(session, nombre_mazo, mazo.url)
+    if existente is None:
+        destino = asegurar_mazo(session, nombre_mazo, dueno, fuente_url=mazo.url)
+    else:
+        destino = existente
+        if destino.nombre != nombre_mazo and session.execute(
+            select(Mazo.id).where(Mazo.nombre == nombre_mazo)
+        ).first():
+            raise MazoEnConflicto(f"Ya hay otro mazo llamado '{nombre_mazo}'. Ponle otro nombre.")
+        destino.nombre = nombre_mazo
+        if mazo.url:
+            destino.fuente_url = mazo.url
+        if dueno and dueno.strip():
+            destino.dueno = validar_dueno(dueno)
+    session.flush()
+
+    previas = {
+        f.carta_nombre: f for f in session.execute(
+            select(MazoCarta).where(MazoCarta.mazo_id == destino.id)
+        ).scalars()
+    }
+    en_wishlist = {w.carta_nombre: w for w in listar_wishlist(session)}
+    resultado = ResultadoImportacion(mazo=destino.nombre, dueno=destino.dueno, sincronizado=existente is not None)
     vistas = set()
 
     for carta in mazo.cartas:
@@ -287,14 +356,38 @@ def importar_a_wishlist(
         if omitir_basicas and es_tierra_basica(carta.nombre):
             resultado.omitidas.append(carta.nombre)
             continue
-        if carta.nombre in existentes:
+        entrada = en_wishlist.get(carta.nombre)
+        if entrada is None:
+            agregar_a_wishlist(session, carta.nombre)
+            resultado.agregadas.append(carta.nombre)
+        else:
             resultado.ya_estaban.append(carta.nombre)
-            continue
-        agregar_a_wishlist(session, carta.nombre, mazo=nombre_mazo)
-        resultado.agregadas.append(carta.nombre)
+            if not entrada.activa:
+                # Apagada para todos: este mazo no la enciende solo.
+                resultado.apagadas.append(carta.nombre)
+        previa = previas.get(carta.nombre)
+        if previa is not None and not previa.en_mazo:
+            resultado.volvieron.append(carta.nombre)
+        poner_en_mazo(session, destino, carta.nombre, seccion=carta.seccion)
+
+    if existente is not None:
+        for nombre, fila in previas.items():
+            if fila.en_mazo and nombre not in vistas:
+                fila.en_mazo = False
+                resultado.salieron.append(nombre)
+    session.commit()
+
+    # Lo que además pide otra persona: es lo que hay que avisarle.
+    suyas = membresias(session)
+    resultado.compartidas = sorted(
+        nombre for nombre in vistas
+        if any(m.pendiente and m.dueno != destino.dueno for m in suyas.get(nombre, []))
+    )
 
     logger.info(
-        f"Mazo '{nombre_mazo}' importado: {len(resultado.agregadas)} agregada(s), "
-        f"{len(resultado.ya_estaban)} ya estaba(n), {len(resultado.omitidas)} básica(s) omitida(s)."
+        f"Mazo '{destino.nombre}' ({destino.dueno}) {'sincronizado' if existente else 'importado'}: "
+        f"{len(resultado.agregadas)} nueva(s) en la wishlist, {len(resultado.ya_estaban)} ya estaba(n), "
+        f"{len(resultado.salieron)} salieron, {len(resultado.compartidas)} también las pide otra persona, "
+        f"{len(resultado.omitidas)} básica(s) omitida(s)."
     )
     return resultado

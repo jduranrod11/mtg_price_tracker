@@ -4,13 +4,13 @@ Reemplaza al diccionario `CARTAS_TARGET` que vivía incrustado en `main.py`:
 agregar, sacar o recategorizar una carta ya no es editar código.
 """
 
+from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from sqlalchemy.sql import Select
 
-from src.db.models import Mazo, Wishlist
+from src.db.models import Coleccion, Mazo, MazoCarta, Wishlist
 from src.utils.logger import get_logger
 from src.utils.tokens import nombre_canonico_token
 
@@ -21,6 +21,12 @@ logger = get_logger(__name__)
 TIPO_CARTA = "carta"
 TIPO_TOKEN = "token"
 TIPOS = (TIPO_CARTA, TIPO_TOKEN)
+
+# De quién es un mazo si no se dice: la app no tiene cuentas, el dueño es una
+# etiqueta ("Yo", "Pedro"). Lo usan la migración del 2026-11-08 y las altas.
+DUENO_POR_DEFECTO = "Yo"
+# Cómo se muestran los mazos de una carta en una sola columna.
+SEPARADOR_MAZOS = " · "
 
 
 class WishlistVacia(RuntimeError):
@@ -33,17 +39,70 @@ class WishlistVacia(RuntimeError):
     """
 
 
-def _solo_activas(consulta: Select) -> Select:
-    """Acota una consulta sobre `dim_wishlist` a lo que se sale a buscar.
+@dataclass(frozen=True)
+class MembresiaCarta:
+    """Una carta en un mazo, con todo lo que decide si ese mazo la sigue pidiendo."""
+    mazo: str
+    dueno: str
+    en_mazo: bool       # False: "salió del mazo" al volver a importarlo
+    mazo_activo: bool
+    falta: bool         # el dueño todavía no la tiene (no está en su colección)
 
-    Activa es la carta encendida **y** su mazo encendido (`dim_mazo`). Un mazo
-    sin fila está encendido, y un token —sin mazo— depende solo de su fila: por
-    eso el cruce es externo y el NULL cuenta como encendido.
+    @property
+    def pendiente(self) -> bool:
+        """El mazo la pide hoy: está en él, el mazo está encendido y a su dueño le falta."""
+        return self.en_mazo and self.mazo_activo and self.falta
+
+
+def membresias(session: Session) -> Dict[str, List[MembresiaCarta]]:
+    """`{carta: [sus mazos]}`, con lo que cada mazo dice de ella.
+
+    Una carta está **pendiente** para una persona si está en algún mazo
+    encendido suyo y no está en su colección: una copia alcanza para todos sus
+    mazos (2026-11-08). Las tablas son chicas (cientos de filas): se resuelve
+    en Python, donde se puede probar, y la consulta de precios lo repite en SQL.
     """
-    return consulta.outerjoin(Mazo, Mazo.nombre == Wishlist.mazo).where(
-        Wishlist.activa.is_(True),
-        or_(Mazo.activo.is_(None), Mazo.activo.is_(True)),
-    )
+    coleccion = set(session.execute(select(Coleccion.dueno, Coleccion.carta_nombre)).all())
+    filas = session.execute(
+        select(MazoCarta.carta_nombre, Mazo.nombre, Mazo.dueno, MazoCarta.en_mazo, Mazo.activo)
+        .join(Mazo, Mazo.id == MazoCarta.mazo_id)
+        .order_by(Mazo.nombre)
+    ).all()
+    resultado: Dict[str, List[MembresiaCarta]] = {}
+    for carta, mazo, dueno, en_mazo, activo in filas:
+        resultado.setdefault(carta, []).append(
+            MembresiaCarta(mazo, dueno, bool(en_mazo), bool(activo), (dueno, carta) not in coleccion)
+        )
+    return resultado
+
+
+def se_busca(entrada: Wishlist, suyas: Optional[List[MembresiaCarta]]) -> bool:
+    """Si la carta sale a buscarse hoy.
+
+    Su interruptor encendido y, si es de algún mazo, pendiente para alguien.
+    Una carta sin mazos (suelta, o un token) depende solo de su interruptor.
+    Una que salió de todos sus mazos ya no la pide nadie: no se busca.
+    """
+    if not entrada.activa:
+        return False
+    if not suyas:
+        return True
+    return any(m.pendiente for m in suyas)
+
+
+def mazos_de(suyas: Optional[List[MembresiaCarta]]) -> Optional[str]:
+    """Los mazos que la piden ("Urtet · Mazo de Pedro"), o en los que está si ya nadie la pide."""
+    if not suyas:
+        return None
+    nombres = [m.mazo for m in suyas if m.pendiente] or [m.mazo for m in suyas if m.en_mazo]
+    return SEPARADOR_MAZOS.join(nombres) or None
+
+
+def separar_mazos(valor: Optional[str]) -> List[str]:
+    """Lo inverso de `mazos_de`: la columna `Mazo` de la analítica, de vuelta a nombres."""
+    if not isinstance(valor, str) or not valor:
+        return []
+    return [m for m in valor.split(SEPARADOR_MAZOS) if m]
 
 
 def mazos_apagados(session: Session) -> Set[str]:
@@ -51,27 +110,29 @@ def mazos_apagados(session: Session) -> Set[str]:
     return set(session.execute(select(Mazo.nombre).where(Mazo.activo.is_(False))).scalars())
 
 
-def obtener_wishlist_activa(session: Session) -> Dict[str, str]:
-    """Catálogo objetivo como `{nombre de carta: mazo}`, solo las activas.
+def obtener_wishlist_activa(session: Session) -> Dict[str, Optional[str]]:
+    """Catálogo objetivo como `{nombre de carta: mazos que la piden}`, solo lo que se busca.
 
     Devuelve la misma forma que tenía `CARTAS_TARGET`, para que el resto del
     pipeline no distinga si el catálogo vino del código o de la base. Una carta
-    de un mazo apagado no entra aunque ella esté activa.
+    entra si está pendiente para alguien (`se_busca`): comprada por todos los
+    que la necesitan, o con todos sus mazos apagados, no se busca.
     """
-    filas = session.execute(
-        _solo_activas(select(Wishlist.carta_nombre, Wishlist.mazo))
-        .order_by(Wishlist.mazo, Wishlist.carta_nombre)
-    ).all()
+    suyas = membresias(session)
+    filas = session.execute(select(Wishlist).order_by(Wishlist.carta_nombre)).scalars().all()
+    catalogo = {
+        w.carta_nombre: mazos_de(suyas.get(w.carta_nombre))
+        for w in filas if se_busca(w, suyas.get(w.carta_nombre))
+    }
     apagados = mazos_apagados(session)
 
-    if not filas:
+    if not catalogo:
         raise WishlistVacia(
             "No hay cartas activas en `dim_wishlist`. Siembra el catálogo con "
             "`uv run scripts/sembrar_catalogo.py` o reactiva alguna carta o mazo antes "
             "de correr el pipeline."
         )
 
-    catalogo = {nombre: mazo for nombre, mazo in filas}
     detalle = f" Mazos apagados: {', '.join(sorted(apagados))}." if apagados else ""
     logger.info(f"Wishlist cargada desde la BD: {len(catalogo)} cartas activas.{detalle}")
     return catalogo
@@ -94,6 +155,51 @@ def tipos_wishlist(session: Session, nombres: Iterable[str]) -> Dict[str, str]:
     return {nombre: tipos.get(nombre, TIPO_CARTA) for nombre in nombres}
 
 
+def validar_dueno(dueno: Optional[str]) -> str:
+    """El dueño limpio, o el por defecto. La coma separa dueños en la consulta de precios."""
+    dueno = (dueno or "").strip() or DUENO_POR_DEFECTO
+    if "," in dueno:
+        raise ValueError(f"El nombre del dueño no puede llevar coma: '{dueno}'.")
+    return dueno
+
+
+def asegurar_mazo(
+    session: Session, nombre: str, dueno: Optional[str] = None, fuente_url: Optional[str] = None
+) -> Mazo:
+    """El mazo con ese nombre, creándolo si no existe (encendido, del dueño dado).
+
+    Un mazo que ya existe conserva su dueño: dar de alta una carta en "Urtet"
+    no se lo cambia a nadie. La URL se completa si faltaba.
+    """
+    nombre = nombre.strip()
+    if SEPARADOR_MAZOS.strip() in nombre:
+        # Es el separador de la columna `Mazo`: partiría el nombre en dos.
+        raise ValueError(f"El nombre del mazo no puede llevar '{SEPARADOR_MAZOS.strip()}': '{nombre}'.")
+    mazo = session.execute(select(Mazo).where(Mazo.nombre == nombre)).scalar_one_or_none()
+    if mazo is None:
+        mazo = Mazo(nombre=nombre, activo=True, dueno=validar_dueno(dueno), fuente_url=fuente_url)
+        session.add(mazo)
+        session.flush()
+    elif fuente_url and not mazo.fuente_url:
+        mazo.fuente_url = fuente_url
+    return mazo
+
+
+def poner_en_mazo(session: Session, mazo: Mazo, carta_nombre: str, seccion: Optional[str] = None) -> bool:
+    """Deja la carta en el mazo (o la devuelve, si había salido). True si no estaba."""
+    fila = session.execute(
+        select(MazoCarta).where(MazoCarta.mazo_id == mazo.id, MazoCarta.carta_nombre == carta_nombre)
+    ).scalar_one_or_none()
+    if fila is None:
+        session.add(MazoCarta(mazo_id=mazo.id, carta_nombre=carta_nombre, seccion=seccion, en_mazo=True))
+        return True
+    nueva = not fila.en_mazo
+    fila.en_mazo = True
+    if seccion:
+        fila.seccion = seccion
+    return nueva
+
+
 def agregar_a_wishlist(
     session: Session,
     carta_nombre: str,
@@ -101,12 +207,17 @@ def agregar_a_wishlist(
     activa: bool = True,
     tipo: str = TIPO_CARTA,
     generado_por: Optional[str] = None,
+    dueno: Optional[str] = None,
 ) -> Wishlist:
     """Da de alta una carta o token en la wishlist, o la actualiza si ya existe.
 
     El nombre debe ir exactamente como en Scryfall, con ` // ` en las cartas
     dobles y split: con una sola barra no calza con ninguna tienda y la carta
     desaparece del seguimiento en silencio (CLAUDE.md, Catálogo de cartas).
+
+    Con `mazo`, la carta queda **además** en ese mazo (que se crea, del `dueno`
+    dado, si no existía). No sale de los otros: hasta el 2026-11-08 una carta
+    tenía un solo mazo, y darla de alta en otro se lo cambiaba.
 
     Un **token** (`tipo=TIPO_TOKEN`) se guarda con la marca puesta en cada cara,
     como lo nombra Card Kingdom: se puede pasar ``Bird`` o ``Elephant //
@@ -130,22 +241,28 @@ def agregar_a_wishlist(
 
     if entrada is None:
         entrada = Wishlist(
-            carta_nombre=carta_nombre, mazo=mazo, activa=activa,
+            carta_nombre=carta_nombre, activa=activa,
             tipo=tipo, generado_por=generado_por,
         )
         session.add(entrada)
+        session.flush()
     else:
-        entrada.mazo = mazo
         entrada.activa = activa
         entrada.tipo = tipo
         entrada.generado_por = generado_por
+
+    if mazo and mazo.strip():
+        poner_en_mazo(session, asegurar_mazo(session, mazo, dueno), carta_nombre)
 
     session.commit()
     return entrada
 
 
 def desactivar_carta(session: Session, carta_nombre: str) -> bool:
-    """Saca una carta de las próximas corridas sin borrar su historial.
+    """Deja de seguir la carta para todos, sin borrar su historial.
+
+    Para una carta de mazo, "ya la compré" es `marcar_en_coleccion`: apagarla
+    acá la saca también del mazo de cualquier otra persona.
 
     Devuelve False si la carta no estaba en la wishlist.
     """
@@ -161,6 +278,37 @@ def desactivar_carta(session: Session, carta_nombre: str) -> bool:
     session.commit()
     logger.info(f"'{carta_nombre}' desactivada: sale de las próximas corridas.")
     return True
+
+
+def marcar_en_coleccion(session: Session, dueno: str, carta_nombre: str, la_tiene: bool) -> bool:
+    """"Ya la tengo" (o "ya no") de una persona. Devuelve si cambió algo.
+
+    Una copia alcanza para todos los mazos de esa persona; los de otras siguen
+    pidiéndola.
+    """
+    dueno = validar_dueno(dueno)
+    if not session.execute(select(Wishlist.id).where(Wishlist.carta_nombre == carta_nombre)).first():
+        raise ValueError(f"'{carta_nombre}' no está en la wishlist.")
+    fila = session.execute(
+        select(Coleccion).where(Coleccion.dueno == dueno, Coleccion.carta_nombre == carta_nombre)
+    ).scalar_one_or_none()
+    if la_tiene and fila is None:
+        session.add(Coleccion(dueno=dueno, carta_nombre=carta_nombre))
+    elif not la_tiene and fila is not None:
+        session.delete(fila)
+    else:
+        return False
+    session.commit()
+    logger.info(f"'{carta_nombre}' {'en' if la_tiene else 'fuera de'} la colección de {dueno}.")
+    return True
+
+
+def coleccion_de(session: Session) -> Dict[str, Set[str]]:
+    """`{carta: dueños que ya la tienen}`."""
+    resultado: Dict[str, Set[str]] = {}
+    for dueno, carta in session.execute(select(Coleccion.dueno, Coleccion.carta_nombre)).all():
+        resultado.setdefault(carta, set()).add(dueno)
+    return resultado
 
 
 def aplicar_cambios_activa(
@@ -192,10 +340,10 @@ def aplicar_cambios_activa(
 
         if campos["activa"]:
             # Reactivar es un alta sobre una fila que ya existe: hay que
-            # devolverle su mazo, tipo y origen, porque `agregar_a_wishlist`
-            # los reescribe.
+            # devolverle su tipo y origen, porque `agregar_a_wishlist` los
+            # reescribe. Sus mazos no se tocan.
             agregar_a_wishlist(
-                session, nombre, fila.get("mazo") or None, activa=True,
+                session, nombre, None, activa=True,
                 tipo=fila.get("tipo") or TIPO_CARTA,
                 generado_por=fila.get("generado_por") or None,
             )
@@ -208,61 +356,79 @@ def aplicar_cambios_activa(
 
 
 def listar_wishlist(session: Session, solo_activas: bool = False) -> List[Wishlist]:
-    """Wishlist completa (o solo las activas): cartas por mazo y nombre, tokens al final.
+    """Wishlist completa (o solo lo que se busca): cartas por nombre, tokens al final.
 
-    `solo_activas` descuenta también las cartas de un mazo apagado.
+    `solo_activas` es `se_busca`: descuenta lo que ya no pide ningún mazo
+    (comprado por todos, mazos apagados o fuera de todos sus mazos).
     """
-    consulta = select(Wishlist).order_by(Wishlist.tipo, Wishlist.mazo, Wishlist.carta_nombre)
+    filas = list(session.execute(select(Wishlist).order_by(Wishlist.tipo, Wishlist.carta_nombre)).scalars().all())
     if solo_activas:
-        consulta = _solo_activas(consulta)
-    return list(session.execute(consulta).scalars().all())
+        suyas = membresias(session)
+        filas = [w for w in filas if se_busca(w, suyas.get(w.carta_nombre))]
+    return filas
 
 
 def listar_mazos(session: Session) -> List[Dict[str, Any]]:
-    """Los mazos que tienen cartas en la wishlist, con su interruptor y sus cuentas.
+    """Los mazos, con su dueño, su interruptor y sus cuentas.
 
-    `activas` cuenta las cartas encendidas una por una, sin mirar el mazo: es
-    lo que vuelve a buscarse si se enciende.
+    `cartas` son las que están en el mazo; `pendientes`, las que su dueño
+    todavía no tiene (lo que vuelve a buscarse si se enciende); `salieron`, las
+    que salieron al volver a importarlo.
     """
-    filas = session.execute(
-        select(
-            Wishlist.mazo,
-            func.count(Wishlist.id),
-            func.sum(case((Wishlist.activa.is_(True), 1), else_=0)),
-        )
-        .where(Wishlist.mazo.is_not(None), Wishlist.mazo != "")
-        .group_by(Wishlist.mazo)
-        .order_by(Wishlist.mazo)
-    ).all()
-    apagados = mazos_apagados(session)
+    suyas = membresias(session)
+    cuentas: Dict[str, Dict[str, int]] = {}
+    for lista in suyas.values():
+        for m in lista:
+            c = cuentas.setdefault(m.mazo, {"cartas": 0, "pendientes": 0, "salieron": 0})
+            if m.en_mazo:
+                c["cartas"] += 1
+                # Sin mirar el interruptor del mazo: es lo que pediría encendido.
+                c["pendientes"] += int(m.falta)
+            else:
+                c["salieron"] += 1
+    mazos = session.execute(select(Mazo).order_by(Mazo.dueno, Mazo.nombre)).scalars().all()
     return [
-        {"nombre": mazo, "activo": mazo not in apagados, "cartas": int(cartas), "activas": int(activas or 0)}
-        for mazo, cartas, activas in filas
+        {
+            "nombre": m.nombre, "dueno": m.dueno, "activo": bool(m.activo), "fuente_url": m.fuente_url,
+            **cuentas.get(m.nombre, {"cartas": 0, "pendientes": 0, "salieron": 0}),
+        }
+        for m in mazos
     ]
+
+
+def listar_duenos(session: Session) -> List[str]:
+    """Las personas con algún mazo o alguna carta en su colección; el dueño por defecto primero."""
+    duenos = set(session.execute(select(Mazo.dueno)).scalars()) | set(session.execute(select(Coleccion.dueno)).scalars())
+    duenos.add(DUENO_POR_DEFECTO)
+    return sorted(duenos, key=lambda d: (d != DUENO_POR_DEFECTO, d.lower()))
 
 
 def cambiar_mazo_activo(session: Session, nombre: str, activo: bool) -> int:
     """Enciende o apaga un mazo entero. Devuelve cuántas cartas tiene.
 
-    No toca el `activa` de sus cartas: apagado y vuelto a encender, cada carta
-    queda como estaba (la ya comprada sigue apagada). Levanta `ValueError` si
-    ninguna carta de la wishlist es de ese mazo, para que un nombre mal escrito
-    no deje una fila huérfana que apague un mazo que todavía no existe.
+    No toca nada de sus cartas: apagado y vuelto a encender, cada carta queda
+    como estaba (la ya comprada sigue comprada). Levanta `ValueError` si el
+    mazo no existe.
     """
-    cartas = session.execute(
-        select(func.count(Wishlist.id)).where(Wishlist.mazo == nombre)
-    ).scalar_one()
-    if not cartas:
-        raise ValueError(f"Ninguna carta de la wishlist es del mazo '{nombre}'.")
-
     fila = session.execute(select(Mazo).where(Mazo.nombre == nombre)).scalar_one_or_none()
     if fila is None:
-        session.add(Mazo(nombre=nombre, activo=activo))
-    else:
-        fila.activo = activo
+        raise ValueError(f"No hay ningún mazo '{nombre}'.")
+    cartas = session.execute(
+        select(func.count(MazoCarta.id)).where(MazoCarta.mazo_id == fila.id, MazoCarta.en_mazo.is_(True))
+    ).scalar_one()
+    fila.activo = activo
     session.commit()
     logger.info(
         f"Mazo '{nombre}' {'encendido' if activo else 'apagado'}: "
         f"{cartas} carta(s) {'vuelven a' if activo else 'dejan de'} buscarse."
     )
     return int(cartas)
+
+
+def cambiar_dueno_mazo(session: Session, nombre: str, dueno: str) -> None:
+    """De quién es un mazo. Lo que esa persona ya tiene deja de pedirse por él."""
+    fila = session.execute(select(Mazo).where(Mazo.nombre == nombre)).scalar_one_or_none()
+    if fila is None:
+        raise ValueError(f"No hay ningún mazo '{nombre}'.")
+    fila.dueno = validar_dueno(dueno)
+    session.commit()

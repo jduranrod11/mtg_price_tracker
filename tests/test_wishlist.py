@@ -15,10 +15,14 @@ from src.db.wishlist import (
     WishlistVacia,
     agregar_a_wishlist,
     aplicar_cambios_activa,
+    cambiar_dueno_mazo,
     cambiar_mazo_activo,
     desactivar_carta,
+    listar_duenos,
     listar_mazos,
     listar_wishlist,
+    marcar_en_coleccion,
+    membresias,
     obtener_wishlist_activa,
     tipos_wishlist,
 )
@@ -72,12 +76,14 @@ def test_desactivar_una_carta_ausente_no_revienta(session):
     assert desactivar_carta(session, "Carta Que No Existe") is False
 
 
-def test_reagregar_actualiza_el_mazo_sin_duplicar(session):
+def test_agregarla_a_otro_mazo_la_deja_en_los_dos_sin_duplicar(session):
+    """Hasta el 2026-11-08 una carta tenía UN mazo, y darla de alta en otro se lo
+    cambiaba: se perdía que el primero también la necesitaba."""
     agregar_a_wishlist(session, "Solemn Simulacrum", "Zhulodok, Void Gorger")
     agregar_a_wishlist(session, "Solemn Simulacrum", "Otro Mazo")
 
     assert session.query(Wishlist).count() == 1
-    assert obtener_wishlist_activa(session) == {"Solemn Simulacrum": "Otro Mazo"}
+    assert obtener_wishlist_activa(session) == {"Solemn Simulacrum": "Otro Mazo · Zhulodok, Void Gorger"}
 
 
 def test_reactivar_una_carta_desactivada(session):
@@ -107,9 +113,8 @@ def test_un_token_se_guarda_con_la_marca_y_sin_mazo(session):
         session, "Bird", "Un Mazo", tipo=TIPO_TOKEN, generado_por="Swan Song"
     )
 
-    assert (entrada.carta_nombre, entrada.tipo, entrada.mazo, entrada.generado_por) == (
-        "Bird Token", "token", None, "Swan Song"
-    )
+    assert (entrada.carta_nombre, entrada.tipo, entrada.generado_por) == ("Bird Token", "token", "Swan Song")
+    assert membresias(session) == {}
     assert obtener_wishlist_activa(session) == {"Bird Token": None}
 
 
@@ -162,7 +167,8 @@ def test_reactivar_un_token_desde_la_grilla_conserva_tipo_y_origen(session):
     aplicar_cambios_activa(session, {0: {"activa": True}}, filas)
 
     fila = session.query(Wishlist).filter_by(carta_nombre="Bird Token").one()
-    assert (fila.activa, fila.tipo, fila.generado_por, fila.mazo) == (True, "token", "Swan Song", None)
+    assert (fila.activa, fila.tipo, fila.generado_por) == (True, "token", "Swan Song")
+    assert membresias(session) == {}
 
 
 def test_los_tokens_se_listan_despues_de_las_cartas(session):
@@ -180,7 +186,6 @@ def _grilla(session) -> list:
         {
             "id": f.id,
             "carta_nombre": f.carta_nombre,
-            "mazo": f.mazo or "",
             "activa": bool(f.activa),
         }
         for f in listar_wishlist(session)
@@ -200,7 +205,7 @@ def test_desactivar_desde_la_grilla_afecta_a_la_carta_de_esa_fila(session):
         agregar_a_wishlist(session, nombre, "Mazo Test")
 
     filas = _grilla(session)
-    # `listar_wishlist` ordena por mazo y nombre: la posición 1 es "Bbb Carta".
+    # `listar_wishlist` ordena por tipo y nombre: la posición 1 es "Bbb Carta".
     activadas, desactivadas = aplicar_cambios_activa(
         session, {1: {"activa": False}}, filas
     )
@@ -210,17 +215,15 @@ def test_desactivar_desde_la_grilla_afecta_a_la_carta_de_esa_fila(session):
     assert estados == {"Aaa Carta": True, "Bbb Carta": False, "Ccc Carta": True}
 
 
-def test_reactivar_desde_la_grilla_conserva_el_mazo(session):
-    """`agregar_a_wishlist` reescribe el mazo, así que la reactivación tiene
-    que devolverle el que ya tenía en vez de dejarlo en NULL."""
+def test_reactivar_desde_la_grilla_conserva_sus_mazos(session):
     agregar_a_wishlist(session, "Defile", "Sheoldred, the Apocalypse", activa=False)
 
     filas = _grilla(session)
     activadas, _ = aplicar_cambios_activa(session, {0: {"activa": True}}, filas)
 
     assert activadas == ["Defile"]
-    fila = session.query(Wishlist).one()
-    assert (fila.activa, fila.mazo) == (True, "Sheoldred, the Apocalypse")
+    assert session.query(Wishlist).one().activa is True
+    assert [m.mazo for m in membresias(session)["Defile"]] == ["Sheoldred, the Apocalypse"]
 
 
 def test_varias_filas_editadas_en_un_solo_guardado(session):
@@ -248,7 +251,7 @@ def test_una_edicion_de_otra_columna_se_ignora(session):
     )
 
     assert (activadas, desactivadas) == ([], [])
-    assert session.query(Wishlist).one().mazo == "Sheoldred, the Apocalypse"
+    assert [m.mazo for m in membresias(session)["Defile"]] == ["Sheoldred, the Apocalypse"]
 
 
 def test_la_grilla_filtrada_mapea_contra_las_filas_visibles(session):
@@ -294,9 +297,9 @@ def test_apagar_un_mazo_saca_todas_sus_cartas_de_la_corrida(session):
 
 def test_encender_el_mazo_no_revive_la_carta_ya_comprada(session):
     """Por eso el mazo es un flag aparte: escribirlo sobre las cartas borraba el
-    "ya la compré" de las que se habían apagado una por una."""
+    "ya la compré" de las que se habían marcado una por una."""
     _dos_mazos(session)
-    desactivar_carta(session, "Defile")
+    marcar_en_coleccion(session, "Yo", "Defile", True)
 
     cambiar_mazo_activo(session, SHEOLDRED, False)
     cambiar_mazo_activo(session, SHEOLDRED, True)
@@ -313,7 +316,7 @@ def test_todos_los_mazos_apagados_equivale_a_wishlist_vacia(session):
         obtener_wishlist_activa(session)
 
 
-def test_un_mazo_sin_cartas_no_se_puede_apagar(session):
+def test_un_mazo_que_no_existe_no_se_puede_apagar(session):
     """Un nombre mal escrito no deja una fila que apague un mazo futuro."""
     agregar_a_wishlist(session, "Defile", SHEOLDRED)
 
@@ -323,10 +326,95 @@ def test_un_mazo_sin_cartas_no_se_puede_apagar(session):
 
 def test_listar_mazos_cuenta_sus_cartas_y_dice_si_esta_encendido(session):
     _dos_mazos(session)
-    desactivar_carta(session, "Defile")
+    marcar_en_coleccion(session, "Yo", "Defile", True)
     cambiar_mazo_activo(session, SQUIRREL, False)
 
+    comun = {"dueno": "Yo", "fuente_url": None, "salieron": 0}
     assert listar_mazos(session) == [
-        {"nombre": SHEOLDRED, "activo": True, "cartas": 2, "activas": 1},
-        {"nombre": SQUIRREL, "activo": False, "cartas": 1, "activas": 1},
+        {"nombre": SHEOLDRED, "activo": True, "cartas": 2, "pendientes": 1, **comun},
+        # Apagado igual dice lo que pediría encendido.
+        {"nombre": SQUIRREL, "activo": False, "cartas": 1, "pendientes": 1, **comun},
     ]
+
+
+# ---------- Mazos de varias personas (2026-11-08) ----------
+
+PEDRO = "Mazo de Pedro"
+
+
+def _mio_y_de_pedro(session) -> None:
+    """Sol Ring en un mazo mío y en uno de Pedro; Skullclamp solo en el mío."""
+    agregar_a_wishlist(session, "Sol Ring", SHEOLDRED)
+    agregar_a_wishlist(session, "Skullclamp", SHEOLDRED)
+    agregar_a_wishlist(session, "Sol Ring", PEDRO, dueno="Pedro")
+
+
+def test_una_carta_en_dos_mazos_sabe_que_la_necesitan_los_dos(session):
+    """El problema que lo motivó: al importar el mazo de un amigo, las cartas
+    repetidas quedaban con el mío y se perdía que él también las necesitaba."""
+    _mio_y_de_pedro(session)
+
+    sol_ring = membresias(session)["Sol Ring"]
+    assert [(m.mazo, m.dueno, m.pendiente) for m in sol_ring] == [
+        (PEDRO, "Pedro", True), (SHEOLDRED, "Yo", True),
+    ]
+    assert listar_duenos(session) == ["Yo", "Pedro"]
+
+
+def test_comprar_mi_copia_no_apaga_la_que_necesita_pedro(session):
+    _mio_y_de_pedro(session)
+
+    marcar_en_coleccion(session, "Yo", "Sol Ring", True)
+
+    # Se sigue buscando: Pedro todavía no la tiene.
+    assert obtener_wishlist_activa(session)["Sol Ring"] == PEDRO
+    sol_ring = {m.dueno: m.pendiente for m in membresias(session)["Sol Ring"]}
+    assert sol_ring == {"Yo": False, "Pedro": True}
+
+    # Cuando Pedro también la tiene, deja de buscarse.
+    marcar_en_coleccion(session, "Pedro", "Sol Ring", True)
+    assert "Sol Ring" not in obtener_wishlist_activa(session)
+    assert "Skullclamp" in obtener_wishlist_activa(session)
+
+
+def test_una_copia_alcanza_para_todos_los_mazos_de_una_persona(session):
+    """Decisión del usuario: la carta se mueve entre mazos."""
+    agregar_a_wishlist(session, "Sol Ring", SHEOLDRED)
+    agregar_a_wishlist(session, "Sol Ring", SQUIRREL)
+
+    marcar_en_coleccion(session, "Yo", "Sol Ring", True)
+
+    with pytest.raises(WishlistVacia):
+        obtener_wishlist_activa(session)
+
+
+def test_la_coleccion_se_puede_deshacer_y_no_duplica(session):
+    _mio_y_de_pedro(session)
+    assert marcar_en_coleccion(session, "Yo", "Skullclamp", True) is True
+    assert marcar_en_coleccion(session, "Yo", "Skullclamp", True) is False
+    assert "Skullclamp" not in obtener_wishlist_activa(session)
+    assert marcar_en_coleccion(session, "Yo", "Skullclamp", False) is True
+    assert "Skullclamp" in obtener_wishlist_activa(session)
+
+
+def test_el_dueno_de_un_mazo_decide_de_quien_es_la_necesidad(session):
+    _mio_y_de_pedro(session)
+    marcar_en_coleccion(session, "Yo", "Skullclamp", True)
+
+    # El mazo de Sheoldred pasa a ser de Pedro: él no tiene Skullclamp.
+    cambiar_dueno_mazo(session, SHEOLDRED, "Pedro")
+
+    assert "Skullclamp" in obtener_wishlist_activa(session)
+
+
+def test_un_dueno_con_coma_se_rechaza(session):
+    """La consulta de precios separa a los dueños con coma."""
+    with pytest.raises(ValueError):
+        agregar_a_wishlist(session, "Sol Ring", PEDRO, dueno="Pedro, Juan")
+
+
+def test_apagar_la_carta_la_saca_para_todos(session):
+    """`activa` sigue siendo "no la sigo": para cualquier persona."""
+    _mio_y_de_pedro(session)
+    desactivar_carta(session, "Sol Ring")
+    assert "Sol Ring" not in obtener_wishlist_activa(session)

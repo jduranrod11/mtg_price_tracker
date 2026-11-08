@@ -30,8 +30,10 @@ paths:
   la app web lee mientras el pipeline escribe desde otro proceso, que es el patrón exacto para
   el que existe WAL— y un `busy_timeout` de 30 s, porque el default de 5 s es corto para el
   INSERT masivo del final de la corrida.
-* Tablas de **configuración**, fuera de la estrella: `dim_wishlist` (qué cartas se buscan),
-  `dim_mazo` (qué mazos de la wishlist están encendidos),
+* Tablas de **configuración**, fuera de la estrella: `dim_wishlist` (qué cartas se siguen),
+  `dim_mazo` (los mazos: dueño, origen e interruptor), `dim_mazo_carta` (qué cartas trae cada
+  mazo; una carta puede estar en varios) y `dim_coleccion` (qué cartas ya tiene cada persona),
+  ver `catalogo.md`,
   `dim_tasa_cambio` (historial de la tasa CLP/USD por fecha de vigencia),
   `dim_tienda_entrega` (cómo llega la carta y cuánto cuesta, una fila por modalidad),
   `dim_token_impresion` (qué impresiones son el token buscado), `dim_oferta_excluida`

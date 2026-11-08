@@ -77,7 +77,10 @@ export interface Pase {
 export interface CartaCarrito {
   carta: string
   tipo: 'carta' | 'token'
+  // Los mazos que la piden ("Urtet · Mazo de Pedro").
   mazo: string | null
+  // A quiénes les falta, separados por coma ("Yo,Pedro"): con dos o más es compartida.
+  necesitan?: string | null
   generado_por: string | null
   activa: number | null
   tienda: string

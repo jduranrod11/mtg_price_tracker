@@ -46,6 +46,11 @@ export function InsigniaWhatsapp({ marca }: { marca: MarcaWhatsapp | undefined }
 
 type Columna = 'dolar_efectivo' | 'precio_total' | 'carta' | 'vs_minimo' | 'ck_usd'
 
+// A quiénes les falta la carta: la API los manda separados por coma ("Yo,Pedro").
+export function personas(necesitan: string | null | undefined): string[] {
+  return (necesitan ?? '').split(',').map((p) => p.trim()).filter(Boolean)
+}
+
 function comparar(a: number | string | null, b: number | string | null, asc: boolean): number {
   // Los vacíos siempre al final, ordene como ordene: una carta sin referencia
   // de Card Kingdom no es "la de peor Dólar Efectivo", es una que no se mide.
@@ -175,6 +180,11 @@ export function TablaCarrito({ cartas, tasa, alElegir, seleccionada, whatsapp }:
                   <span className="truncate font-medium">{c.carta}</span>
                   {c.tipo === 'token' && <Insignia tono="info">token</Insignia>}
                   {!c.activa && <Insignia>inactiva</Insignia>}
+                  {personas(c.necesitan).length > 1 && (
+                    <Insignia tono="medio" title={`Le falta a ${personas(c.necesitan).join(' y ')}: hay que comprar una por persona, o avisar.`}>
+                      compartida
+                    </Insignia>
+                  )}
                 </div>
                 <p className="truncate text-xs text-tenue">{c.ficha || c.mazo || c.generado_por || '—'}</p>
               </td>

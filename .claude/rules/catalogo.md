@@ -19,22 +19,60 @@ paths:
 # Catálogo: wishlist, mazos e identidad de tokens
 
 ## Catálogo de cartas y convenciones de nombres
-El catálogo objetivo vive en la tabla **`dim_wishlist`** (`carta_nombre`, `mazo`, `activa`), no
+El catálogo objetivo vive en la tabla **`dim_wishlist`** (`carta_nombre`, `activa`, `tipo`), no
 en el código: el pipeline la lee al arrancar con `obtener_wishlist_activa()` y aborta con
-`WishlistVacia` si no hay ninguna carta activa. Se administra con `src.db.agregar_a_wishlist()`
-y `src.db.desactivar_carta()`; `scripts/sembrar_catalogo.py` deja el catálogo inicial de 117
-cartas y es idempotente.
+`WishlistVacia` si no hay ninguna carta que buscar. Se administra con `src.db.agregar_a_wishlist()`,
+`desactivar_carta()` y `marcar_en_coleccion()`; `scripts/sembrar_catalogo.py` deja el catálogo
+inicial de 117 cartas y es idempotente.
+
+### Mazos de varias personas (2026-11-08)
+
+Una carta puede estar en **varios mazos, de varias personas**. Hasta esa fecha cada carta tenía
+UN mazo (`dim_wishlist.mazo`) y su `activa` mezclaba "ya la compré" con "ya no la sigo": al
+importar el mazo de un amigo, las cartas repetidas se quedaban con el tuyo y se perdía que él
+también las necesitaba. El modelo separa tres cosas:
+
+| Tabla | Dice |
+|---|---|
+| `dim_mazo` | El mazo: nombre (único), **dueño** (una etiqueta, "Yo" por defecto; la app no tiene cuentas), `fuente_url` de Moxfield/Archidekt e interruptor |
+| `dim_mazo_carta` | Qué cartas trae cada mazo, con su sección; `en_mazo` falso es "salió del mazo" |
+| `dim_coleccion` | Qué cartas ya tiene cada persona: el "ya la compré" |
+
+* **Una carta está pendiente para una persona** si está en algún mazo encendido suyo y no está
+  en su colección. **Se busca** (`se_busca`) si su interruptor está encendido y está pendiente
+  para alguien; una carta sin mazos (suelta) o un token depende solo de su interruptor, y una
+  que salió de todos sus mazos ya no la pide nadie. La consulta de precios repite la regla en
+  SQL (`Membresias` / `MazosPorCarta`): las dos tienen que coincidir.
+* **Una copia por persona alcanza para todos sus mazos** (decisión del usuario: la carta se
+  mueve entre mazos). Por eso la colección es de la persona, no del mazo; y no es de la carta,
+  porque eso era lo que fallaba: comprar tu Sol Ring apagaba el que necesita el mazo de un amigo.
+* **Por ahora es trazabilidad, no un carrito por persona** (decisión del usuario): el carrito y
+  el optimizador siguen comprando una copia por carta. La analítica expone `Mazo` (los mazos que
+  la piden, unidos por ` · `) y `Necesitan` (a quiénes les falta, por coma); con dos o más
+  personas la carta se marca **compartida** en Comprar y en Ajustes, para comprar una por cada
+  una o avisar. Si eso no alcanza, el paso siguiente es un carrito por persona.
+* El filtro por mazo de Comprar trae la carta si **alguno** de sus mazos está elegido. Por eso
+  un nombre de mazo no puede llevar ` · ` ni un dueño una coma: son los separadores.
+* `activa` quedó como "seguir la carta", para todos. Desactivarla la saca también del mazo de
+  cualquier otra persona; "ya la tengo" es la colección (*Ajustes → Wishlist*, un botón por
+  persona en cada carta).
+* La migración (`b7e4c2d9f150`) convirtió cada `mazo` en un mazo de "Yo" y cada carta de mazo
+  desactivada en una carta de la colección de "Yo", reactivada. Medido sobre la base real: busca
+  exactamente las mismas 119 cartas que antes, y el downgrade vuelve al estado anterior. Borra la
+  columna con `ALTER TABLE ... DROP COLUMN` y no con `batch_alter_table`: reconstruir
+  `dim_wishlist` choca con las claves foráneas que ahora le apuntan. Cualquier migración futura
+  que reconstruya `dim_wishlist` tiene el mismo problema.
 
 `dim_wishlist` es configuración, no dimensión de hechos: `fact_precios` sigue apuntando a
 `dim_cartas`, que conserva cartas ya retiradas de la wishlist pero con historial de precios
 (por eso `dim_cartas` tiene más filas que la wishlist). Desactivar una carta la saca de las
 próximas corridas sin tocar su historial.
 
-**Desactivar es también "ya la compré": la carta deja de ofrecerse para comprar al instante.**
-Sacarla de las próximas corridas no alcanzaba, porque el snapshot vigente de cada tienda es
-su última corrida sana y puede ser de antes de desactivarla. La consulta de precios expone
-`Activa` (`COALESCE(w.activa, 0)`: una carta sin fila en la wishlist tampoco se busca) y
-`solo_activas()` filtra con eso. Es configuración y no historial, como la tasa o la entrega.
+**Lo que ya no se busca deja de ofrecerse para comprar al instante** (comprada por todos los
+que la necesitan, o desactivada). Sacarla de las próximas corridas no alcanzaba, porque el
+snapshot vigente de cada tienda es su última corrida sana y puede ser de antes. La consulta de
+precios expone `Activa` (la regla de `se_busca`; una carta sin fila en la wishlist tampoco se
+busca) y `solo_activas()` filtra con eso. Es configuración y no historial, como la tasa o la entrega.
 * **Filtran:** el Análisis de Mercado entero, **Top 5 incluido** (interruptor *Incluir cartas
   inactivas* en la barra lateral, apagado por defecto), el carrito, el optimizador, el reporte
   y las alertas.
@@ -51,15 +89,13 @@ Wishlist → Mazos*. Una carta se busca y se ofrece si **su fila y su mazo** est
 consulta de precios cruzan con `dim_mazo`, así que lo respetan el pipeline, el carrito, el
 optimizador, el reporte, las alertas y el conteo de cartas activas. Decisiones:
 * **Es un flag aparte y no un "desactivar todas sus cartas"**, porque dicen cosas distintas:
-  `dim_wishlist.activa` es "ya la compré" y el mazo es "este mazo no me importa por ahora".
-  Escribirlo sobre las cartas borraba lo primero, y al encender el mazo las ya compradas
-  volvían a ofrecerse. Encendido de nuevo, cada carta queda como estaba.
-* **Un mazo sin fila está encendido**: la fila nace al apagarlo por primera vez
-  (`cambiar_mazo_activo`), así que dar de alta una carta con un mazo nuevo no pide nada más.
-  Apagar un nombre que no tiene cartas es un error, no una fila huérfana.
-* El mazo se reconoce por el texto de `dim_wishlist.mazo`, como ya se agrupaba. Los tokens
-  no tienen mazo y no los alcanza.
-* Una carta dada de alta en un mazo apagado queda activa pero no se busca, y la app lo avisa.
+  "ya la compré" es de la persona (`dim_coleccion`) y el mazo es "este mazo no me importa por
+  ahora". Encendido de nuevo, cada carta queda como estaba.
+* Desde el 2026-11-08 todo mazo tiene fila (es la entidad): darlo de alta con una carta lo crea
+  encendido. Apagar un nombre que no existe es un error, no una fila huérfana. Los tokens no
+  tienen mazo y no los alcanza.
+* Una carta dada de alta en un mazo apagado, o que su dueño ya tiene, no se busca, y la app lo
+  avisa.
 * No hay selección de mazos por corrida (como `--tienda`). Si hiciera falta, la cobertura ya
   se mide como razón sobre las cartas buscadas: acotar la lista no haría ver degradada a una
   tienda.
@@ -151,8 +187,15 @@ lista pegada (`1 Sol Ring (CMM) 379`, con encabezados `Commander` / `Sideboard` 
 secciones: comandante, mazo principal, sideboard y considerando (maybeboard). Por defecto
 se importan las dos primeras (`SECCIONES_POR_DEFECTO`); la sección *Importar un mazo
 completo* de Administración deja elegir. Reglas que conviene no deshacer:
-* **Una carta que ya estaba no se toca**: conserva su mazo y su `activa`. Importar un segundo
-  mazo que comparte cartas con el primero no se las roba.
+* **Una carta que ya estaba queda también en este mazo** (2026-11-08; antes se dejaba con el
+  suyo para no "robársela", y se perdía que el mazo nuevo la necesitaba). No se toca su
+  `activa`: si está apagada para todos, el resultado lo dice. Se elige el **dueño** del mazo, y
+  el resultado avisa las cartas que **también le faltan a otra persona**.
+* **Volver a importar sincroniza**: el mazo se reconoce por su URL (o por su nombre, si no
+  tiene; así los mazos de antes de la migración se vinculan al importarlos una vez). Lo nuevo
+  entra, lo que volvió recupera su lugar y lo que ya no está queda `en_mazo` falso, sin
+  borrarse. Un mazo del mismo nombre que viene de **otra** URL es otro mazo
+  (`MazoEnConflicto`, 409): se pide otro nombre en vez de mezclar las cartas.
 * **Las tierras básicas se omiten** (`TIERRAS_BASICAS`): no se rastrean.
 * La wishlist es por nombre: una carta repetida dentro del mazo entra una vez.
 * En Archidekt una carta sin categoría es del mazo principal; `Commander`, `Sideboard` y
@@ -183,7 +226,7 @@ completo* de Administración deja elegir. Reglas que conviene no deshacer:
 
 | Ruta | Rol |
 |---|---|
-| `src/db/wishlist.py` | Catálogo objetivo: lectura y administración de `dim_wishlist` y del interruptor por mazo (`dim_mazo`) |
+| `src/db/wishlist.py` | Catálogo objetivo: `dim_wishlist`, los mazos (`dim_mazo`, `dim_mazo_carta`), la colección de cada persona (`dim_coleccion`) y la regla de qué se busca (`se_busca`) |
 | `scripts/sembrar_catalogo.py` | Siembra inicial de wishlist, tiendas y tasa (idempotente) |
 | `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones |
 | `src/identidad_tokens.py` | Quién es cada token según Scryfall y en qué impresiones existe |

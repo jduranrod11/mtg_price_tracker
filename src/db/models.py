@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import declarative_base, relationship
@@ -190,7 +191,8 @@ class Wishlist(Base):
     __tablename__ = 'dim_wishlist'
     id = Column(Integer, primary_key=True, autoincrement=True)
     carta_nombre = Column(String, unique=True, nullable=False)
-    mazo = Column(String, nullable=True)
+    # A qué mazos pertenece ya no vive acá sino en `dim_mazo_carta` (2026-11-08):
+    # una carta puede estar en varios mazos, de varias personas.
     # carta | token (los emblemas son tokens). Ver `src/db/wishlist.py`.
     tipo = Column(String, nullable=False, default="carta", server_default=text("'carta'"))
     # Solo para tokens: qué cartas lo generan. Texto libre, informativo… salvo
@@ -211,25 +213,26 @@ class Wishlist(Base):
     # que los separa, y el set padre del token es el de la carta: con esto la
     # analítica deja de aceptar el padre fuera de Card Kingdom.
     token_homonimo = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    # Seguir o no la carta, para todos. Desde el 2026-11-08 "ya la compré" de una
+    # carta de mazo es de la persona (`dim_coleccion`), no de la carta: comprar tu
+    # Sol Ring no apaga el que necesita el mazo de un amigo. Para una carta
+    # suelta (sin mazo) o un token, sigue siendo el único interruptor.
     # server_default además del default de Python: así una fila insertada con
     # SQL directo (seed, consola de sqlite) tampoco queda con `activa` en NULL.
     activa = Column(Boolean, nullable=False, default=True, server_default=text("1"))
 
 
 class Mazo(Base):
-    """Interruptor de un mazo entero de la wishlist: apagarlo saca todas sus cartas.
+    """Un mazo: su nombre, su dueño, de dónde se importó y su interruptor.
 
-    Es un flag aparte y no un "desactivar todas sus cartas" en lote porque las
-    dos cosas dicen algo distinto: `dim_wishlist.activa` es "esta ya la compré"
-    o "esta ya no la busco", y apagar el mazo es "este mazo no me importa por
-    ahora". Escribirlo sobre las cartas borraba lo primero: al volver a
-    encender el mazo, las ya compradas habrían vuelto a ofrecerse.
+    Hasta el 2026-11-08 era solo el interruptor de un nombre de `dim_wishlist.mazo`;
+    ahora es la entidad, y sus cartas están en `dim_mazo_carta`.
 
-    Una carta se busca si su fila está activa **y** su mazo también. Un mazo
-    **sin fila** está encendido: la fila nace la primera vez que se apaga, así
-    que dar de alta una carta con un mazo nuevo no exige crear nada. Se
-    reconoce por el texto de `dim_wishlist.mazo`, que es como ya se agrupaba.
-    Los tokens no tienen mazo y no los alcanza.
+    El interruptor es un flag aparte y no un "desactivar todas sus cartas" en
+    lote porque dicen algo distinto: "ya la compré" es de la persona
+    (`dim_coleccion`) y apagar el mazo es "este mazo no me importa por ahora".
+    Encendido de nuevo, cada carta queda como estaba. Los tokens no tienen mazo
+    y no los alcanza.
 
     Como `dim_tiendas.activa`, es configuración y no historial: apagarlo saca
     sus cartas también del carrito armado con corridas ya cargadas.
@@ -238,6 +241,53 @@ class Mazo(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     nombre = Column(String, unique=True, nullable=False)
     activo = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+    # De quién es (2026-11-08). Es una etiqueta, no un usuario: la app no tiene
+    # cuentas. Decide de quién es la necesidad: una carta está pendiente para
+    # el dueño de cada mazo que la trae, hasta que esté en SU colección.
+    dueno = Column(String, nullable=False, default="Yo", server_default=text("'Yo'"))
+    # De dónde se importó (Moxfield, Archidekt): volver a importar desde la
+    # misma URL sincroniza el mazo en vez de crear otro.
+    fuente_url = Column(String, nullable=True)
+
+
+class MazoCarta(Base):
+    """Qué cartas trae cada mazo: la relación muchos a muchos con la wishlist.
+
+    Hasta el 2026-11-08 cada carta tenía UN mazo (`dim_wishlist.mazo`), y al
+    importar el mazo de un amigo las cartas que ya estaban quedaban con el tuyo:
+    se perdía que él también las necesitaba. Con esta tabla una carta está en
+    todos los mazos que la traen.
+
+    `en_mazo` en falso es "salió del mazo" al volver a importarlo: deja de
+    pedirse por ese mazo, pero la fila queda y, si la carta vuelve, vuelve con
+    ella. No se borra porque el mazo de Moxfield cambia seguido y la historia
+    de qué se sacó también sirve.
+    """
+    __tablename__ = 'dim_mazo_carta'
+    __table_args__ = (UniqueConstraint('mazo_id', 'carta_nombre', name='uq_mazo_carta'),)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    mazo_id = Column(Integer, ForeignKey('dim_mazo.id', ondelete='CASCADE'), nullable=False)
+    carta_nombre = Column(String, ForeignKey('dim_wishlist.carta_nombre'), nullable=False, index=True)
+    # comandante | principal | sideboard | considerando (`src/mazos.py`); None si
+    # entró a mano o es de antes de esta tabla.
+    seccion = Column(String, nullable=True)
+    en_mazo = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+
+
+class Coleccion(Base):
+    """Qué cartas ya tiene cada persona: el "ya la compré" de una carta de mazo.
+
+    Es de la persona y no del mazo porque una copia alcanza para todos sus
+    mazos (decisión del usuario, 2026-11-08: la carta se mueve entre mazos). Y no
+    es de la carta porque eso era lo que fallaba: comprar tu copia apagaba la
+    necesidad del mazo de un amigo.
+    """
+    __tablename__ = 'dim_coleccion'
+    __table_args__ = (UniqueConstraint('dueno', 'carta_nombre', name='uq_coleccion'),)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    dueno = Column(String, nullable=False)
+    carta_nombre = Column(String, ForeignKey('dim_wishlist.carta_nombre'), nullable=False)
+    desde_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class TokenImpresion(Base):

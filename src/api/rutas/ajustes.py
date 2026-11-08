@@ -18,6 +18,7 @@ configuración, no historial), así que cada escritura invalida el caché.
 """
 
 import re
+from dataclasses import asdict
 import threading
 import uuid
 from collections import OrderedDict
@@ -44,7 +45,10 @@ from src.db import (
     aplicar_cambios_exclusiones,
     aplicar_cambios_impresiones,
     aplicar_cambios_vendedores,
+    MembresiaCarta,
+    cambiar_dueno_mazo,
     cambiar_mazo_activo,
+    coleccion_de,
     eliminar_entrega,
     eliminar_vendedor,
     guardar_entrega,
@@ -53,19 +57,32 @@ from src.db import (
     listar_entregas,
     listar_exclusiones,
     listar_impresiones,
+    listar_duenos,
     listar_mazos,
     listar_tiendas,
     listar_vendedores,
     listar_wishlist,
+    marcar_en_coleccion,
     mazos_apagados,
+    mazos_de,
+    membresias,
     obtener_tasa_vigente,
     registrar_tasa,
+    se_busca,
     tiendas_sin_entrega,
     tokens_sin_identidad,
 )
 from src.db.models import OfertaExcluida, Tienda, TiendaEntrega, TokenImpresion, Wishlist
 from src.identidad_tokens import identificar_varios
-from src.mazos import SECCIONES, SECCIONES_POR_DEFECTO, MazoNoDisponible, descargar_mazo, importar_a_wishlist, parsear_texto
+from src.mazos import (
+    SECCIONES,
+    SECCIONES_POR_DEFECTO,
+    MazoEnConflicto,
+    MazoNoDisponible,
+    descargar_mazo,
+    importar_a_wishlist,
+    parsear_texto,
+)
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -84,28 +101,47 @@ def _hoy_utc():
 
 # --- Wishlist ---------------------------------------------------------------
 
-def _fila_wishlist(w: Wishlist, apagados: Optional[set] = None) -> Dict[str, Any]:
+def _fila_wishlist(
+    w: Wishlist,
+    suyas: Optional[List[MembresiaCarta]] = None,
+    coleccion: Optional[Dict[str, set]] = None,
+) -> Dict[str, Any]:
+    suyas = suyas or []
     return {
-        "id": w.id, "carta_nombre": w.carta_nombre, "tipo": w.tipo, "mazo": w.mazo or "",
+        "id": w.id, "carta_nombre": w.carta_nombre, "tipo": w.tipo,
+        # Los mazos que la piden, en una línea (como la muestra Comprar).
+        "mazo": mazos_de(suyas) or "",
+        "mazos": [
+            {"mazo": m.mazo, "dueno": m.dueno, "en_mazo": m.en_mazo, "mazo_activo": m.mazo_activo,
+             "pendiente": m.pendiente}
+            for m in suyas
+        ],
+        # Quiénes ya la tienen (el "ya la compré" de cada persona).
+        "la_tienen": sorted((coleccion or {}).get(w.carta_nombre, set())),
         "generado_por": w.generado_por or "", "activa": bool(w.activa), "ficha": w.ficha,
-        # `activa` es el interruptor de la carta; si su mazo está apagado no se
-        # busca igual, y la tabla lo tiene que decir para no parecer un error.
-        "mazo_activo": not w.mazo or w.mazo not in (apagados or set()),
+        # `activa` es el interruptor de la carta para todos; aunque esté
+        # encendida puede no buscarse (comprada por todos, mazos apagados).
+        "buscada": se_busca(w, suyas),
     }
 
 
 @router.get("/wishlist")
 def wishlist(cache: CacheDatos = Depends(obtener_cache)) -> dict:
     with cache.sesiones() as sesion:
-        apagados = mazos_apagados(sesion)
-        filas = [_fila_wishlist(w, apagados) for w in listar_wishlist(sesion)]
+        suyas = membresias(sesion)
+        coleccion = coleccion_de(sesion)
+        filas = [_fila_wishlist(w, suyas.get(w.carta_nombre), coleccion) for w in listar_wishlist(sesion)]
         mazos = listar_mazos(sesion)
+        duenos = listar_duenos(sesion)
     return {
         "cartas": filas,
         "mazos": [m["nombre"] for m in mazos],
         "estado_mazos": mazos,
-        # Las que de verdad se buscan: carta y mazo encendidos.
-        "activas": sum(1 for f in filas if f["activa"] and f["mazo_activo"]),
+        "duenos": duenos,
+        # Las que de verdad se buscan.
+        "activas": sum(1 for f in filas if f["buscada"]),
+        # Las que le faltan a más de una persona: hay que comprar una por cada una.
+        "compartidas": sum(1 for f in filas if len({m["dueno"] for m in f["mazos"] if m["pendiente"]}) > 1),
     }
 
 
@@ -113,6 +149,7 @@ class AltaCarta(BaseModel):
     nombre: str = Field(min_length=1, max_length=200)
     tipo: str = TIPO_CARTA
     mazo: Optional[str] = None
+    dueno: Optional[str] = None
     generado_por: Optional[str] = None
 
 
@@ -127,37 +164,49 @@ def agregar_carta(alta: AltaCarta, cache: CacheDatos = Depends(obtener_cache)) -
             f"'{nombre}' tiene una barra simple. Las cartas dobles y split se escriben con ' // ' "
             "(doble barra con espacios), como en Scryfall; con una sola no calza con ninguna tienda.",
         )
+    mazo = (alta.mazo or "").strip() or None
     with cache.sesiones() as sesion:
         existentes = {w.carta_nombre for w in listar_wishlist(sesion)}
-        entrada = agregar_a_wishlist(
-            sesion, nombre, (alta.mazo or "").strip() or None, activa=True, tipo=alta.tipo,
-            generado_por=(alta.generado_por or "").strip() or None,
-        )
+        try:
+            entrada = agregar_a_wishlist(
+                sesion, nombre, mazo, activa=True, tipo=alta.tipo,
+                generado_por=(alta.generado_por or "").strip() or None, dueno=alta.dueno,
+            )
+        except ValueError as e:
+            raise HTTPException(422, str(e))
         guardado = entrada.carta_nombre
-        # Una carta que entra a un mazo apagado queda activa pero no se busca:
-        # el front lo avisa en vez de prometer que "entra en la próxima corrida".
-        mazo_apagado = bool(entrada.mazo) and entrada.mazo in mazos_apagados(sesion)
+        # Una carta que entra a un mazo apagado, o que su dueño ya tiene, no se
+        # busca: el front lo avisa en vez de prometer que "entra en la próxima corrida".
+        buscada = se_busca(entrada, membresias(sesion).get(guardado))
+        mazo_apagado = bool(mazo) and mazo in mazos_apagados(sesion)
     cache.invalidar()
     logger.info(f"Entrada agregada a la wishlist desde la app web: '{guardado}' ({alta.tipo}).")
-    return {"nombre": guardado, "ya_estaba": guardado in existentes, "mazo_apagado": mazo_apagado}
+    return {"nombre": guardado, "ya_estaba": guardado in existentes, "buscada": buscada, "mazo_apagado": mazo_apagado}
 
 
 class CambioMazo(BaseModel):
     mazo: str = Field(min_length=1, max_length=200)
-    activo: bool
+    activo: Optional[bool] = None
+    dueno: Optional[str] = Field(default=None, max_length=100)
 
 
 # Va antes que `/wishlist/{id_carta}`: si no, FastAPI toma "mazos" por un id.
 @router.patch("/wishlist/mazos")
 def cambiar_mazo(cambio: CambioMazo, cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    """Encender o apagar un mazo entero, sin tocar el interruptor de cada carta."""
+    """Encender o apagar un mazo entero (sin tocar sus cartas), o cambiarle el dueño."""
+    if cambio.activo is None and cambio.dueno is None:
+        raise HTTPException(422, "Indica `activo` o `dueno`.")
+    cartas = None
     with cache.sesiones() as sesion:
         try:
-            cartas = cambiar_mazo_activo(sesion, cambio.mazo, cambio.activo)
+            if cambio.dueno is not None:
+                cambiar_dueno_mazo(sesion, cambio.mazo, cambio.dueno)
+            if cambio.activo is not None:
+                cartas = cambiar_mazo_activo(sesion, cambio.mazo, cambio.activo)
         except ValueError as e:
-            raise HTTPException(404, str(e))
+            raise HTTPException(404 if str(e).startswith("No hay") else 422, str(e))
     cache.invalidar()
-    return {"mazo": cambio.mazo, "activo": cambio.activo, "cartas": cartas}
+    return {"mazo": cambio.mazo, "activo": cambio.activo, "dueno": cambio.dueno, "cartas": cartas}
 
 
 class CambioActiva(BaseModel):
@@ -166,7 +215,7 @@ class CambioActiva(BaseModel):
 
 @router.patch("/wishlist/{id_carta}")
 def cambiar_carta(id_carta: int, cambio: CambioActiva, cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    """Activar o desactivar. Desactivar es también "ya la compré": sale al instante del carrito."""
+    """Seguir o dejar de seguir la carta, para todos. "Ya la tengo" de una persona es `/coleccion`."""
     with cache.sesiones() as sesion:
         fila = sesion.get(Wishlist, id_carta)
         if fila is None:
@@ -174,6 +223,29 @@ def cambiar_carta(id_carta: int, cambio: CambioActiva, cache: CacheDatos = Depen
         activadas, desactivadas = aplicar_cambios_activa(sesion, {0: {"activa": cambio.activa}}, [_fila_wishlist(fila)])
     cache.invalidar()
     return {"activadas": activadas, "desactivadas": desactivadas}
+
+
+class CambioColeccion(BaseModel):
+    dueno: str = Field(min_length=1, max_length=100)
+    la_tiene: bool
+
+
+@router.put("/wishlist/{id_carta}/coleccion")
+def cambiar_coleccion(id_carta: int, cambio: CambioColeccion, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """La tiene o no una persona: sale (o vuelve) a lo que piden SUS mazos, no los de otros."""
+    with cache.sesiones() as sesion:
+        fila = sesion.get(Wishlist, id_carta)
+        if fila is None:
+            raise HTTPException(404, "Esa carta ya no está en la wishlist.")
+        try:
+            hubo_cambio = marcar_en_coleccion(sesion, cambio.dueno, fila.carta_nombre, cambio.la_tiene)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        nombre = fila.carta_nombre
+        buscada = se_busca(fila, membresias(sesion).get(nombre))
+    cache.invalidar()
+    return {"carta": nombre, "dueno": cambio.dueno, "la_tiene": cambio.la_tiene,
+            "cambio": hubo_cambio, "buscada": buscada}
 
 
 # --- Importar un mazo -------------------------------------------------------
@@ -221,6 +293,7 @@ def cargar_mazo(pedido: PedidoMazo) -> dict:
 class ImportacionMazo(BaseModel):
     secciones: List[str]
     nombre_mazo: str = Field(min_length=1, max_length=200)
+    dueno: Optional[str] = Field(default=None, max_length=100)
 
 
 @router.post("/mazos/{id_mazo}/importar")
@@ -233,11 +306,18 @@ def importar_mazo(id_mazo: str, pedido: ImportacionMazo, cache: CacheDatos = Dep
     if desconocidas or not pedido.secciones:
         raise HTTPException(422, "Elige al menos una sección válida.")
     with cache.sesiones() as sesion:
-        resultado = importar_a_wishlist(sesion, mazo, secciones=pedido.secciones, nombre_mazo=pedido.nombre_mazo.strip())
+        try:
+            resultado = importar_a_wishlist(
+                sesion, mazo, secciones=pedido.secciones, nombre_mazo=pedido.nombre_mazo.strip(), dueno=pedido.dueno,
+            )
+        except MazoEnConflicto as e:
+            raise HTTPException(409, str(e))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
     with _lock_mazos:
         _mazos.pop(id_mazo, None)
     cache.invalidar()
-    return {"agregadas": resultado.agregadas, "ya_estaban": resultado.ya_estaban, "omitidas": resultado.omitidas}
+    return asdict(resultado)
 
 
 # --- Tokens -----------------------------------------------------------------

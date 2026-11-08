@@ -1,7 +1,8 @@
-// La wishlist: lo que el pipeline sale a buscar. Desactivar una carta la saca
-// de las próximas corridas y del carrito ("ya la compré") sin borrar su
-// historial; para eso no hay botón de borrar. Apagar un mazo hace lo mismo con
-// todas sus cartas de una vez, sin tocar el interruptor de cada una.
+// La wishlist: lo que el pipeline sale a buscar. Una carta puede estar en varios
+// mazos, de varias personas (2026-11-08), y se busca mientras a alguien le
+// falte. "Ya la tengo" es de cada persona: marcar tu copia no apaga la que
+// necesita el mazo de un amigo. El interruptor de la carta es "no seguirla",
+// para todos. Nada se borra: el historial de precios queda.
 
 import { Download, Plus, Search } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
@@ -10,57 +11,106 @@ import { useAjuste, useEscribirAjuste } from '../../api/consultas'
 import { Boton, Insignia, Interruptor, PanelLateral, Segmentado } from '../../componentes/ui/base'
 import { Bloque, Resultado, claseEntrada } from './comun'
 
+interface MazoDeCarta {
+  mazo: string
+  dueno: string
+  // false: "salió del mazo" al volver a importarlo.
+  en_mazo: boolean
+  mazo_activo: boolean
+  // El mazo la pide hoy: está en él, el mazo está encendido y a su dueño le falta.
+  pendiente: boolean
+}
+
 interface FilaWishlist {
   id: number
   carta_nombre: string
   tipo: 'carta' | 'token'
+  // Los mazos que la piden, en una línea.
   mazo: string
+  mazos: MazoDeCarta[]
+  // Quiénes ya la tienen.
+  la_tienen: string[]
   generado_por: string
+  // Seguirla o no, para todos.
   activa: boolean
-  // El interruptor del mazo de la carta (siempre true para un token). La carta
-  // se busca solo si los dos están encendidos.
-  mazo_activo: boolean
+  // Si de verdad se busca: activa y pendiente para alguien (o sin mazos).
+  buscada: boolean
   ficha: string | null
 }
 
 interface EstadoMazo {
   nombre: string
+  dueno: string
   activo: boolean
+  fuente_url: string | null
   cartas: number
-  activas: number
+  pendientes: number
+  salieron: number
 }
 
 interface DatosWishlist {
   cartas: FilaWishlist[]
   mazos: string[]
   estado_mazos: EstadoMazo[]
+  duenos: string[]
   activas: number
+  compartidas: number
 }
 
-const seBusca = (c: FilaWishlist) => c.activa && c.mazo_activo
+interface ResultadoImportacion {
+  mazo: string
+  dueno: string
+  sincronizado: boolean
+  agregadas: string[]
+  ya_estaban: string[]
+  omitidas: string[]
+  salieron: string[]
+  volvieron: string[]
+  apagadas: string[]
+  compartidas: string[]
+}
 
 const TOKENS = '__tokens__'
 
-function Alta({ mazos }: { mazos: string[] }) {
+// A quiénes les falta la carta todavía.
+export const lesFalta = (c: FilaWishlist) => [...new Set(c.mazos.filter((m) => m.pendiente).map((m) => m.dueno))]
+// Las personas con la carta en algún mazo: a cada una se le puede marcar "la tiene".
+const duenosDe = (c: FilaWishlist) => [...new Set(c.mazos.filter((m) => m.en_mazo).map((m) => m.dueno))]
+
+function Personas({ duenos, id }: { duenos: string[]; id: string }) {
+  return <datalist id={id}>{duenos.map((d) => <option key={d} value={d} />)}</datalist>
+}
+
+function Alta({ mazos, duenos }: { mazos: string[]; duenos: string[] }) {
   const [tipo, setTipo] = useState<'carta' | 'token'>('carta')
   const [nombre, setNombre] = useState('')
   const [mazo, setMazo] = useState('')
+  const [dueno, setDueno] = useState('')
   const [origen, setOrigen] = useState('')
-  const escribir = useEscribirAjuste<{ nombre: string; ya_estaba: boolean; mazo_apagado: boolean }>()
+  const escribir = useEscribirAjuste<{ nombre: string; ya_estaba: boolean; buscada: boolean; mazo_apagado: boolean }>()
 
   const enviar = (e: FormEvent) => {
     e.preventDefault()
     escribir.mutate(
-      { metodo: 'POST', ruta: 'wishlist', cuerpo: { nombre, tipo, mazo: tipo === 'carta' ? mazo : null, generado_por: tipo === 'token' ? origen : null } },
+      {
+        metodo: 'POST', ruta: 'wishlist',
+        cuerpo: {
+          nombre, tipo, mazo: tipo === 'carta' ? mazo : null, dueno: tipo === 'carta' && dueno ? dueno : null,
+          generado_por: tipo === 'token' ? origen : null,
+        },
+      },
       { onSuccess: () => { setNombre(''); setOrigen('') } },
     )
   }
-  const exito = escribir.data
-    ? escribir.data.mazo_apagado
-      ? `${escribir.data.nombre} quedó activa, pero su mazo está apagado: no se busca hasta que lo enciendas.`
-      : escribir.data.ya_estaba
-        ? `${escribir.data.nombre} ya estaba: quedó activa y con el mazo actualizado.`
-        : `${escribir.data.nombre} agregada. Entra en la próxima corrida.`
+  const d = escribir.data
+  const exito = d
+    ? d.mazo_apagado
+      ? `${d.nombre} quedó en el mazo, pero el mazo está apagado: no se busca hasta que lo enciendas.`
+      : !d.buscada
+        ? `${d.nombre} quedó en el mazo, pero su dueño ya la tiene: no se busca.`
+        : d.ya_estaba
+          ? `${d.nombre} ya estaba: ahora también está en ese mazo.`
+          : `${d.nombre} agregada. Entra en la próxima corrida.`
     : null
 
   return (
@@ -79,9 +129,14 @@ function Alta({ mazos }: { mazos: string[] }) {
           <>
             <input
               value={mazo} onChange={(e) => setMazo(e.target.value)} list="mazos-conocidos" aria-label="Mazo"
-              placeholder="Mazo (elige o escribe uno nuevo)" className={`${claseEntrada} w-64`}
+              placeholder="Mazo (elige o escribe uno nuevo)" className={`${claseEntrada} w-56`}
             />
             <datalist id="mazos-conocidos">{mazos.map((m) => <option key={m} value={m} />)}</datalist>
+            <input
+              value={dueno} onChange={(e) => setDueno(e.target.value)} list="duenos-alta" aria-label="Dueño"
+              placeholder="Dueño de un mazo nuevo (Yo)" className={`${claseEntrada} w-44`} disabled={!mazo.trim()}
+            />
+            <Personas duenos={duenos} id="duenos-alta" />
           </>
         ) : (
           <input
@@ -105,15 +160,28 @@ interface VistaMazo {
   secciones: { clave: string; etiqueta: string; por_defecto: boolean; cartas: { nombre: string; cantidad: number }[] }[]
 }
 
-function ImportarMazo({ abierto, alCerrar }: { abierto: boolean; alCerrar: () => void }) {
+function resumenImportacion(r: ResultadoImportacion): string {
+  const partes = [
+    `${r.mazo} (${r.dueno}) ${r.sincronizado ? 'sincronizado' : 'importado'}: ${r.agregadas.length} nueva(s) en la wishlist`,
+    `${r.ya_estaban.length} ya estaban (ahora también en este mazo)`,
+  ]
+  if (r.salieron.length) partes.push(`${r.salieron.length} salieron del mazo`)
+  if (r.volvieron.length) partes.push(`${r.volvieron.length} volvieron`)
+  if (r.omitidas.length) partes.push(`${r.omitidas.length} básica(s) omitida(s)`)
+  return partes.join(', ') + '.'
+}
+
+function ImportarMazo({ abierto, alCerrar, duenos }: { abierto: boolean; alCerrar: () => void; duenos: string[] }) {
   const [url, setUrl] = useState('')
   const [texto, setTexto] = useState('')
   const [nombre, setNombre] = useState('')
   const [elegidas, setElegidas] = useState<string[]>([])
   const [nombreMazo, setNombreMazo] = useState('')
+  const [dueno, setDueno] = useState('')
   const cargar = useEscribirAjuste<VistaMazo>()
-  const importar = useEscribirAjuste<{ agregadas: string[]; ya_estaban: string[]; omitidas: string[] }>()
+  const importar = useEscribirAjuste<ResultadoImportacion>()
   const vista = cargar.data
+  const r = importar.data
 
   const alCargar = () =>
     cargar.mutate(
@@ -133,7 +201,8 @@ function ImportarMazo({ abierto, alCerrar }: { abierto: boolean; alCerrar: () =>
         <p className="text-suave">
           Pega el enlace público de <strong>Moxfield</strong> o <strong>Archidekt</strong>, o la lista exportada
           (<code>1 Sol Ring</code>, con encabezados <code>Sideboard</code> / <code>Maybeboard</code> opcionales). Las tierras
-          básicas no se importan y una carta que ya estaba conserva su mazo.
+          básicas no se importan. Una carta que ya estaba queda también en este mazo, y volver a importar el mismo
+          enlace lo sincroniza: lo que salió queda marcado, no se borra.
         </p>
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://moxfield.com/decks/…" aria-label="Enlace del mazo" className={`${claseEntrada} w-full`} />
         <textarea
@@ -150,10 +219,20 @@ function ImportarMazo({ abierto, alCerrar }: { abierto: boolean; alCerrar: () =>
         {vista && (
           <div className="space-y-3 border-t border-borde pt-3">
             <p><strong>{vista.nombre}</strong> · {vista.fuente}</p>
-            <label className="block">
-              <span className="text-xs text-tenue">Guardar con el mazo</span>
-              <input value={nombreMazo} onChange={(e) => setNombreMazo(e.target.value)} className={`${claseEntrada} w-full`} />
-            </label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="block">
+                <span className="text-xs text-tenue">Guardar con el mazo</span>
+                <input value={nombreMazo} onChange={(e) => setNombreMazo(e.target.value)} className={`${claseEntrada} w-full`} />
+              </label>
+              <label className="block">
+                <span className="text-xs text-tenue">De quién es</span>
+                <input
+                  value={dueno} onChange={(e) => setDueno(e.target.value)} list="duenos-importar" placeholder="Yo"
+                  aria-label="Dueño del mazo" className={`${claseEntrada} w-full`}
+                />
+                <Personas duenos={duenos} id="duenos-importar" />
+              </label>
+            </div>
             <div className="flex flex-wrap gap-3">
               {vista.secciones.map((s) => (
                 <label key={s.clave} className="flex items-center gap-2">
@@ -173,14 +252,25 @@ function ImportarMazo({ abierto, alCerrar }: { abierto: boolean; alCerrar: () =>
             </ul>
             <Boton
               variante="primario" cargando={importar.isPending} disabled={!total || !nombreMazo.trim()}
-              onClick={() => importar.mutate({ metodo: 'POST', ruta: `mazos/${vista.id}/importar`, cuerpo: { secciones: elegidas, nombre_mazo: nombreMazo } })}
+              onClick={() => importar.mutate({
+                metodo: 'POST', ruta: `mazos/${vista.id}/importar`,
+                cuerpo: { secciones: elegidas, nombre_mazo: nombreMazo, dueno: dueno.trim() || null },
+              })}
             >
               Agregar {total} cartas a la wishlist
             </Boton>
-            <Resultado
-              error={importar.error}
-              exito={importar.data && `${importar.data.agregadas.length} agregada(s), ${importar.data.ya_estaban.length} ya estaban, ${importar.data.omitidas.length} básica(s) omitida(s).`}
-            />
+            <Resultado error={importar.error} exito={r && resumenImportacion(r)} />
+            {r && r.compartidas.length > 0 && (
+              <div className="rounded-lg border border-medio/30 bg-medio-suave p-2 text-xs">
+                <p className="font-medium">También le faltan a otra persona ({r.compartidas.length}): hay que comprar una por cada una, o avisar.</p>
+                <p className="mt-1 text-suave">{r.compartidas.join(' · ')}</p>
+              </div>
+            )}
+            {r && r.apagadas.length > 0 && (
+              <p className="text-xs text-suave">
+                Apagadas para todos (no se buscan aunque este mazo las pida): {r.apagadas.join(' · ')}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -190,7 +280,7 @@ function ImportarMazo({ abierto, alCerrar }: { abierto: boolean; alCerrar: () =>
 
 // Un interruptor por mazo: la forma de sacar (o devolver) un conjunto de cartas
 // de las corridas y del carrito con un clic. Encenderlo devuelve cada carta a
-// como estaba: la que apagaste por haberla comprado sigue apagada.
+// como estaba: la que su dueño ya tiene sigue sin pedirse.
 export function Mazos({ mazos }: { mazos: EstadoMazo[] }) {
   const escribir = useEscribirAjuste()
   if (!mazos.length) return null
@@ -205,9 +295,12 @@ export function Mazos({ mazos }: { mazos: EstadoMazo[] }) {
         {mazos.map((m) => (
           <li key={m.nombre} className="flex items-center justify-between gap-3 border-b border-borde/60 py-1.5 text-sm">
             <span className="min-w-0">
-              <span className={m.activo ? 'block truncate' : 'block truncate text-tenue'}>{m.nombre}</span>
+              <span className={m.activo ? 'block truncate' : 'block truncate text-tenue'}>
+                {m.nombre} <span className="text-xs text-tenue">· {m.dueno}</span>
+              </span>
               <span className="text-xs text-tenue">
-                {m.activas === m.cartas ? `${m.cartas} cartas` : `${m.activas} de ${m.cartas} cartas activas`}
+                {m.pendientes === m.cartas ? `${m.cartas} cartas` : `le faltan ${m.pendientes} de ${m.cartas}`}
+                {m.salieron > 0 && ` · ${m.salieron} salieron`}
               </span>
             </span>
             <Interruptor
@@ -223,30 +316,74 @@ export function Mazos({ mazos }: { mazos: EstadoMazo[] }) {
   )
 }
 
+// Los mazos de la carta y, por persona, si ya la tiene: el "ya la compré" de cada uno.
+function MazosDeCarta({ carta, alMarcar, ocupado }: {
+  carta: FilaWishlist; alMarcar: (dueno: string, laTiene: boolean) => void; ocupado: boolean
+}) {
+  if (!carta.mazos.length) return <span className="text-suave">{carta.generado_por || '—'}</span>
+  return (
+    <div className="space-y-1">
+      <p className="text-suave">
+        {carta.mazos.map((m, i) => (
+          <span key={m.mazo} className={m.pendiente ? '' : 'text-tenue'} title={
+            !m.en_mazo ? 'Salió del mazo al volver a importarlo' : !m.mazo_activo ? 'El mazo está apagado' : m.pendiente ? `A ${m.dueno} le falta` : `${m.dueno} ya la tiene`
+          }>
+            {i > 0 && ' · '}
+            <span className={m.en_mazo ? '' : 'line-through'}>{m.mazo}</span>
+            <span className="text-xs text-tenue"> ({m.dueno})</span>
+          </span>
+        ))}
+      </p>
+      <div className="flex flex-wrap gap-1">
+        {duenosDe(carta).map((d) => {
+          const laTiene = carta.la_tienen.includes(d)
+          return (
+            <button
+              key={d} type="button" disabled={ocupado} aria-pressed={laTiene}
+              onClick={() => alMarcar(d, !laTiene)}
+              title={laTiene ? `Marcar que a ${d} le falta` : `Marcar que ${d} ya la tiene`}
+              className={laTiene
+                ? 'rounded-md bg-bueno-suave px-1.5 py-0.5 text-xs font-medium text-bueno'
+                : 'rounded-md border border-borde px-1.5 py-0.5 text-xs text-suave hover:border-acento'}
+            >
+              {d}: {laTiene ? 'la tiene' : 'le falta'}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function Wishlist() {
   const { data } = useAjuste<DatosWishlist>('wishlist')
   const escribir = useEscribirAjuste()
   const [busqueda, setBusqueda] = useState('')
   const [mazo, setMazo] = useState('')
+  const [persona, setPersona] = useState('')
   const [estado, setEstado] = useState<'todas' | 'activas' | 'inactivas'>('todas')
   const [importando, setImportando] = useState(false)
 
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase()
     return (data?.cartas ?? []).filter((c) =>
-      (!texto || [c.carta_nombre, c.mazo, c.generado_por].some((v) => v.toLowerCase().includes(texto))) &&
-      (!mazo || (mazo === TOKENS ? c.tipo === 'token' : c.mazo === mazo)) &&
-      (estado === 'todas' || seBusca(c) === (estado === 'activas')),
+      (!texto || [c.carta_nombre, c.mazo, c.generado_por, ...c.mazos.map((m) => m.mazo)].some((v) => v.toLowerCase().includes(texto))) &&
+      (!mazo || (mazo === TOKENS ? c.tipo === 'token' : c.mazos.some((m) => m.mazo === mazo))) &&
+      (!persona || lesFalta(c).includes(persona)) &&
+      (estado === 'todas' || c.buscada === (estado === 'activas')),
     )
-  }, [data, busqueda, mazo, estado])
+  }, [data, busqueda, mazo, persona, estado])
+
+  const marcar = (c: FilaWishlist, dueno: string, laTiene: boolean) =>
+    escribir.mutate({ metodo: 'PUT', ruta: `wishlist/${c.id}/coleccion`, cuerpo: { dueno, la_tiene: laTiene } })
 
   return (
     <Bloque
       titulo="Wishlist"
-      descripcion="Lo que el pipeline sale a buscar. Desactivar una carta la saca de las próximas corridas y del carrito al instante (por ejemplo, porque ya la compraste); su historial de precios queda. Apagar un mazo hace lo mismo con todas sus cartas."
+      descripcion="Lo que el pipeline sale a buscar. Una carta puede estar en mazos de varias personas y se busca mientras a alguien le falte: marca «la tiene» a quien ya la compró y deja de pedirse por sus mazos, pero no por los de los demás. El interruptor de la carta la deja de seguir para todos; su historial de precios queda. Apagar un mazo saca todas sus cartas de una vez."
       accion={<Boton icono={<Download className="size-4" />} onClick={() => setImportando(true)}>Importar un mazo</Boton>}
     >
-      {data && <Alta mazos={data.mazos} />}
+      {data && <Alta mazos={data.mazos} duenos={data.duenos} />}
       {data && <Mazos mazos={data.estado_mazos} />}
       <div className="my-3 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
@@ -258,11 +395,22 @@ export function Wishlist() {
           {data?.mazos.map((m) => <option key={m} value={m}>{m}</option>)}
           <option value={TOKENS}>Tokens y emblemas</option>
         </select>
+        {data && data.duenos.length > 1 && (
+          <select value={persona} onChange={(e) => setPersona(e.target.value)} aria-label="Le falta a" className={claseEntrada}>
+            <option value="">Le falte a quien sea</option>
+            {data.duenos.map((d) => <option key={d} value={d}>Le falta a {d}</option>)}
+          </select>
+        )}
         <Segmentado
           etiqueta="Estado" valor={estado} alCambiar={setEstado}
-          opciones={[{ valor: 'todas', etiqueta: 'Todas' }, { valor: 'activas', etiqueta: 'Activas' }, { valor: 'inactivas', etiqueta: 'Inactivas' }]}
+          opciones={[{ valor: 'todas', etiqueta: 'Todas' }, { valor: 'activas', etiqueta: 'Se buscan' }, { valor: 'inactivas', etiqueta: 'No se buscan' }]}
         />
-        {data && <span className="text-sm text-suave">{data.activas} activas de {data.cartas.length}</span>}
+        {data && (
+          <span className="text-sm text-suave">
+            {data.activas} se buscan de {data.cartas.length}
+            {data.compartidas > 0 && ` · ${data.compartidas} compartidas`}
+          </span>
+        )}
       </div>
       <Resultado error={escribir.error} />
       <div className="max-h-[60vh] overflow-auto">
@@ -270,33 +418,43 @@ export function Wishlist() {
           <thead className="sticky top-0 bg-superficie text-left text-xs text-tenue">
             <tr className="border-b border-borde">
               <th className="py-2 pr-2 font-medium">Carta</th>
-              <th className="py-2 pr-2 font-medium">Mazo / generado por</th>
-              <th className="py-2 pr-2 text-right font-medium">Activa</th>
+              <th className="py-2 pr-2 font-medium">Mazos (y quién la tiene) / generado por</th>
+              <th className="py-2 pr-2 text-right font-medium">Seguir</th>
             </tr>
           </thead>
           <tbody>
-            {visibles.map((c) => (
-              <tr key={c.id} className="border-b border-borde/70 last:border-0">
-                <td className="py-1.5 pr-2">
-                  <span className={seBusca(c) ? '' : 'text-tenue'}>{c.carta_nombre}</span>
-                  {c.tipo === 'token' && <Insignia tono="info" className="ml-1.5">token</Insignia>}
-                  {!c.mazo_activo && <Insignia className="ml-1.5" title="Su mazo está apagado: no se busca aunque la carta esté activa">mazo apagado</Insignia>}
-                  {c.ficha && <p className="text-xs text-tenue">{c.ficha}</p>}
-                </td>
-                <td className="py-1.5 pr-2 text-suave">{c.mazo || c.generado_por || '—'}</td>
-                <td className="py-1.5 pr-2 text-right">
-                  <Interruptor
-                    activo={c.activa} etiqueta={c.activa ? 'Desactivar' : 'Activar'}
-                    alCambiar={(activa) => escribir.mutate({ metodo: 'PATCH', ruta: `wishlist/${c.id}`, cuerpo: { activa } })}
-                  />
-                </td>
-              </tr>
-            ))}
+            {visibles.map((c) => {
+              const faltan = lesFalta(c)
+              return (
+                <tr key={c.id} className="border-b border-borde/70 align-top last:border-0">
+                  <td className="py-1.5 pr-2">
+                    <span className={c.buscada ? '' : 'text-tenue'}>{c.carta_nombre}</span>
+                    {c.tipo === 'token' && <Insignia tono="info" className="ml-1.5">token</Insignia>}
+                    {faltan.length > 1 && (
+                      <Insignia tono="medio" className="ml-1.5" title={`Le falta a ${faltan.join(' y ')}: una por persona, o avisar.`}>compartida</Insignia>
+                    )}
+                    {c.activa && !c.buscada && c.mazos.length > 0 && (
+                      <Insignia className="ml-1.5" title="Ningún mazo encendido la pide: sus dueños ya la tienen, o sus mazos están apagados">no se pide</Insignia>
+                    )}
+                    {c.ficha && <p className="text-xs text-tenue">{c.ficha}</p>}
+                  </td>
+                  <td className="py-1.5 pr-2">
+                    <MazosDeCarta carta={c} ocupado={escribir.isPending} alMarcar={(d, laTiene) => marcar(c, d, laTiene)} />
+                  </td>
+                  <td className="py-1.5 pr-2 text-right">
+                    <Interruptor
+                      activo={c.activa} etiqueta={c.activa ? 'Dejar de seguir' : 'Seguir'}
+                      alCambiar={(activa) => escribir.mutate({ metodo: 'PATCH', ruta: `wishlist/${c.id}`, cuerpo: { activa } })}
+                    />
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
         {data && visibles.length === 0 && <p className="py-6 text-center text-sm text-tenue">Ninguna carta coincide con los filtros.</p>}
       </div>
-      <ImportarMazo abierto={importando} alCerrar={() => setImportando(false)} />
+      <ImportarMazo abierto={importando} alCerrar={() => setImportando(false)} duenos={data?.duenos ?? []} />
     </Bloque>
   )
 }

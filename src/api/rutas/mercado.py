@@ -41,7 +41,7 @@ from src.analytics.optimizador import optimizar_pedido
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import registros, valor_json
-from src.db import TIPO_CARTA, TIPO_TOKEN, clave_oferta, excluir_oferta, listar_wishlist
+from src.db import TIPO_CARTA, TIPO_TOKEN, clave_oferta, excluir_oferta, listar_wishlist, separar_mazos
 
 router = APIRouter(prefix="/api", tags=["mercado"])
 
@@ -59,6 +59,8 @@ COLUMNAS_CARTA = {
     "Carta": "carta",
     "Tipo": "tipo",
     "Mazo": "mazo",
+    # A quiénes les falta ("Yo,Pedro"): con dos o más, la carta es compartida.
+    "Necesitan": "necesitan",
     "Generado_Por": "generado_por",
     "Activa": "activa",
     "Tienda": "tienda",
@@ -129,7 +131,10 @@ def _filtrar(
     if tipo in (TIPO_CARTA, TIPO_TOKEN):
         filtrado = filtrado[filtrado["Tipo"] == tipo]
     if mazos:
-        filtrado = filtrado[filtrado["Mazo"].isin(mazos)]
+        # Una carta puede estar en varios mazos ("Urtet · Mazo de Pedro"): entra
+        # si alguno de los suyos está elegido.
+        elegidos = set(mazos)
+        filtrado = filtrado[filtrado["Mazo"].map(lambda valor: bool(elegidos & set(separar_mazos(valor))))]
     if tiendas:
         # Card Kingdom no se filtra nunca: es el benchmark, no una tienda donde
         # se compre, y sacarlo dejaría todas las cartas sin referencia.
@@ -222,7 +227,9 @@ def carrito(
             "sueltos": sum(1 for n in vendedores.values() if n == 1),
         },
         "opciones": {
-            "mazos": sorted(m for m in base_filtros["Mazo"].dropna().unique()) if not base_filtros.empty else [],
+            "mazos": sorted(
+                {m for valor in base_filtros["Mazo"].dropna().unique() for m in separar_mazos(valor)}
+            ) if not base_filtros.empty else [],
             "tiendas": sorted(locales["Tienda"].unique()) if not locales.empty else [],
         },
         "orden_preferencia": [f"{i}/{e}" for (i, e), _ in sorted(ORDEN_PREFERENCIA.items(), key=lambda x: x[1])],

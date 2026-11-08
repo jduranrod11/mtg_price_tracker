@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from src.db.exclusiones import clave_oferta, claves_excluidas
 from src.db.impresiones import alias_locales_por_token, alias_por_token
+from src.db.wishlist import SEPARADOR_MAZOS
 from src.utils.parsers import normalizar_edicion
 
 # Umbrales de evaluación del Dólar Efectivo (CLAUDE.md #4): fuente única para
@@ -258,6 +259,32 @@ def _construir_query_precios(
         FROM CorridasUsables
         GROUP BY tienda_id
     ),
+    Membresias AS (
+        -- Cada carta en cada mazo (2026-11-08: una carta puede estar en varios, de
+        -- varias personas). Pendiente: está en el mazo, el mazo está encendido y a
+        -- su dueño le falta (no está en su colección; una copia por persona).
+        -- Es la misma regla que `src.db.wishlist.se_busca`.
+        SELECT
+            mc.carta_nombre, mz.nombre AS mazo, mz.dueno, mc.en_mazo,
+            CASE WHEN mc.en_mazo = 1 AND mz.activo = 1 AND NOT EXISTS (
+                SELECT 1 FROM dim_coleccion co
+                WHERE co.dueno = mz.dueno AND co.carta_nombre = mc.carta_nombre
+            ) THEN 1 ELSE 0 END AS pendiente
+        FROM dim_mazo_carta mc
+        JOIN dim_mazo mz ON mz.id = mc.mazo_id
+    ),
+    MazosPorCarta AS (
+        SELECT
+            carta_nombre,
+            SUM(pendiente) AS pendientes,
+            GROUP_CONCAT(CASE WHEN pendiente = 1 THEN mazo END, '{SEPARADOR_MAZOS}') AS mazos_pendientes,
+            GROUP_CONCAT(CASE WHEN en_mazo = 1 THEN mazo END, '{SEPARADOR_MAZOS}') AS mazos,
+            -- A quiénes les falta: con dos o más, la carta es "compartida" y hay
+            -- que comprar una por persona (o avisarle al otro).
+            GROUP_CONCAT(DISTINCT CASE WHEN pendiente = 1 THEN dueno END) AS necesitan
+        FROM Membresias
+        GROUP BY carta_nombre
+    ),
     EntregaPreferida AS (
         -- Con qué modalidad se compara cada tienda: la marcada como preferida
         -- y, a falta de una, la más barata. Mismo criterio que
@@ -278,18 +305,21 @@ def _construir_query_precios(
             e.inicio_utc,
             e.tasa_usd_clp,
             c.nombre AS Carta,
-            c.mazo AS Mazo,
+            -- Los mazos que la piden; si ya no la pide ninguno, en los que está.
+            COALESCE(mp.mazos_pendientes, mp.mazos) AS Mazo,
+            mp.necesitan AS Necesitan,
             -- carta | token. Un token no tiene mazo: lo genera cualquier carta
             -- con el efecto, y eso es lo que dice `Generado_Por` (texto libre
             -- de la wishlist, informativo).
             c.tipo AS Tipo,
             w.generado_por AS Generado_Por,
             -- Si la carta se sigue buscando HOY. Es configuración, no historial:
-            -- una carta desactivada (ya comprada) deja de ofrecerse también en
-            -- las corridas ya cargadas. Sin fila en la wishlist no se busca.
-            -- Un mazo apagado (`dim_mazo`) apaga todas sus cartas; sin fila
-            -- está encendido, y un token no tiene mazo.
-            CASE WHEN COALESCE(w.activa, 0) = 1 AND COALESCE(m.activo, 1) = 1
+            -- una carta comprada deja de ofrecerse también en las corridas ya
+            -- cargadas. Sin fila en la wishlist no se busca. Su interruptor
+            -- encendido y, si es de algún mazo, pendiente para alguien; una carta
+            -- sin mazos (suelta, token) depende solo de su interruptor.
+            CASE WHEN COALESCE(w.activa, 0) = 1
+                      AND (mp.carta_nombre IS NULL OR mp.pendientes > 0)
                  THEN 1 ELSE 0 END AS Activa,
             t.nombre AS Tienda,
             p.edicion AS Edicion,
@@ -320,7 +350,7 @@ def _construir_query_precios(
         JOIN dim_cartas c ON p.carta_id = c.id
         JOIN dim_tiendas t ON p.tienda_id = t.id
         LEFT JOIN dim_wishlist w ON w.carta_nombre = c.nombre
-        LEFT JOIN dim_mazo m ON m.nombre = w.mazo
+        LEFT JOIN MazosPorCarta mp ON mp.carta_nombre = c.nombre
         LEFT JOIN dim_ejecucion e ON e.ejecucion_id = p.ejecucion_id
         LEFT JOIN EntregaPreferida ep ON ep.tienda_id = t.id AND ep.orden = 1
         {join_corridas}
@@ -355,7 +385,7 @@ def _construir_query_precios(
     )
     SELECT
         {columnas_corrida}
-        Carta, Mazo, Tipo, Generado_Por, Activa, Tienda, Edicion, Acabado, Idioma, Estado, Variantes,
+        Carta, Mazo, Necesitan, Tipo, Generado_Por, Activa, Tienda, Edicion, Acabado, Idioma, Estado, Variantes,
         Comision_Pct, Descuento_Pct, Descuento_Nota, Modalidad_Entrega, Costo_Entrega, Entrega_Gratis_Desde,
         Plazo_Dias, Comuna,
         precio_clp AS Precio_CLP,

@@ -166,7 +166,7 @@ Esta es la numeración que cita el código. Son resúmenes: el detalle está en 
 Detalle en `base-de-datos.md`. **Alembic es el dueño del esquema**: todo cambio va en una migración.
 `ejecucion_id` (`YYYYMMDD_HHMMSS`) no cambia de formato: su orden lexicográfico es el cronológico.
 Fechas en UTC con zona explícita; precios en CLP reales, según la unidad que declara cada API. Una
-carta comprada se desactiva, nunca se borra.
+carta comprada va a la colección de su dueño (`dim_coleccion`), nunca se borra (`catalogo.md`).
 
 ## Pruebas
 * `uv run pytest -q` no toca la red: los extractores se prueban por sus funciones puras
