@@ -149,6 +149,10 @@ class BaseExtractor(ABC):
             n >= self.FALLOS_PARA_ABANDONAR for (h, _), n in self._fallos_seguidos.items() if h == host
         )
 
+    def _motivo_caida(self, tienda: str) -> str:
+        """Por qué se abandonó la tienda, para el log. Un extractor con otro corte lo cambia."""
+        return f"tras {self.FALLOS_PARA_ABANDONAR} fallos definitivos seguidos"
+
     @staticmethod
     def _leer_retry_after(valor: Optional[str]) -> Optional[float]:
         """Segundos declarados por el servidor en `Retry-After`, si los declara.
@@ -226,6 +230,11 @@ class BaseExtractor(ABC):
         for intento in range(intentos):
             ultimo = intento == intentos - 1
             await self._antes_de_pedir(url)
+            # Mientras esta petición esperaba su turno (o la pausa de un bloqueo),
+            # la tienda pudo quedar abandonada: pedir igual sería golpear de nuevo
+            # una plataforma que ya se dio por bloqueada. No suma a la racha.
+            if self._tienda_caida(url):
+                return None
 
             try:
                 response = await client.get(url, follow_redirects=True)
@@ -465,8 +474,7 @@ class BaseExtractor(ABC):
             # siguen, porque corren en tareas aparte.
             if self._tienda_caida(tienda):
                 logger.error(
-                    f"[{tienda_nombre}] Tienda abandonada tras "
-                    f"{self.FALLOS_PARA_ABANDONAR} fallos definitivos seguidos: se "
+                    f"[{tienda_nombre}] Tienda abandonada {self._motivo_caida(tienda)}: se "
                     f"saltan las {total_cartas - i} cartas restantes. Lo que alcanzó "
                     f"a traer se carga igual, y su cobertura baja queda registrada."
                 )

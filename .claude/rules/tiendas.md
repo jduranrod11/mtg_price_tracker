@@ -258,6 +258,26 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
      momento se estaba levantando, ~16 min después del último golpeteo fuerte. Que pase una
      petición y la de 5 s antes no calza mejor con un cupo que se recarga de a poco que con un
      castigo de duración fija. No hace falta repetir la prueba.
+  5. **El castigo duró ~22 h y no se levanta con un día de descanso** (2026-11-08). Una vigía
+     probó una ficha cada 20 min hasta las 23:04 (todas 429) y el PC se suspendió de 23:28 a
+     10:46, así que no hay hora exacta. A las 10:48, tras ~11 h sin una sola petición, la ficha de
+     paytowin seguía en 429 mientras `suggest.json` y la portada de las cinco, y las fichas de las
+     otras cuatro, daban 200; a las 10:50 la de paytowin también. No es una cuota diaria que se
+     reinicie a medianoche UTC (21:00 de Chile): a esa hora y después seguía el 429. La corrida
+     de las cinco lanzada a las 10:51 (`INTERVALO_PLATAFORMA` 1,0 s) se bloqueó entera a los
+     **2,1 min**, igual que las de la noche a ~2,5 y ~1 petición/s, y se canceló a los 8 min con
+     10-19 cartas por tienda. O sea: con la IP marcada cabe una ráfaga corta, la tasa no es lo que
+     decide, y una corrida más solo suma 429. `suggest.json` **no trae las variantes** (`variants`
+     viene vacío también con `resources[options][fields]`), así que la ficha `.js` no se puede
+     saltar sin perder estado, idioma y acabado.
+     Se corrigió que la escalada de la pausa nunca pasara de 2 (cada búsqueda con 200 reiniciaba
+     la cuenta de las fichas; ahora va por familia, como las rachas) y se agregó el corte por
+     plataforma: **al cuarto bloqueo seguido (60 + 120 + 240 s de silencio) se abandonan las
+     cinco** en esa corrida (`PAUSAS_PARA_ABANDONAR`), en vez de que cada una siga una hora a una
+     carta por minuto. Mientras dure el castigo, cada corrida diaria le cuesta a Shopify ~10 min y
+     unos pocos 429, y la analítica sigue con el último snapshot sano de cada tienda (Reglas #2).
+     Pendiente: saber si el castigo se va solo con días de corridas cortas como esas o si el
+     límite de las fichas bajó para siempre; en ese caso habría que pedir muchas menos fichas.
   El sondeo de un set recorre afkstore con la misma instancia que las Shopify del sistema, para que
   comparta la pausa.
 

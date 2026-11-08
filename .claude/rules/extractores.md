@@ -85,7 +85,12 @@ paths:
    (`src/extractors/plataforma.py`), que usan Jumpseller y Shopify: un intervalo mínimo entre
    dos peticiones cualesquiera a la plataforma (`INTERVALO_PLATAFORMA`) y una pausa compartida
    ante un 429. Al vencer la pausa las tiendas salen de a una, separadas por el intervalo, y no
-   en ráfaga; ver `tiendas.md`.
+   en ráfaga; ver `tiendas.md`. Con `ESCALAR_PAUSA` la pausa se duplica si el bloqueo sigue al
+   vencer, y la cuenta de bloqueos seguidos va **por familia de petición**, como las rachas del
+   cortacircuitos: una búsqueda sana no reinicia la de las fichas (2026-11-08). Con
+   `PAUSAS_PARA_ABANDONAR` (Shopify 4) se abandonan **todas** las tiendas de la plataforma en
+   esa corrida; una petición que esperaba turno o pausa ya no sale (`_get_with_retry` revisa
+   `_tienda_caida` antes de cada intento).
 
    **Un `Retry-After` del servidor manda sobre `BACKOFF_MAX`**, hasta `RETRY_AFTER_MAX`
    (120 s), con el jitter encima. `BACKOFF_MAX` acota lo que adivinamos, no lo que la tienda

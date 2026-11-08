@@ -634,7 +634,7 @@ def test_los_429_durante_la_pausa_no_la_escalan(reloj_plataforma):
     _correr(ext._al_bloquearse("https://www.paytowin.cl/a.js", 60.0))
     reloj_plataforma[0] += 5
     _correr(ext._al_bloquearse("https://www.oasisgames.cl/b.js", 60.0))
-    assert ext._bloqueos_seguidos == 1
+    assert ext._bloqueos_seguidos == {"busqueda": 1}
     assert _pausa_restante(ext, reloj_plataforma) == 60.0
 
 
@@ -646,6 +646,86 @@ def test_una_respuesta_buena_vuelve_la_pausa_a_lo_que_pide_el_servidor(reloj_pla
     _correr(ext._al_responder_bien("https://www.paytowin.cl/b.js"))
     _correr(ext._al_bloquearse("https://www.paytowin.cl/c.js", 60.0))
     assert _pausa_restante(ext, reloj_plataforma) == 60.0
+
+
+FICHA = "https://www.paytowin.cl/products/city-of-brass-double-masters-2022.js"
+BUSQUEDA = "https://www.paytowin.cl/search/suggest.json?q=City%20of%20Brass"
+
+
+def test_la_busqueda_sana_no_reinicia_la_escalada_de_las_fichas(reloj_plataforma):
+    """Regresión del 2026-11-08 10:53: con la IP castigada, cada `suggest.json`
+    con 200 entre dos fichas en 429 devolvía la pausa a 60 s, y el log nunca pasó
+    de "2 pausas seguidas" mientras las fichas seguían todas bloqueadas."""
+    ext = ShopifyExtractor()
+    pausas = []
+    for _ in range(3):
+        _correr(ext._al_responder_bien(BUSQUEDA))
+        _correr(ext._al_bloquearse(FICHA, 60.0))
+        pausas.append(_pausa_restante(ext, reloj_plataforma))
+        reloj_plataforma[0] = ext._pausa_hasta
+    assert pausas == [60.0, 120.0, 240.0]
+
+
+def test_una_ficha_buena_si_reinicia_la_escalada(reloj_plataforma):
+    ext = ShopifyExtractor()
+    for _ in range(2):
+        _correr(ext._al_bloquearse(FICHA, 60.0))
+        reloj_plataforma[0] = ext._pausa_hasta
+    _correr(ext._al_responder_bien(FICHA))
+    _correr(ext._al_bloquearse(FICHA, 60.0))
+    assert _pausa_restante(ext, reloj_plataforma) == 60.0
+
+
+@pytest.fixture
+def reloj_que_duerme(monkeypatch):
+    """`asyncio.sleep` adelanta el reloj del mixin en vez de esperar."""
+    reloj = [1000.0]
+    monkeypatch.setattr("src.extractors.plataforma.time.monotonic", lambda: reloj[0])
+
+    async def falsa(segundos):
+        reloj[0] += segundos
+
+    monkeypatch.setattr(asyncio, "sleep", falsa)
+    return reloj
+
+
+def test_con_la_ip_castigada_se_abandonan_todas_las_shopify(reloj_que_duerme, sin_jitter, caplog):
+    """Regresión del 2026-11-08: con las fichas en 429 tras 60 + 120 + 240 s de
+    silencio, las cinco seguían a una carta por minuto hasta su tope de ~1 h."""
+    ext = ShopifyExtractor(delay_entre_peticiones=0)
+    clientes = {t: ClienteShopifySoloBusqueda() for t in ("https://www.paytowin.cl", "https://oasisgames.cl")}
+
+    async def correr():
+        return await asyncio.gather(*[ext._procesar_tienda(c, t, ["Sol Ring"] * 30) for t, c in clientes.items()])
+
+    with caplog.at_level(logging.WARNING):
+        _correr(correr())
+
+    assert ext._plataforma_caida
+    mensajes = [r.getMessage() for r in caplog.records]
+    assert sum("se abandonan todas sus tiendas" in m for m in mensajes) == 1
+    assert sum("abandonada porque su plataforma sigue bloqueada" in m for m in mensajes) == 2
+    for c in clientes.values():
+        assert c.busquedas < 8  # antes que el cortacircuitos de cada tienda
+
+
+def test_tras_abandonar_la_plataforma_no_sale_ninguna_peticion(dormidas):
+    """Las peticiones que esperaban turno o pausa no golpean igual al despertar."""
+    ext = ShopifyExtractor(delay_entre_peticiones=0)
+    ext._plataforma_caida = True
+    cliente = ClienteFalso(200)
+    assert _correr(ext._get_with_retry(cliente, FICHA)) is None
+    assert cliente.pedidos == []
+    assert ext._fallos_seguidos == {}  # no suma a ninguna racha
+
+
+def test_jumpseller_nunca_abandona_la_plataforma(reloj_plataforma):
+    ext = JumpsellerExtractor(delay_entre_peticiones=2.0)
+    for _ in range(10):
+        _correr(ext._al_bloquearse("https://gamequest.cl/search?q=x", 30.0))
+        reloj_plataforma[0] = ext._pausa_hasta
+    assert not ext._plataforma_caida
+    assert not ext._tienda_caida("https://gamequest.cl")
 
 
 def test_jumpseller_no_escala_la_pausa(reloj_plataforma):

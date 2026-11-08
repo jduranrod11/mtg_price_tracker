@@ -51,6 +51,15 @@ class ShopifyExtractor(RitmoDePlataforma, BaseExtractor):
     # el doble: 60, 120, 240 s, hasta `PAUSA_MAXIMA` (300 s).
     ESCALAR_PAUSA = True
 
+    # Si tras 60 + 120 + 240 s de silencio total las fichas siguen en 429, la IP
+    # está castigada y no se levanta dentro de la corrida: el 2026-11-07 el
+    # castigo duró ~22 h (12:47 → 10:50 del día siguiente). Seguir costaba hasta
+    # el tope de tiempo de cada tienda (~1 h) a una carta por minuto, y los 429 de
+    # más no ayudan a que se levante. Al cuarto bloqueo seguido se abandonan las
+    # cinco; lo que trajeron se carga y la analítica sigue con su último snapshot
+    # sano (Reglas #2).
+    PAUSAS_PARA_ABANDONAR = 4
+
     def __init__(self, delay_entre_peticiones: float = 1.5):
         """
         :param delay_entre_peticiones: Segundos a esperar entre consultas a la misma tienda.
