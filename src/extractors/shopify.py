@@ -44,6 +44,13 @@ class ShopifyExtractor(RitmoDePlataforma, BaseExtractor):
     # del orden de Jumpseller. Bajar el intervalo es subir la carga: no sin medir.
     INTERVALO_PLATAFORMA = 1.0
 
+    # El `Retry-After: 60` de Shopify se queda corto con la IP castigada: en la
+    # corrida del 2026-11-07 a las 20:53, cada reintento tras 60-72 s de silencio
+    # total de las cinco tiendas volvía a recibir 429, y una vez bastaron ~2 min
+    # (20:22 → 20:24). Si el bloqueo sigue al vencer la pausa, la siguiente dura
+    # el doble: 60, 120, 240 s, hasta `PAUSA_MAXIMA` (300 s).
+    ESCALAR_PAUSA = True
+
     def __init__(self, delay_entre_peticiones: float = 1.5):
         """
         :param delay_entre_peticiones: Segundos a esperar entre consultas a la misma tienda.

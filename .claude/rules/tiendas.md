@@ -241,6 +241,16 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
      que ~2,5 peticiones/s ya no caben y ~0,47 de una sola tienda sí, no de una medición del
      umbral. Si en corridas completas sigue habiendo 429, se sube el intervalo; bajarlo es subir
      la carga y no se hace sin medir.
+  3. Medido en la corrida `20261107_235321` (con 1 y 2): las cinco se bloquearon igual a los
+     2,3 min, y cada reintento tras 60-72 s de silencio total de la plataforma volvió a recibir
+     429. En 15 minutos las cinco avanzaron 13 cartas entre todas; se canceló a los 23 min con las
+     demás tiendas terminadas. Que el bloqueo llegue a los ~2,2 min tanto a ~2,5 como a ~1
+     petición/s, y que el 11-05 y el 11-06 corrieran sin un 429, apunta a que **la IP quedó
+     castigada** tras los ~2.600 429 del día, no a un límite fijo de tasa. Se agregó: la pausa
+     **escala** si el bloqueo sigue al vencer (`ESCALAR_PAUSA`: 60, 120, 240, hasta 300 s; una vez
+     ~2 min de silencio bastaron) y un **tope de tiempo por tienda** (Arquitectura #5), para que
+     Shopify no retenga la corrida entera. Si con la IP descansada siguen los 429, el próximo paso
+     es subir `INTERVALO_PLATAFORMA`.
   El sondeo de un set recorre afkstore con la misma instancia que las Shopify del sistema, para que
   comparta la pausa.
 

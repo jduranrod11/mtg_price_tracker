@@ -119,6 +119,15 @@ paths:
      seguidos en una tienda que igual terminó aportando ofertas fue de **2**, contra 44 de
      cardnexus caída y 7 de huntercardtcg. Deja 4x de margen sobre lo peor visto en una
      tienda sana.
+   * **Tope de tiempo por tienda** (`SEGUNDOS_MAXIMOS_POR_CARTA` = 30 s × cartas buscadas,
+     2026-11-07). El cortacircuitos no ve una tienda lenta pero viva: ese día las cinco Shopify
+     avanzaban de a una carta por minuto, intercalando fichas buenas y perdidas, sin la racha de
+     8. Como la carga es al final, retenían la corrida entera, y si la tarea programada la mata
+     a las 3 h (`LIMITE_HORAS`) se pierden también las tiendas que ya terminaron. Medido sobre
+     las corridas completas del 2026-10-06 al 11-02: la tienda sana más lenta fue magic4ever,
+     30,1 min para 177 cartas (~10 s por carta); 30 s es 3x eso. Va en proporción a las cartas
+     para que una wishlist más grande no lo dispare sola. Con más de ~360 cartas el tope pasa las
+     3 h de la tarea y habría que revisar los dos.
    * La tienda abandonada **igual emite su línea de cierre** para el tablero, y lo que
      alcanzó a traer se carga: abandonar no es descartar. Su cobertura baja queda en
      `fact_corrida_tienda` y la analítica decide con eso (Reglas de Negocio #2).

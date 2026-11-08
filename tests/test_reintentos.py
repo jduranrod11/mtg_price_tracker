@@ -600,3 +600,87 @@ def test_shopify_separa_la_racha_de_busqueda_de_la_de_fichas():
     assert ext._familia_peticion("https://www.paytowin.cl/search/suggest.json?q=Sol") == "busqueda"
     # Las demás plataformas siguen con una sola racha por tienda.
     assert ExtractorDePrueba()._familia_peticion("https://cardnexus.cl/wp-json/x") == ""
+
+
+# --- Pausa que escala y tope de tiempo por tienda -----------------------------
+
+@pytest.fixture
+def reloj_plataforma(monkeypatch):
+    """Un reloj que solo avanza a mano, para el mixin de plataforma."""
+    reloj = [1000.0]
+    monkeypatch.setattr("src.extractors.plataforma.time.monotonic", lambda: reloj[0])
+    return reloj
+
+
+def _pausa_restante(extractor, reloj) -> float:
+    return extractor._pausa_hasta - reloj[0]
+
+
+def test_si_el_bloqueo_sigue_al_vencer_la_pausa_la_siguiente_dura_el_doble(reloj_plataforma):
+    """Regresión del 2026-11-07 a las 20:53: cada reintento tras 60-72 s de
+    silencio total volvía a recibir 429; una vez bastaron ~2 min."""
+    ext = ShopifyExtractor()
+    pausas = []
+    for _ in range(5):
+        _correr(ext._al_bloquearse("https://www.paytowin.cl/a.js", 60.0))
+        pausas.append(_pausa_restante(ext, reloj_plataforma))
+        reloj_plataforma[0] = ext._pausa_hasta  # vence la pausa y el bloqueo sigue
+    assert pausas == [60.0, 120.0, 240.0, ext.PAUSA_MAXIMA, ext.PAUSA_MAXIMA]
+
+
+def test_los_429_durante_la_pausa_no_la_escalan(reloj_plataforma):
+    """Las otras tiendas que chocan durante la pausa ven el MISMO bloqueo."""
+    ext = ShopifyExtractor()
+    _correr(ext._al_bloquearse("https://www.paytowin.cl/a.js", 60.0))
+    reloj_plataforma[0] += 5
+    _correr(ext._al_bloquearse("https://www.oasisgames.cl/b.js", 60.0))
+    assert ext._bloqueos_seguidos == 1
+    assert _pausa_restante(ext, reloj_plataforma) == 60.0
+
+
+def test_una_respuesta_buena_vuelve_la_pausa_a_lo_que_pide_el_servidor(reloj_plataforma):
+    ext = ShopifyExtractor()
+    for _ in range(3):
+        _correr(ext._al_bloquearse("https://www.paytowin.cl/a.js", 60.0))
+        reloj_plataforma[0] = ext._pausa_hasta
+    _correr(ext._al_responder_bien("https://www.paytowin.cl/b.js"))
+    _correr(ext._al_bloquearse("https://www.paytowin.cl/c.js", 60.0))
+    assert _pausa_restante(ext, reloj_plataforma) == 60.0
+
+
+def test_jumpseller_no_escala_la_pausa(reloj_plataforma):
+    """Su escalera de reintentos está medida contra ventanas de un minuto."""
+    ext = JumpsellerExtractor(delay_entre_peticiones=2.0)
+    for _ in range(3):
+        _correr(ext._al_bloquearse("https://gamequest.cl/search?q=x", 30.0))
+        assert _pausa_restante(ext, reloj_plataforma) == 30.0
+        reloj_plataforma[0] = ext._pausa_hasta
+
+
+def test_una_tienda_lenta_pero_viva_se_abandona_por_tiempo(dormidas, caplog, monkeypatch):
+    """Regresión del 2026-11-07: las Shopify avanzaban de a una carta por minuto,
+    intercalando fichas buenas y perdidas, sin la racha que dispara el
+    cortacircuitos, y retenían la corrida entera."""
+    reloj = [0.0]
+
+    def avanzar():
+        reloj[0] += 100.0  # cada consulta del reloj: 100 s más
+        return reloj[0]
+
+    monkeypatch.setattr("src.extractors.base.time.monotonic", avanzar)
+    ext = ExtractorQueCuenta(delay_entre_peticiones=0)
+    ext.SEGUNDOS_MAXIMOS_POR_CARTA = 30.0  # 10 cartas: 300 s de tope
+
+    with caplog.at_level(logging.INFO):
+        resultados = asyncio.run(
+            ext._procesar_tienda(ClienteFalso(*([200] * 10)), "https://www.paytowin.cl", [f"C{n}" for n in range(10)])
+        )
+
+    # Reloj: inicio en 100; tras cada carta van 100, 200, 300, 400 s → la cuarta
+    # pasa el tope de 300 y se dejan las 6 restantes.
+    assert len(ext.cartas_pedidas) == 4
+    assert len(resultados) == 4  # lo traído se conserva
+    assert any("se saltan las 6 cartas" in r.getMessage() for r in caplog.records)
+    mensajes = [r.getMessage() for r in caplog.records]
+    assert any("abandonada por tiempo" in m for m in mensajes)
+    assert any("[paytowin.cl] Tienda terminada:" in m for m in mensajes)

@@ -2,6 +2,7 @@ import asyncio
 import httpx
 import random
 import re
+import time
 import unicodedata
 import urllib.parse
 from abc import ABC, abstractmethod
@@ -78,6 +79,18 @@ class BaseExtractor(ABC):
     # Un 4xx que no es bloqueo (un 404) NO cuenta: es una respuesta legítima de
     # una tienda viva, no un síntoma de que esté caída.
     FALLOS_PARA_ABANDONAR = 8
+
+    # Tope de tiempo por tienda, proporcional a las cartas que se le buscan.
+    # El cortacircuitos de arriba no ve una tienda lenta pero viva: el
+    # 2026-11-07 las cinco Shopify avanzaban de a una carta por minuto con un
+    # 429 cada pocos, intercalando fichas buenas y perdidas, sin una racha de 8.
+    # Como la carga ocurre al final, una tienda así retiene la corrida entera, y
+    # si la tarea programada la mata a las 3 h (`LIMITE_HORAS`) se pierden
+    # también los datos de las tiendas que ya terminaron. Medido sobre las
+    # corridas completas del 2026-10-06 al 11-02: la tienda sana más lenta fue
+    # magic4ever, 30,1 min para 177 cartas (~10 s por carta). 30 s por carta es
+    # 3x eso, y 2x lo proyectado para Shopify con su ritmo de plataforma.
+    SEGUNDOS_MAXIMOS_POR_CARTA = 30.0
 
     # HTTP/1.1 forzado a propósito: el handshake HTTP/2 de httpx delata el TLS
     # fingerprint del cliente Python y Cloudflare responde 403 en las tiendas
@@ -201,6 +214,9 @@ class BaseExtractor(ABC):
     async def _al_bloquearse(self, url: str, espera: float) -> None:
         """Gancho para reaccionar a un bloqueo, antes de dormir la espera."""
 
+    async def _al_responder_bien(self, url: str) -> None:
+        """Gancho tras una respuesta buena. Por defecto no hace nada."""
+
     async def _get_with_retry(
         self, client: httpx.AsyncClient, url: str, max_retries: Optional[int] = None
     ) -> Optional[httpx.Response]:
@@ -236,6 +252,7 @@ class BaseExtractor(ABC):
 
                 response.raise_for_status()
                 self._anotar_exito(url)
+                await self._al_responder_bien(url)
                 return response
 
             except httpx.HTTPStatusError as e:
@@ -430,6 +447,8 @@ class BaseExtractor(ABC):
         total_cartas = len(cartas)
         cartas_con_oferta = 0
         tienda_nombre = self._nombre_tablero(tienda)
+        inicio = time.monotonic()
+        presupuesto = self.SEGUNDOS_MAXIMOS_POR_CARTA * total_cartas
 
         for i, carta in enumerate(cartas, 1):
             self._log_buscando(tienda_nombre, i, total_cartas, carta)
@@ -450,6 +469,17 @@ class BaseExtractor(ABC):
                     f"{self.FALLOS_PARA_ABANDONAR} fallos definitivos seguidos: se "
                     f"saltan las {total_cartas - i} cartas restantes. Lo que alcanzó "
                     f"a traer se carga igual, y su cobertura baja queda registrada."
+                )
+                break
+
+            # Tope de tiempo (`SEGUNDOS_MAXIMOS_POR_CARTA`): una tienda lenta pero
+            # viva no puede retener la corrida entera. Lo traído se carga igual.
+            transcurrido = time.monotonic() - inicio
+            if i < total_cartas and transcurrido > presupuesto:
+                logger.error(
+                    f"[{tienda_nombre}] Tienda abandonada por tiempo: {transcurrido / 60:.0f} min, "
+                    f"sobre un tope de {presupuesto / 60:.0f}; se saltan las {total_cartas - i} "
+                    f"cartas restantes. Lo que alcanzó a traer se carga igual."
                 )
                 break
 

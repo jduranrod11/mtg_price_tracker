@@ -27,9 +27,17 @@ class RitmoDePlataforma:
     # de la tienda que sea. Cada extractor fija el suyo, medido.
     INTERVALO_PLATAFORMA = 0.0
 
+    # Si el bloqueo sigue cuando vence la pausa, la próxima dura el doble, hasta
+    # `PAUSA_MAXIMA`. Apagado por defecto: Jumpseller levanta sus bloqueos solo
+    # en ventanas de un minuto y su escalera de reintentos ya está medida. Lo
+    # enciende Shopify, cuyo `Retry-After: 60` se queda corto (ver ahí).
+    ESCALAR_PAUSA = False
+    PAUSA_MAXIMA = 300.0
+
     def __init__(self, *args, **kwargs) -> None:
         self._pausa_hasta = 0.0
         self._proximo_turno = 0.0
+        self._bloqueos_seguidos = 0
         self._cerrojo = asyncio.Lock()
         super().__init__(*args, **kwargs)
 
@@ -61,6 +69,24 @@ class RitmoDePlataforma:
         Mientras una tienda espera, las otras seguían pidiendo y sostenían el
         bloqueo de todas. No es un cerrojo permanente: fuera de un bloqueo
         siguen en paralelo, al ritmo de `INTERVALO_PLATAFORMA`.
+
+        Con `ESCALAR_PAUSA`, un bloqueo que llega con la pausa ya vencida es un
+        bloqueo que siguió: la pausa se duplica. Los 429 de otras tiendas
+        DURANTE la pausa no escalan, porque son el mismo bloqueo visto de nuevo.
         """
         async with self._cerrojo:
-            self._pausa_hasta = max(self._pausa_hasta, time.monotonic() + espera)
+            ahora = time.monotonic()
+            if ahora >= self._pausa_hasta:
+                self._bloqueos_seguidos += 1
+            if self.ESCALAR_PAUSA:
+                espera = min(espera * 2 ** (self._bloqueos_seguidos - 1), max(espera, self.PAUSA_MAXIMA))
+            self._pausa_hasta = max(self._pausa_hasta, ahora + espera)
+        if self.ESCALAR_PAUSA and self._bloqueos_seguidos > 1:
+            logger.warning(
+                f"La plataforma sigue bloqueada ({self._bloqueos_seguidos} pausas seguidas): "
+                f"todas sus tiendas esperan {espera:.0f}s."
+            )
+
+    async def _al_responder_bien(self, url: str) -> None:
+        """Una respuesta buena termina la seguidilla de bloqueos."""
+        self._bloqueos_seguidos = 0
