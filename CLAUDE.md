@@ -193,7 +193,7 @@ carta comprada se desactiva, nunca se borra.
   anti-bloqueo y las reglas de negocio se documentan en el punto donde viven.
 * **Higiene del repositorio:** no versionar artefactos que se regeneran en cada corrida
   (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `tracker.log`,
-  `ultima_corrida_programada.log`, `ultima_renovacion.log`, `ultimo_sondeo.log`, `cache_imagenes.json`, HTML de
+  `ultima_corrida_programada.log`, `ultima_renovacion.log`, `ultimo_sondeo.log`, `sondeo_en_curso.json`, `cache_imagenes.json`, HTML de
   depuración, `publicacion_movil/`, y en `web/` los builds `dist/` y `dist-movil/` y
   `node_modules/`). Van en `.gitignore`.
   Tampoco `chats_whatsapp/`, que no se regenera pero trae nombres y teléfonos de terceros.

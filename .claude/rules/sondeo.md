@@ -6,6 +6,8 @@ paths:
   - "web/src/paginas/Sondeos*"
   - "tests/test_sondeo_set.py"
   - "tests/test_api_sondeos.py"
+  - "src/cerrojo_sondeo.py"
+  - "tests/test_cerrojo_sondeo.py"
 ---
 
 # Sondeo de un set
@@ -59,11 +61,19 @@ la corrida diaria y llenaban el carrito de cartas que no se compran. Decisiones:
     dibuja el tablero (`src/progreso.py`). Las fuentes que no son extractores (tcgmatch,
     zendicard) emiten esas mismas líneas con los helpers de `BaseExtractor`.
   - **Es exclusivo con la corrida en las dos direcciones**, y no por los datos, que no se tocan:
-    recorren las mismas tiendas, y juntas serían el doble de carga (Arquitectura #5). La corrida
-    **programada** no pasa por la API, así que no lo sabe: lanzar un sondeo a las 18:45 se cruza
-    con la de las 19:00.
+    recorren las mismas tiendas, y juntas serían el doble de carga (Arquitectura #5).
+  - **Y lo es también fuera de la app** (`src/cerrojo_sondeo.py`, 2026-11-07). Antes la corrida
+    programada y la consola no sabían de un sondeo vivo: ese día un sondeo lanzado desde la app
+    (10:23 a 11:16) corrió en paralelo con la corrida programada pendiente (10:27), y desde las
+    12:47 Shopify bloqueó la IP el resto del día. Ahora el sondeo deja `sondeo_en_curso.json`
+    con su PID mientras dura (juzgado por proceso vivo, como el cerrojo de corridas: un archivo de
+    un sondeo muerto no bloquea). Una corrida que lo encuentra **espera** a que termine, hasta
+    `MINUTOS_ESPERA_SONDEO` (45), y después corre igual: abortar perdería la corrida del día.
+    `--forzar` no espera. Un sondeo por consola con una corrida viva se niega (es opcional y se
+    repite después), y la app no lanza una corrida con un sondeo de consola vivo.
   - **El ejecutor vive en el proceso del servidor**: si se reinicia con un sondeo andando, el
-    sondeo termina y guarda, pero la app deja de verlo y dejaría lanzar otro.
+    sondeo termina y guarda, pero la app deja de ver su avance. Ya no deja lanzar otro: el
+    cerrojo (`sondeo_en_curso.json`) lo sigue viendo.
   - **El código del set llega escrito a mano** y va a un argumento del subproceso y al nombre de una
     carpeta: se valida contra `CODIGO_SET`. Un `sondeo` viejo se elige de la lista de lo guardado;
     nunca se arma la ruta con lo que llega en la consulta.

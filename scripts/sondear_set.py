@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pandas as pd  # noqa: E402
 import requests  # noqa: E402
 
-from src.db import SessionLocal, engine, obtener_tasa_vigente, obtener_tiendas_activas  # noqa: E402
+from src.cerrojo_sondeo import sondeo_registrado  # noqa: E402
+from src.db import SessionLocal, corrida_en_curso, engine, obtener_tasa_vigente, obtener_tiendas_activas  # noqa: E402
 from src.sondeo_set import (  # noqa: E402
     carpeta_sondeos,
     cargar_set,
@@ -126,11 +127,19 @@ def main(argv=None) -> int:
     with SessionLocal() as session:
         tiendas = obtener_tiendas_activas(session)
         tasa = obtener_tasa_vigente(session)
+        # Una corrida viva recorre las mismas tiendas (src/cerrojo_sondeo.py). La
+        # app web ya lo revisa antes de lanzar; la consola no pasaba por ahí.
+        viva = corrida_en_curso(session)
+    if viva is not None:
+        print(f"Hay una corrida en curso ({viva.ejecucion_id}): el sondeo recorre las mismas "
+              "tiendas y juntos serían el doble de carga. Espera a que termine.")
+        return 1
 
     print(f"Sondeando {set_nombre} ({len(cartas)} cartas, "
           f"{sum(c.reimpresion for c in cartas)} reimpresiones)...")
-    # ~20 min contra las tiendas: que una suspensión no lo congele a medias.
-    with mantener_despierto(f"el sondeo de {set_nombre}"):
+    # ~20 min contra las tiendas: que una suspensión no lo congele a medias, y
+    # que una corrida que parta mientras tanto sepa que hay un sondeo vivo.
+    with mantener_despierto(f"el sondeo de {set_nombre}"), sondeo_registrado(set_code):
         resultado = sondear(set_code, set_nombre, cartas, tiendas, tasa, engine, externas=not args.solo_sistema)
     carpeta = guardar(resultado, parcial=bool(args.cartas))
     texto = resumen(carpeta, sondeo_anterior(set_code, carpeta.name), resultado.avisos)

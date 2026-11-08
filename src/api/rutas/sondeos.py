@@ -21,6 +21,7 @@ from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.rutas.operacion import LINEAS_LOG, _corrida_externa, _ejecucion_json, _tiendas, tablero_json
 from src.api.serializar import registros, valor_json
+from src.cerrojo_sondeo import sondeo_vivo
 from src.progreso import analizar_log, marcar_pendientes
 from src.runner import PipelineEnCurso, obtener_ejecutor, obtener_ejecutor_sondeo
 from src.sondeo_set import (
@@ -81,6 +82,10 @@ def iniciar_sondeo(pedido: PedidoSondeo, cache: CacheDatos = Depends(obtener_cac
     codigo = _codigo(pedido.set_code)
     if obtener_ejecutor().esta_corriendo() or _corrida_externa(cache) is not None:
         raise HTTPException(409, "Hay una corrida en curso: el sondeo recorre las mismas tiendas. Espera a que termine.")
+    if sondeo_vivo() is not None:
+        # Uno de consola, o uno de esta app de antes de reiniciarse el servidor:
+        # el ejecutor no lo conoce, pero su cerrojo sí (src/cerrojo_sondeo.py).
+        raise HTTPException(409, "Ya hay un sondeo en curso (de la consola o de antes de reiniciar la app).")
     urls = [t["url"] for t in _tiendas(cache) if t["activa"]]
     argumentos = [codigo] + (["--solo-sistema"] if pedido.solo_sistema else [])
     try:

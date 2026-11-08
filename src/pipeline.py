@@ -38,6 +38,7 @@ from src.db import (
     resolver_seleccion,
     tipos_wishlist,
 )
+from src import cerrojo_sondeo
 from src.db import ejecuciones as estados_corrida
 from src.extractors.base import BaseExtractor
 from src.extractors.cardkingdom import BenchmarkNoDisponible, CardKingdomExtractor
@@ -513,6 +514,12 @@ def ejecutar_pipeline(
             cartas_target = obtener_wishlist_activa(session)
         tasa_usd_clp = obtener_tasa_vigente(session)
         logger.info(f"Tasa CLP/USD vigente para esta corrida: {tasa_usd_clp}")
+
+        # Un sondeo vivo recorre las mismas tiendas: se espera a que termine.
+        # La corrida programada y la consola no pasan por la API, que ya los
+        # hacía excluyentes solo entre lo que ella lanza (src/cerrojo_sondeo.py).
+        if not forzar:
+            cerrojo_sondeo.esperar_sondeo()
 
         viva = estados_corrida.corrida_en_curso(session)
         if viva is not None and not forzar:

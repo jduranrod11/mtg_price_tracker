@@ -27,6 +27,7 @@ from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.rutas.whatsapp import estado_grupos
 from src.api.serializar import valor_json
+from src.cerrojo_sondeo import sondeo_vivo
 from src.db import cerrar_corridas_cortadas, corrida_en_curso, listar_tiendas, listar_wishlist, normalizar_url
 from src.extractors.cardkingdom import ARCHIVO_CLEARANCE, HORAS_VIDA_PASE, leer_pase
 from src.programacion import LOG_CORRIDA_PROGRAMADA, NOMBRE_TAREA, estado_tarea
@@ -300,9 +301,10 @@ def iniciar_corrida(pedido: PedidoCorrida, cache: CacheDatos = Depends(obtener_c
         raise HTTPException(409, "Se está renovando el pase de Card Kingdom: espera a que termine.")
     if _corrida_externa(cache) is not None:
         raise HTTPException(409, "Ya hay una corrida en curso (programada o de otra consola).")
-    if obtener_ejecutor_sondeo().esta_corriendo():
+    if obtener_ejecutor_sondeo().esta_corriendo() or sondeo_vivo() is not None:
         # No se pisan datos, pero sería el doble de carga sobre las mismas tiendas
-        # (Arquitectura #5), y el límite de Jumpseller es de la plataforma.
+        # (Arquitectura #5), y los límites de Jumpseller y Shopify son de la
+        # plataforma. `sondeo_vivo` ve también un sondeo lanzado por consola.
         raise HTTPException(409, "Hay un sondeo de un set en curso: espera a que termine o cancélalo.")
     _lanzar_corrida(cache, pedido.tiendas)
     return avance_corrida(cache)

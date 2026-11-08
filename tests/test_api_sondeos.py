@@ -130,3 +130,24 @@ def test_un_codigo_raro_no_llega_al_subproceso(base, entorno, reportes, codigo):
 
     assert respuesta.status_code == 422
     assert not runner.obtener_ejecutor_sondeo().esta_corriendo()
+
+
+def test_no_se_lanza_un_segundo_sondeo_si_hay_uno_de_consola_vivo(base, entorno, reportes, monkeypatch):  # noqa: F811
+    """El ejecutor de la app no ve un sondeo de consola, ni uno suyo de antes de
+    reiniciarse el servidor; el cerrojo de `src/cerrojo_sondeo.py` sí."""
+    import src.api.rutas.sondeos as rutas
+
+    monkeypatch.setattr(rutas, "sondeo_vivo", lambda: {"pid": 1, "set_code": "mbc"})
+    with _cliente(base, entorno) as cliente:
+        respuesta = cliente.post("/api/sondeos", json={"set_code": "mbc"})
+    assert respuesta.status_code == 409
+
+
+def test_no_se_lanza_una_corrida_si_hay_un_sondeo_de_consola_vivo(base, entorno, reportes, monkeypatch):  # noqa: F811
+    """La app no ve un sondeo de consola por su ejecutor; por el cerrojo sí."""
+    import src.api.rutas.operacion as operacion
+
+    monkeypatch.setattr(operacion, "sondeo_vivo", lambda: {"pid": 1, "set_code": "mbc"})
+    with _cliente(base, entorno) as cliente:
+        respuesta = cliente.post("/api/corridas", json={})
+    assert respuesta.status_code == 409

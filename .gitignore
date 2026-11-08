@@ -64,3 +64,5 @@ cloudflare.env
 
 # Exportaciones de WhatsApp: traen nombres y teléfonos de terceros
 chats_whatsapp/
+# Cerrojo del sondeo de un set mientras corre (src/cerrojo_sondeo.py)
+sondeo_en_curso.json
