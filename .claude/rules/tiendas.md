@@ -251,6 +251,13 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
      ~2 min de silencio bastaron) y un **tope de tiempo por tienda** (Arquitectura #5), para que
      Shopify no retenga la corrida entera. Si con la IP descansada siguen los 429, el próximo paso
      es subir `INTERVALO_PLATAFORMA`.
+  4. **No es la huella de headers** (diagnóstico pedido por el usuario, 2026-11-07 21:32, sin
+     intención de usarlo para saltarse el límite). Misma IP, mismo cliente httpx, misma ficha, con
+     5 s entre cada una: headers del proyecto (Chrome 124) → 429; un Chrome 157 coherente → 429;
+     de nuevo los del proyecto → 200. El `User-Agent` no cambia nada: el límite es por IP, y en ese
+     momento se estaba levantando, ~16 min después del último golpeteo fuerte. Que pase una
+     petición y la de 5 s antes no calza mejor con un cupo que se recarga de a poco que con un
+     castigo de duración fija. No hace falta repetir la prueba.
   El sondeo de un set recorre afkstore con la misma instancia que las Shopify del sistema, para que
   comparta la pausa.
 
