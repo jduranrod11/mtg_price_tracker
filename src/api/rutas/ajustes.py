@@ -46,6 +46,7 @@ from src.db import (
     aplicar_cambios_impresiones,
     aplicar_cambios_vendedores,
     MembresiaCarta,
+    borrar_mazo,
     cambiar_dueno_mazo,
     cambiar_mazo_activo,
     coleccion_de,
@@ -207,6 +208,18 @@ def cambiar_mazo(cambio: CambioMazo, cache: CacheDatos = Depends(obtener_cache))
             raise HTTPException(404 if str(e).startswith("No hay") else 422, str(e))
     cache.invalidar()
     return {"mazo": cambio.mazo, "activo": cambio.activo, "dueno": cambio.dueno, "cartas": cartas}
+
+
+@router.delete("/wishlist/mazos/{id_mazo}")
+def eliminar_mazo(id_mazo: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Borra un mazo y su lista (no las cartas). Las que quedan sin mazo se dejan de seguir."""
+    with cache.sesiones() as sesion:
+        try:
+            resultado = borrar_mazo(sesion, id_mazo)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+    cache.invalidar()
+    return resultado
 
 
 class CambioActiva(BaseModel):

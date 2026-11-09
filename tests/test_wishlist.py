@@ -15,8 +15,10 @@ from src.db.wishlist import (
     WishlistVacia,
     agregar_a_wishlist,
     aplicar_cambios_activa,
+    borrar_mazo,
     cambiar_dueno_mazo,
     cambiar_mazo_activo,
+    coleccion_de,
     desactivar_carta,
     listar_duenos,
     listar_mazos,
@@ -330,7 +332,7 @@ def test_listar_mazos_cuenta_sus_cartas_y_dice_si_esta_encendido(session):
     cambiar_mazo_activo(session, SQUIRREL, False)
 
     comun = {"dueno": "Yo", "fuente_url": None, "salieron": 0}
-    assert listar_mazos(session) == [
+    assert [{k: v for k, v in m.items() if k != "id"} for m in listar_mazos(session)] == [
         {"nombre": SHEOLDRED, "activo": True, "cartas": 2, "pendientes": 1, **comun},
         # Apagado igual dice lo que pediría encendido.
         {"nombre": SQUIRREL, "activo": False, "cartas": 1, "pendientes": 1, **comun},
@@ -411,6 +413,36 @@ def test_un_dueno_con_coma_se_rechaza(session):
     """La consulta de precios separa a los dueños con coma."""
     with pytest.raises(ValueError):
         agregar_a_wishlist(session, "Sol Ring", PEDRO, dueno="Pedro, Juan")
+
+
+def _id_mazo(session, nombre):
+    return next(m["id"] for m in listar_mazos(session) if m["nombre"] == nombre)
+
+
+def test_borrar_un_mazo_deja_de_seguir_lo_que_solo_estaba_en_el(session):
+    """Regresión del 2026-11-08: un mazo propio importado con el dueño de otra
+    persona. Borrarlo no puede dejar sus cartas como sueltas que se siguen buscando."""
+    _mio_y_de_pedro(session)
+    agregar_a_wishlist(session, "Mana Vault", PEDRO)
+    marcar_en_coleccion(session, "Pedro", "Mana Vault", True)
+
+    resultado = borrar_mazo(session, _id_mazo(session, PEDRO))
+
+    assert resultado == {"mazo": PEDRO, "cartas": 2, "sin_mazo": ["Mana Vault"]}
+    assert [m["nombre"] for m in listar_mazos(session)] == [SHEOLDRED]
+    # Sol Ring sigue en mi mazo: se sigue buscando por él, y ya no por Pedro.
+    assert obtener_wishlist_activa(session)["Sol Ring"] == SHEOLDRED
+    # Mana Vault solo estaba en el de Pedro: queda en la wishlist, sin seguirse.
+    mana_vault = next(w for w in listar_wishlist(session) if w.carta_nombre == "Mana Vault")
+    assert mana_vault.activa is False
+    assert "Mana Vault" not in obtener_wishlist_activa(session)
+    # La colección de Pedro no se toca.
+    assert coleccion_de(session) == {"Mana Vault": {"Pedro"}}
+
+
+def test_borrar_un_mazo_que_no_existe_avisa(session):
+    with pytest.raises(ValueError):
+        borrar_mazo(session, 999)
 
 
 def test_apagar_la_carta_la_saca_para_todos(session):

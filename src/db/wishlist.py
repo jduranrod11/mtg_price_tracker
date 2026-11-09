@@ -389,7 +389,7 @@ def listar_mazos(session: Session) -> List[Dict[str, Any]]:
     mazos = session.execute(select(Mazo).order_by(Mazo.dueno, Mazo.nombre)).scalars().all()
     return [
         {
-            "nombre": m.nombre, "dueno": m.dueno, "activo": bool(m.activo), "fuente_url": m.fuente_url,
+            "id": m.id, "nombre": m.nombre, "dueno": m.dueno, "activo": bool(m.activo), "fuente_url": m.fuente_url,
             **cuentas.get(m.nombre, {"cartas": 0, "pendientes": 0, "salieron": 0}),
         }
         for m in mazos
@@ -423,6 +423,44 @@ def cambiar_mazo_activo(session: Session, nombre: str, activo: bool) -> int:
         f"{cartas} carta(s) {'vuelven a' if activo else 'dejan de'} buscarse."
     )
     return int(cartas)
+
+
+def borrar_mazo(session: Session, mazo_id: int) -> Dict[str, Any]:
+    """Borra un mazo y su lista de cartas (no las cartas ni su historial de precios).
+
+    Existe para deshacer un error al importar (2026-11-08: un mazo propio cargado
+    con el dueño de otra persona; para eso también está `cambiar_dueno_mazo`).
+
+    Una carta que se queda **sin ningún mazo** se deja de seguir (`activa`
+    falso): si no, pasaría a ser una carta suelta y se buscaría igual, que es lo
+    contrario de lo que se pidió al borrar el mazo que la traía. Queda en la
+    wishlist con su historial; se reactiva con el interruptor o reimportando.
+    La colección de cada persona no se toca: lo que alguien ya tiene, lo sigue
+    teniendo.
+    """
+    mazo = session.get(Mazo, mazo_id)
+    if mazo is None:
+        raise ValueError("Ese mazo ya no existe.")
+    nombre = mazo.nombre
+    cartas = list(session.execute(
+        select(MazoCarta.carta_nombre).where(MazoCarta.mazo_id == mazo_id)
+    ).scalars())
+    session.query(MazoCarta).filter(MazoCarta.mazo_id == mazo_id).delete(synchronize_session=False)
+    session.delete(mazo)
+    session.flush()
+
+    con_otro_mazo = set(session.execute(
+        select(MazoCarta.carta_nombre).where(MazoCarta.carta_nombre.in_(cartas))
+    ).scalars()) if cartas else set()
+    sin_mazo = sorted(set(cartas) - con_otro_mazo)
+    for entrada in session.execute(select(Wishlist).where(Wishlist.carta_nombre.in_(sin_mazo))).scalars():
+        entrada.activa = False
+    session.commit()
+    logger.info(
+        f"Mazo '{nombre}' borrado: {len(cartas)} carta(s) en su lista, "
+        f"{len(sin_mazo)} sin otro mazo quedan sin seguir."
+    )
+    return {"mazo": nombre, "cartas": len(cartas), "sin_mazo": sin_mazo}
 
 
 def cambiar_dueno_mazo(session: Session, nombre: str, dueno: str) -> None:

@@ -70,7 +70,7 @@ def test_apagar_un_mazo_lo_saca_del_carrito_y_lo_anuncia(base, entorno):
     assert apagado.json() == {"mazo": mazo, "activo": False, "dueno": None, "cartas": 2}
     assert carrito["cartas"] == []
     assert lista["activas"] == 0
-    assert lista["estado_mazos"] == [{
+    assert [{k: v for k, v in m.items() if k != "id"} for m in lista["estado_mazos"]] == [{
         "nombre": mazo, "dueno": "Yo", "activo": False, "fuente_url": None,
         "cartas": 2, "pendientes": 2, "salieron": 0,
     }]
@@ -117,6 +117,26 @@ def test_una_carta_que_le_falta_a_dos_personas_es_compartida(base, entorno):
     assert "Sheoldred, the Apocalypse" in carrito["opciones"]["mazos"]
     # Filtrar por el mazo de Pedro trae la carta aunque también sea de otro mazo.
     assert [c["carta"] for c in filtrado["cartas"]] == ["Defile"]
+
+
+def test_corregir_el_dueno_o_borrar_un_mazo_mal_importado(base, entorno):
+    """Regresión del 2026-11-08: un mazo propio importado con el nombre de otra persona."""
+    with _cliente(base, entorno) as cliente:
+        cliente.post("/api/ajustes/wishlist", json={"nombre": "Mana Vault", "mazo": "Mi mazo", "dueno": "Pedro"})
+        dueno = cliente.patch("/api/ajustes/wishlist/mazos", json={"mazo": "Mi mazo", "dueno": "Yo"})
+        mazos = cliente.get("/api/ajustes/wishlist").json()["estado_mazos"]
+        id_mazo = next(m["id"] for m in mazos if m["nombre"] == "Mi mazo")
+        borrado = cliente.delete(f"/api/ajustes/wishlist/mazos/{id_mazo}")
+        de_nuevo = cliente.delete(f"/api/ajustes/wishlist/mazos/{id_mazo}")
+        lista = cliente.get("/api/ajustes/wishlist").json()
+
+    assert dueno.status_code == 200
+    assert next(m for m in mazos if m["nombre"] == "Mi mazo")["dueno"] == "Yo"
+    assert borrado.json() == {"mazo": "Mi mazo", "cartas": 1, "sin_mazo": ["Mana Vault"]}
+    assert de_nuevo.status_code == 404
+    assert "Mi mazo" not in lista["mazos"]
+    mana_vault = next(c for c in lista["cartas"] if c["carta_nombre"] == "Mana Vault")
+    assert (mana_vault["activa"], mana_vault["buscada"]) == (False, False)
 
 
 def test_importar_un_mazo_pegado(base, entorno):

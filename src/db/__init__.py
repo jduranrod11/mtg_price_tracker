@@ -108,6 +108,7 @@ from .wishlist import (
     agregar_a_wishlist,
     aplicar_cambios_activa,
     asegurar_mazo,
+    borrar_mazo,
     cambiar_dueno_mazo,
     cambiar_mazo_activo,
     coleccion_de,

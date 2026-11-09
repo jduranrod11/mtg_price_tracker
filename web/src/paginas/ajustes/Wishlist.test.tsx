@@ -8,8 +8,9 @@ function renderizar(ui: React.ReactElement) {
   return render(<QueryClientProvider client={cliente}>{ui}</QueryClientProvider>)
 }
 
+let siguienteId = 1
 const mazo = (nombre: string, dueno: string, extra = {}) => ({
-  nombre, dueno, activo: true, fuente_url: null, cartas: 31, pendientes: 31, salieron: 0, ...extra,
+  id: siguienteId++, nombre, dueno, activo: true, fuente_url: null, cartas: 31, pendientes: 31, salieron: 0, ...extra,
 })
 
 describe('Mazos', () => {
@@ -35,6 +36,43 @@ describe('Mazos', () => {
     expect(String(url)).toContain('/api/ajustes/wishlist/mazos')
     expect(opciones.method).toBe('PATCH')
     expect(JSON.parse(opciones.body)).toEqual({ mazo: 'Sheoldred, the Apocalypse', activo: false })
+  })
+})
+
+describe('Corregir un mazo mal importado', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const ok = () => vi.fn().mockResolvedValue(new Response(JSON.stringify({ mazo: 'Urtet', cartas: 3, sin_mazo: [] }), { status: 200 }))
+
+  it('cambiar el dueño manda el nombre del mazo y el dueño nuevo', async () => {
+    const fetch = ok()
+    vi.stubGlobal('fetch', fetch)
+    renderizar(<Mazos mazos={[mazo('Urtet', 'Pedro')]} duenos={['Yo', 'Pedro']} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar el dueño del mazo Urtet' }))
+    const entrada = screen.getByRole('combobox', { name: 'Dueño del mazo Urtet' })
+    fireEvent.change(entrada, { target: { value: 'Yo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar dueño' }))
+
+    await waitFor(() => expect(fetch).toHaveBeenCalled())
+    const [url, opciones] = fetch.mock.calls[0]
+    expect(String(url)).toContain('/api/ajustes/wishlist/mazos')
+    expect(JSON.parse(opciones.body)).toEqual({ mazo: 'Urtet', dueno: 'Yo' })
+  })
+
+  it('borrar pide confirmación y borra ese mazo por su id', async () => {
+    const fetch = ok()
+    vi.stubGlobal('fetch', fetch)
+    const urtet = mazo('Urtet', 'Pedro')
+    renderizar(<Mazos mazos={[mazo('Otro', 'Yo'), urtet]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar el mazo Urtet' }))
+    expect(fetch).not.toHaveBeenCalled()  // primero confirma
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar el mazo' }))
+
+    await waitFor(() => expect(fetch).toHaveBeenCalled())
+    const [url, opciones] = fetch.mock.calls[0]
+    expect(String(url)).toContain(`/api/ajustes/wishlist/mazos/${urtet.id}`)
+    expect(opciones.method).toBe('DELETE')
   })
 })
 

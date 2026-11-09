@@ -4,7 +4,7 @@
 // necesita el mazo de un amigo. El interruptor de la carta es "no seguirla",
 // para todos. Nada se borra: el historial de precios queda.
 
-import { Download, Plus, Search } from 'lucide-react'
+import { Check, Download, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 
 import { useAjuste, useEscribirAjuste } from '../../api/consultas'
@@ -39,6 +39,7 @@ interface FilaWishlist {
 }
 
 interface EstadoMazo {
+  id: number
   nombre: string
   dueno: string
   activo: boolean
@@ -278,11 +279,107 @@ function ImportarMazo({ abierto, alCerrar, duenos }: { abierto: boolean; alCerra
   )
 }
 
+// Una fila de la lista de mazos: su interruptor, su dueño (editable) y borrarlo.
+// Borrar pide confirmación ahí mismo: no se deshace, y las cartas que solo
+// estaban en ese mazo quedan sin seguir (no se borran ni pierden su historial).
+function FilaMazo({ mazo: m, duenos }: { mazo: EstadoMazo; duenos: string[] }) {
+  const escribir = useEscribirAjuste()
+  const borrar = useEscribirAjuste<{ mazo: string; cartas: number; sin_mazo: string[] }>()
+  const [editando, setEditando] = useState(false)
+  const [dueno, setDueno] = useState(m.dueno)
+  const [confirmando, setConfirmando] = useState(false)
+  const ocupado = escribir.isPending || borrar.isPending
+  const idLista = `duenos-mazo-${m.id}`
+
+  const guardarDueno = (e: FormEvent) => {
+    e.preventDefault()
+    if (!dueno.trim() || dueno.trim() === m.dueno) { setEditando(false); return }
+    escribir.mutate(
+      { metodo: 'PATCH', ruta: 'wishlist/mazos', cuerpo: { mazo: m.nombre, dueno: dueno.trim() } },
+      { onSuccess: () => setEditando(false) },
+    )
+  }
+
+  return (
+    <li className="border-b border-borde/60 py-1.5 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 flex-1">
+          <span className={m.activo ? 'block truncate' : 'block truncate text-tenue'}>
+            {m.nombre}{!editando && <span className="text-xs text-tenue"> · {m.dueno}</span>}
+          </span>
+          {editando ? (
+            <form onSubmit={guardarDueno} className="mt-1 flex items-center gap-1">
+              <input
+                value={dueno} onChange={(e) => setDueno(e.target.value)} list={idLista} autoFocus
+                aria-label={`Dueño del mazo ${m.nombre}`} className={`${claseEntrada} h-7 w-36 text-xs`}
+              />
+              <Personas duenos={duenos} id={idLista} />
+              <button type="submit" disabled={ocupado} aria-label="Guardar dueño" className="rounded p-1 text-bueno hover:bg-superficie-2">
+                <Check className="size-4" />
+              </button>
+              <button type="button" onClick={() => { setEditando(false); setDueno(m.dueno) }} aria-label="Cancelar" className="rounded p-1 text-tenue hover:bg-superficie-2">
+                <X className="size-4" />
+              </button>
+            </form>
+          ) : (
+            <span className="text-xs text-tenue">
+              {m.pendientes === m.cartas ? `${m.cartas} cartas` : `le faltan ${m.pendientes} de ${m.cartas}`}
+              {m.salieron > 0 && ` · ${m.salieron} salieron`}
+            </span>
+          )}
+        </span>
+        {!editando && !confirmando && (
+          <>
+            <button
+              type="button" onClick={() => setEditando(true)} disabled={ocupado}
+              aria-label={`Cambiar el dueño del mazo ${m.nombre}`} title="Cambiar el dueño"
+              className="rounded p-1 text-tenue hover:bg-superficie-2 hover:text-texto"
+            >
+              <Pencil className="size-4" />
+            </button>
+            <button
+              type="button" onClick={() => setConfirmando(true)} disabled={ocupado}
+              aria-label={`Borrar el mazo ${m.nombre}`} title="Borrar el mazo"
+              className="rounded p-1 text-tenue hover:bg-malo-suave hover:text-malo"
+            >
+              <Trash2 className="size-4" />
+            </button>
+          </>
+        )}
+        <Interruptor
+          activo={m.activo} etiqueta={`${m.activo ? 'Apagar' : 'Encender'} el mazo ${m.nombre}`}
+          deshabilitado={ocupado}
+          alCambiar={(activo) => escribir.mutate({ metodo: 'PATCH', ruta: 'wishlist/mazos', cuerpo: { mazo: m.nombre, activo } })}
+        />
+      </div>
+      {confirmando && (
+        <div className="mt-1.5 rounded-lg border border-malo/30 bg-malo-suave p-2 text-xs">
+          <p>
+            ¿Borrar <strong>{m.nombre}</strong>? Sale su lista de cartas; las que solo estaban en este mazo quedan sin
+            seguir (no se borran ni pierden su historial). Lo que cada persona ya tiene se mantiene.
+          </p>
+          <div className="mt-1.5 flex gap-2">
+            <Boton
+              variante="peligro" tamano="sm" icono={<Trash2 className="size-4" />} cargando={borrar.isPending}
+              onClick={() => borrar.mutate({ metodo: 'DELETE', ruta: `wishlist/mazos/${m.id}` })}
+            >
+              Borrar el mazo
+            </Boton>
+            <Boton tamano="sm" variante="fantasma" onClick={() => setConfirmando(false)} disabled={borrar.isPending}>
+              Cancelar
+            </Boton>
+          </div>
+        </div>
+      )}
+      <Resultado error={escribir.error ?? borrar.error} />
+    </li>
+  )
+}
+
 // Un interruptor por mazo: la forma de sacar (o devolver) un conjunto de cartas
 // de las corridas y del carrito con un clic. Encenderlo devuelve cada carta a
 // como estaba: la que su dueño ya tiene sigue sin pedirse.
-export function Mazos({ mazos }: { mazos: EstadoMazo[] }) {
-  const escribir = useEscribirAjuste()
+export function Mazos({ mazos, duenos = [] }: { mazos: EstadoMazo[]; duenos?: string[] }) {
   if (!mazos.length) return null
   const encendidos = mazos.filter((m) => m.activo).length
   return (
@@ -292,26 +389,8 @@ export function Mazos({ mazos }: { mazos: EstadoMazo[] }) {
         <span className="text-sm text-suave">{encendidos} de {mazos.length} encendidos</span>
       </div>
       <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-        {mazos.map((m) => (
-          <li key={m.nombre} className="flex items-center justify-between gap-3 border-b border-borde/60 py-1.5 text-sm">
-            <span className="min-w-0">
-              <span className={m.activo ? 'block truncate' : 'block truncate text-tenue'}>
-                {m.nombre} <span className="text-xs text-tenue">· {m.dueno}</span>
-              </span>
-              <span className="text-xs text-tenue">
-                {m.pendientes === m.cartas ? `${m.cartas} cartas` : `le faltan ${m.pendientes} de ${m.cartas}`}
-                {m.salieron > 0 && ` · ${m.salieron} salieron`}
-              </span>
-            </span>
-            <Interruptor
-              activo={m.activo} etiqueta={`${m.activo ? 'Apagar' : 'Encender'} el mazo ${m.nombre}`}
-              deshabilitado={escribir.isPending}
-              alCambiar={(activo) => escribir.mutate({ metodo: 'PATCH', ruta: 'wishlist/mazos', cuerpo: { mazo: m.nombre, activo } })}
-            />
-          </li>
-        ))}
+        {mazos.map((m) => <FilaMazo key={m.id} mazo={m} duenos={duenos} />)}
       </ul>
-      <Resultado error={escribir.error} />
     </section>
   )
 }
@@ -384,7 +463,7 @@ export function Wishlist() {
       accion={<Boton icono={<Download className="size-4" />} onClick={() => setImportando(true)}>Importar un mazo</Boton>}
     >
       {data && <Alta mazos={data.mazos} duenos={data.duenos} />}
-      {data && <Mazos mazos={data.estado_mazos} />}
+      {data && <Mazos mazos={data.estado_mazos} duenos={data.duenos} />}
       <div className="my-3 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-tenue" />

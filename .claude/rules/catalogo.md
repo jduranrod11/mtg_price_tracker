@@ -53,6 +53,11 @@ también las necesitaba. El modelo separa tres cosas:
   una o avisar. Si eso no alcanza, el paso siguiente es un carrito por persona.
 * El filtro por mazo de Comprar trae la carta si **alguno** de sus mazos está elegido. Por eso
   un nombre de mazo no puede llevar ` · ` ni un dueño una coma: son los separadores.
+* **Un mazo mal importado se corrige en *Ajustes → Wishlist → Mazos***: el lápiz le cambia el
+  dueño (`cambiar_dueno_mazo`) y el basurero lo borra, con confirmación (`borrar_mazo`, caso
+  real del 2026-11-08: un mazo propio cargado con el nombre de otra persona). Borrar saca el
+  mazo y su lista, no las cartas: las que **solo** estaban en él quedan con `activa` falso,
+  porque sin mazo pasarían a ser sueltas y se seguirían buscando. La colección no se toca.
 * `activa` quedó como "seguir la carta", para todos. Desactivarla la saca también del mazo de
   cualquier otra persona; "ya la tengo" es la colección (*Ajustes → Wishlist*, un botón por
   persona en cada carta).
