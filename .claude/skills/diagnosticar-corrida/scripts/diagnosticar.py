@@ -42,7 +42,8 @@ CODIGOS_TAREA = {
     267009: "está corriendo ahora",
     267011: "nunca corrió",
     267014: "la detuvo el usuario o el Programador (0x41306)",
-    3221225786: "le llegó Ctrl+C o se cerró su consola (0xC000013A): el proceso murió desde fuera",
+    3221225786: "se cerró su ventana o le llegó Ctrl+C (0xC000013A): casi siempre es el usuario cancelándola, "
+                "no una falla. Desde el 2026-11-14 la cancelación queda anotada en el log y la corrida, fallida",
     3221225477: "el intérprete se cayó (0xC0000005, violación de acceso)",
     2147946720: "el Programador la rechazó: ya había una instancia corriendo (0x800710E0)",
 }

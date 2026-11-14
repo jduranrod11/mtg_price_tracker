@@ -7,9 +7,14 @@ Programa la corrida diaria del tracker en el Programador de tareas de Windows.
     uv run scripts/programar_corrida.py --quitar        # la elimina
 
 `--ejecutar` es lo que la tarea llama: corre `main.py` desde la raíz del
-proyecto con la salida en `ultima_corrida_programada.log` y devuelve su código
-de salida. No hace falta llamarlo a mano, salvo para probar que la tarea va a
-funcionar.
+proyecto con la salida en `ultima_corrida_programada.log`, muestra en la ventana
+el avance de cada tienda y devuelve su código de salida. Se salta sola si ya hubo
+una corrida completa reciente, y da unos segundos para saltarla antes de empezar
+(ver `src/consola_corrida.py`). No hace falta llamarlo a mano, salvo para probar
+que la tarea va a funcionar:
+
+    uv run scripts/programar_corrida.py --ejecutar --sin-pausa   # parte ya y cierra al terminar
+    uv run scripts/programar_corrida.py --ejecutar --repetir     # aunque haya una corrida reciente
 
 La lógica vive en `src/programacion.py`; este archivo es solo la consola.
 """
@@ -24,7 +29,7 @@ from src.programacion import (  # noqa: E402
     LOG_CORRIDA_PROGRAMADA,
     NOMBRE_TAREA,
     PlataformaNoSoportada,
-    ejecutar_corrida,
+    ejecutar_corrida_programada,
     estado_tarea,
     quitar,
     registrar,
@@ -56,10 +61,18 @@ def main(argv=None) -> int:
     grupo.add_argument("--ejecutar", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--hora", default=HORA_DEFECTO, metavar="HH:MM",
                         help=f"Hora local de la corrida diaria (por defecto {HORA_DEFECTO}).")
+    parser.add_argument("--sin-pausa", action="store_true",
+                        help="Con --ejecutar: parte sin la espera inicial y cierra la ventana al terminar.")
+    parser.add_argument("--repetir", action="store_true",
+                        help="Con --ejecutar: corre aunque haya una corrida completa reciente.")
     args = parser.parse_args(argv)
 
     if args.ejecutar:
-        return ejecutar_corrida()
+        return ejecutar_corrida_programada(
+            saltar_si_reciente=not args.repetir,
+            segundos_para_saltar=0 if args.sin_pausa else None,
+            segundos_para_cerrar=0 if args.sin_pausa else None,
+        )
 
     try:
         if args.estado:

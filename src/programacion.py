@@ -9,10 +9,12 @@ encarga de la hora, de recuperar una corrida perdida y de no lanzar dos a la
 vez.
 
 La tarea no ejecuta `main.py` directo sino `scripts/programar_corrida.py
---ejecutar`, que fija el directorio de trabajo, manda la salida a su propio log
-y devuelve el código de salida del pipeline. Es un envoltorio fino a propósito:
-lo que decide si la corrida vale es el pipeline (Reglas #8), acá solo se la
-lanza.
+--ejecutar` (`ejecutar_corrida_programada`), que fija el directorio de trabajo,
+manda la salida a su propio log y devuelve el código de salida del pipeline. Lo
+que decide si una corrida vale sigue siendo el pipeline (Reglas #8); el
+envoltorio decide solo si se lanza (no si ya hubo una reciente, no si el
+usuario la salta) y qué se ve en la ventana mientras corre
+(`src/consola_corrida.py`).
 
 Lo que la tarea NO hace es renovar el pase de Cloudflare de Card Kingdom: eso
 abre un navegador y es semiasistido (Reglas #1). Una corrida programada con
@@ -20,12 +22,15 @@ el pase vencido sigue con el pricelist en caché y lo anota como WARNING, y la
 alerta de benchmark viejo es la que avisa que hay que renovarlo.
 """
 import json
+import logging
+import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from src.utils.logger import get_logger
 
@@ -244,6 +249,195 @@ def ejecutar_corrida(
         proceso = subprocess.run(comando, cwd=str(cwd), stdout=log, stderr=subprocess.STDOUT)
         log.write(f"=== Terminó con código {proceso.returncode} ===\n")
     return proceso.returncode
+
+
+def _leer_log(log_path: Path) -> List[str]:
+    """El log tal como va: el subproceso lo sigue escribiendo, la última línea puede estar cortada."""
+    try:
+        return log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+
+
+def _registro_sin_consola() -> logging.Logger:
+    """El logger del módulo, pero solo hacia tracker.log.
+
+    En la ventana de la corrida lo que se ve lo escribe `Pantalla`; si el aviso
+    pasara también por la consola del logger saldría dos veces, una con el
+    formato del log.
+    """
+    registro = logging.getLogger(f"{__name__}.ventana")
+    if not registro.handlers:
+        registro.propagate = False
+        registro.setLevel(logging.INFO)
+        for handler in logger.handlers:
+            if isinstance(handler, logging.FileHandler):
+                registro.addHandler(handler)
+    return registro
+
+
+def _anotar_en_log(log_path: Path, mensaje: str) -> None:
+    """Deja en el log de la tarea qué pasó cuando no hubo corrida (saltada o reemplazada)."""
+    with open(log_path, "w", encoding="utf-8") as log:
+        log.write(f"=== Corrida programada del {datetime.now():%Y-%m-%d %H:%M:%S} ===\n{mensaje}\n")
+
+
+def ejecutar_corrida_programada(
+    comando: Optional[List[str]] = None,
+    cwd: Optional[Path] = None,
+    log_path: Optional[Path] = None,
+    pantalla=None,
+    sesiones: Optional[Callable] = None,
+    saltar_si_reciente: bool = True,
+    segundos_para_saltar: Optional[int] = None,
+    segundos_para_cerrar: Optional[int] = None,
+    segundos_entre_cuadros: Optional[float] = None,
+    dormir: Callable[[float], None] = time.sleep,
+    tecla: Optional[Callable[[], bool]] = None,
+) -> int:
+    """Lo que corre la tarea: el pipeline con una ventana que muestra cómo va, y que se salta o se cancela limpio.
+
+    Ver `src/consola_corrida.py` para el porqué de cada paso. Devuelve el código
+    del pipeline, o 0 si la corrida se saltó (porque ya hubo una reciente o
+    porque el usuario la saltó antes de empezar): saltarla es una decisión, no
+    un fallo, y el Programador de tareas no debe mostrarla como tal. Una
+    cancelación a mitad de camino sí devuelve el código del proceso cortado.
+    """
+    from src import consola_corrida as consola
+    from src.db.ejecuciones import cerrar_corridas_cortadas, obtener_ejecucion
+    from src.db.tiendas import listar_tiendas
+    from src.progreso import analizar_log, marcar_pendientes
+
+    comando = comando or COMANDO_PIPELINE
+    cwd = cwd or RAIZ_PROYECTO
+    log_path = log_path or LOG_CORRIDA_PROGRAMADA
+    if sesiones is None:
+        from src.db.session import SessionLocal as sesiones
+    pantalla = pantalla or consola.Pantalla()
+    registro = _registro_sin_consola()
+    para_saltar = consola.SEGUNDOS_PARA_SALTAR if segundos_para_saltar is None else segundos_para_saltar
+    para_cerrar = consola.SEGUNDOS_PARA_CERRAR if segundos_para_cerrar is None else segundos_para_cerrar
+    entre_cuadros = consola.SEGUNDOS_ENTRE_CUADROS if segundos_entre_cuadros is None else segundos_entre_cuadros
+
+    def cerrar_ventana() -> None:
+        consola.cuenta_regresiva(
+            pantalla, para_cerrar, lambda r: f"Esta ventana se cierra sola en {r} s (Enter: cerrarla ya).",
+            dormir, tecla,
+        )
+
+    pantalla.escribir(f"MTG Price Tracker · corrida programada del {datetime.now():%d-%m-%Y %H:%M}")
+    sesion = sesiones()
+    try:
+        reciente = consola.corrida_reciente(sesion) if saltar_si_reciente else None
+        nombres = [t.nombre for t in listar_tiendas(sesion, solo_activas=True)]
+    finally:
+        sesion.close()
+
+    if reciente is not None:
+        mensaje = (
+            f"Ya hubo una corrida completa a las {consola._hora_local(reciente.inicio_utc)} "
+            f"({reciente.ejecucion_id}, {reciente.estado}), hace menos de "
+            f"{consola.HORAS_CORRIDA_RECIENTE:g} h: esta se salta. Para correr igual: uv run main.py"
+        )
+        registro.info(f"Corrida programada saltada: {mensaje}")
+        _anotar_en_log(log_path, mensaje)
+        pantalla.escribir(mensaje)
+        cerrar_ventana()
+        return 0
+
+    pantalla.escribir(
+        "Extrae los precios de todas las tiendas activas y los carga (~30 min). "
+        f"Si ya corriste una a mano o no la quieres ahora, sáltala en los próximos {para_saltar} s."
+    )
+    seguir = consola.cuenta_regresiva(
+        pantalla, para_saltar,
+        lambda r: f"Parte en {r} s · Enter: partir ya · Ctrl+C o cerrar la ventana: saltarla (no toca la base)",
+        dormir, tecla,
+    )
+    if not seguir:
+        mensaje = "Corrida programada saltada por el usuario antes de empezar: no se abrió ninguna corrida."
+        registro.info(mensaje)
+        _anotar_en_log(log_path, mensaje)
+        pantalla.escribir(mensaje)
+        return 0
+
+    inicio = datetime.now(timezone.utc)
+    canceladas: List[str] = []
+
+    def cancelar(motivo: str) -> None:
+        """Cierra como `fallida` lo que la corrida alcanzó a abrir (`cerrar_corridas_cortadas`)."""
+        if canceladas:
+            return
+        canceladas.append(motivo)
+        sesion_cancelar = sesiones()
+        try:
+            ids = cerrar_corridas_cortadas(sesion_cancelar, inicio)
+        finally:
+            sesion_cancelar.close()
+        registro.warning(
+            f"Corrida programada cancelada por el usuario ({motivo}): "
+            + (f"{', '.join(ids)} cerrada como fallida" if ids else "no alcanzó a abrir su corrida")
+            + "; lo que había traído no se carga."
+        )
+
+    with open(log_path, "w", encoding="utf-8") as log:
+        log.write(f"=== Corrida programada lanzada el {datetime.now():%Y-%m-%d %H:%M:%S} ===\n")
+        log.flush()
+        # UTF-8 explícito: con la salida a un archivo, Python en Windows escribe en
+        # cp1252 lo que no pase por el logger del proyecto (un traceback, un print)
+        # y el log queda con dos codificaciones mezcladas.
+        entorno = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+        proceso = subprocess.Popen(comando, cwd=str(cwd), stdout=log, stderr=subprocess.STDOUT, env=entorno)
+
+        def al_cerrar() -> None:
+            # Windows da ~5 s: el pipeline muere por su cuenta (comparte la ventana),
+            # y acá solo hay que dejar la corrida cerrada en la base.
+            try:
+                proceso.kill()
+            except OSError:
+                pass
+            cancelar("se cerró la ventana")
+            log.write("=== Cancelada por el usuario: se cerró la ventana ===\n")
+            log.flush()
+
+        consola.al_cerrar_la_ventana(al_cerrar)
+        try:
+            while proceso.poll() is None:
+                lineas = _leer_log(log_path)
+                progreso = marcar_pendientes(analizar_log(lineas), nombres)
+                pantalla.mostrar(consola.cuadro(
+                    progreso, consola.ejecucion_del_log(lineas), datetime.now(timezone.utc) - inicio
+                ))
+                dormir(entre_cuadros)
+            codigo = proceso.returncode
+        except KeyboardInterrupt:
+            # El Ctrl+C le llega también al pipeline (comparten la ventana): se
+            # le da tiempo de morir solo y, si no, se lo mata.
+            try:
+                proceso.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proceso.kill()
+                proceso.wait()
+            cancelar("Ctrl+C")
+            codigo = proceso.returncode if proceso.returncode is not None else 1
+            log.write("=== Cancelada por el usuario: Ctrl+C ===\n")
+        log.write(f"=== Terminó con código {codigo} ===\n")
+
+    lineas = _leer_log(log_path)
+    progreso = marcar_pendientes(analizar_log(lineas), nombres)
+    ejecucion_id = consola.ejecucion_del_log(lineas)
+    sesion = sesiones()
+    try:
+        ejecucion = obtener_ejecucion(sesion, ejecucion_id) if ejecucion_id else None
+        pantalla.mostrar(consola.cuadro(progreso, ejecucion_id, datetime.now(timezone.utc) - inicio)[:-2])
+        for linea in consola.resumen_final(ejecucion, progreso, codigo, lineas):
+            pantalla.escribir(linea)
+    finally:
+        sesion.close()
+    if canceladas:
+        pantalla.escribir(f"Cancelada por el usuario ({canceladas[0]}): la corrida quedó cerrada como fallida.")
+    cerrar_ventana()
+    return codigo
 
 
 # --- Bot de Telegram --------------------------------------------------------

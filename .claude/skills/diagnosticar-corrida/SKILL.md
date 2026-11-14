@@ -52,7 +52,7 @@ el log está mezclado, trata los avisos como pistas, no como prueba.
 
 | Lo que muestra | Lo que suele ser | Dónde seguir |
 |---|---|---|
-| `MUERTA sin cerrar` + tarea con `0xC000013A` | Al proceso le llegó Ctrl+C o se cerró su consola: lo mataron desde fuera, no falló el código | Qué más corría a esa hora (sección de eventos), `corridas.md` (#9) |
+| `MUERTA sin cerrar` + tarea con `0xC000013A` | Se cerró la ventana o llegó Ctrl+C: casi siempre el usuario cancelándola (lo confirmó el 2026-11-14), no una falla. Desde ese día una cancelación queda `fallida` y anotada en el log, así que una `MUERTA` nueva sí es rara | Preguntar antes de suponer una falla; `corridas.md` (#9) |
 | `MUERTA` sin un solo avance de tienda | Murió o se colgó al lanzar los extractores | El log propio del proceso; `src/pipeline.py` |
 | Una tienda `0/N` + `Redirect response 301` | La tienda se mudó de dominio o de plataforma | `tiendas.md`, `cambiar_url_tienda`, la skill `consultar-base` |
 | `No se reconoce el listado…` en racha | La tienda cambió de diseño | `extractores.md` (racha de formato) |

@@ -5,7 +5,9 @@ paths:
   - "src/runner.py"
   - "src/db/ejecuciones.py"
   - "src/programacion.py"
+  - "src/consola_corrida.py"
   - "scripts/programar_corrida.py"
+  - "tests/test_consola_corrida.py"
   - "src/utils/energia.py"
   - "scripts/sondear_set.py"
   - "tests/test_ejecuciones.py"
@@ -78,6 +80,24 @@ paths:
    sobrescribe; el histórico es `tracker.log`) y devuelve el código del pipeline tal cual, así
    que un abort (sin tasa, otra corrida viva, sin benchmark) queda como fallo en la tarea.
    Usa `sys.executable` y no `uv run`, como el runner: la tarea corre sin el PATH de la consola.
+   **La ventana de la tarea** (`src/consola_corrida.py`, 2026-11-14). Quedaba en blanco (la
+   salida iba al log) y la forma natural de decir "hoy no, ya corrí una a mano" era cerrarla:
+   eso mataba el pipeline y la corrida quedaba `en_curso` sin explicación (el 12-11 y dos veces
+   el 14-11; el código 0xC000013A de la tarea era el único rastro, y el usuario confirmó que
+   había sido él). Ahora `ejecutar_corrida_programada`:
+   - **se salta sola** si hubo una corrida `completa` que cerró `ok` o `parcial` en las
+     últimas `HORAS_CORRIDA_RECIENTE` (8) horas, con código 0: saltarla es una decisión, no un
+     fallo. Una `seleccion` no la reemplaza. `--repetir` corre igual;
+   - **espera `SEGUNDOS_PARA_SALTAR` (30) antes de abrir nada**: cerrar o Ctrl+C en ese lapso
+     no deja rastro en la base. Enter parte ya; `--sin-pausa` no espera ni deja la ventana abierta;
+   - **muestra cada tienda** cada 5 s (avance, cartas con stock, ofertas, bloqueos y el motivo
+     de un abandono), leyendo su propio log con el contrato de `src/progreso.py`, y al final un
+     resumen con el estado de la corrida y lo que hay que revisar;
+   - **cancelada a mitad de camino** (Ctrl+C, o cerrar la ventana: Windows da ~5 s) cierra la
+     corrida como `fallida` con `cerrar_corridas_cortadas` y lo anota en `tracker.log`, en vez
+     de dejarla huérfana. El pipeline no atrapa `KeyboardInterrupt`: lo cierra el envoltorio.
+   El subproceso corre con `PYTHONIOENCODING=utf-8`: con la salida a un archivo, un traceback
+   o un `print` salían en cp1252 y el log quedaba con dos codificaciones.
    El estado de la tarea se muestra en *Actualizar* (`estado_tarea`, cacheado 5 min).
    **La tarea no renueva el pase de Card Kingdom**: eso abre un navegador y es semiasistido
    (Reglas #1); la corrida programada sigue con el caché y lo anota como WARNING. El botón
@@ -97,3 +117,4 @@ paths:
 | `src/db/ejecuciones.py` | Ciclo de vida de una corrida: abrirla, cerrarla y su estado (`dim_ejecucion`) |
 | `scripts/programar_corrida.py` | Consola de la corrida diaria; la lógica está en `src/programacion.py` |
 | `src/programacion.py` | Tarea diaria del Programador de tareas (PowerShell) y su ejecutor con log propio |
+| `src/consola_corrida.py` | La ventana de la tarea: saltarla si hubo una reciente, avance por tienda, cancelación limpia |

@@ -22,6 +22,10 @@ _TERMINADA = re.compile(
     r"\[(?P<tienda>[^\]]+)\] Tienda terminada: (?P<con_stock>\d+)/(?P<total>\d+) cartas "
     r"con stock, (?P<ofertas>\d+) ofertas"
 )
+# "[reino-eldrazi.cl] Tienda abandonada tras 8 fallos definitivos seguidos: se saltan…"
+# La tienda abandonada igual emite su línea de cierre, así que termina como
+# `TERMINADA`; el motivo es lo que la distingue de una que terminó bien.
+_ABANDONADA = re.compile(r"\[(?P<tienda>[^\]]+)\] Tienda abandonada (?P<motivo>.+?): se saltan")
 # Los bloqueos no traen el nombre de la tienda, sino su URL.
 _BLOQUEO = re.compile(r"Bloqueo HTTP (?P<codigo>\d+) en https?://(?:www\.)?(?P<dominio>[^/\s]+)")
 
@@ -43,6 +47,9 @@ class ProgresoTienda:
     bloqueos: int = 0
     estado: str = EN_ESPERA
     ultima_carta: Optional[str] = None
+    # Por qué se la abandonó, si se la abandonó ("tras 8 fallos definitivos
+    # seguidos", "por tiempo: 92 min…"). None si terminó entera.
+    abandonada: Optional[str] = None
 
     @property
     def fraccion(self) -> float:
@@ -101,6 +108,10 @@ def analizar_log(lineas: List[str]) -> ProgresoCorrida:
     corrida = ProgresoCorrida()
 
     for linea in lineas:
+        if (m := _ABANDONADA.search(linea)) is not None:
+            corrida._para(m.group("tienda")).abandonada = m.group("motivo")
+            continue
+
         if (m := _TERMINADA.search(linea)) is not None:
             tienda = corrida._para(m.group("tienda"))
             tienda.cartas_con_stock = int(m.group("con_stock"))
