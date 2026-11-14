@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: cobertura-de-una-tienda-en-cero
+expected_outcome: |
+  Con la base del 2026-11-14: reino-eldrazi.cl trajo 0/158 en 20261114_165413 (14-11, 13:54
+  local) y 44/158 en las corridas anteriores (20261112_155939 y antes). La respuesta da esas
+  cifras con sus ejecucion_id y la hora local.
+  (Supone la base y los logs del 2026-11-14; con datos nuevos, las cifras cambian.)

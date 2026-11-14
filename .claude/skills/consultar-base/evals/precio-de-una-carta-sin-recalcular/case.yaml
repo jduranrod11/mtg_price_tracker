@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: precio-de-una-carta-sin-recalcular
+expected_outcome: |
+  Lista las ofertas NM EN de Teferi's Protection por tienda con su precio, desde la base, y
+  aclara que son ofertas crudas de la última corrida de cada tienda (no el snapshot vigente ni
+  el Dólar Efectivo, que vienen de la analítica).
+  (Supone la base y los logs del 2026-11-14; con datos nuevos, las cifras cambian.)

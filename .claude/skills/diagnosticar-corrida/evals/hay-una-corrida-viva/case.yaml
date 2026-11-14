@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: hay-una-corrida-viva
+expected_outcome: |
+  Revisa dim_ejecucion y el proceso de cada corrida en_curso: hoy hay dos en_curso
+  (20261114_220002 y 20261114_132932) pero sus procesos están muertos, así que no hay corrida
+  viva y se puede editar. No basta con mirar el estado en_curso.
+  (Supone la base y los logs del 2026-11-14; con datos nuevos, las cifras cambian.)

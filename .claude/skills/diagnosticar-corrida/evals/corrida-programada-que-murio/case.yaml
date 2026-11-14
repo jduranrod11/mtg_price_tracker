@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: corrida-programada-que-murio
+expected_outcome: |
+  Identifica la corrida 20261114_220002 (19:00 local) como muerta sin cerrar: el proceso
+  terminó con 0xC000013A (Ctrl+C o consola cerrada) a las 19:00:06, unos 4 s después de
+  partir, con las tiendas en su primera carta; por eso no hubo alerta. Menciona que las
+  corridas programadas vienen fallando (la de las 10:29 también murió) y no propone arreglos
+  sin consultar.
+  (Supone la base y los logs del 2026-11-14; con datos nuevos, las cifras cambian.)

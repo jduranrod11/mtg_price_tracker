@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: tienda-con-precios-viejos
+expected_outcome: |
+  Explica que la última corrida que registró cobertura (20261114_165413) trajo 0/158 para
+  reino-eldrazi, que por eso quedó degradada y la app sigue mostrando la corrida anterior
+  (12-11), y que la causa en el log fue Redirect response 301 (la tienda se mudó a www y
+  cambió de plataforma), con la tienda abandonada tras 8 fallos.
+  (Supone la base y los logs del 2026-11-14; con datos nuevos, las cifras cambian.)
