@@ -31,3 +31,16 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 
+
+# Pyright lo usa el plugin `pyright-lsp` de Claude Code (diagnósticos al editar).
+# `basic` y sin las dos reglas que tropiezan con el tipado de pandas y de las
+# columnas de SQLAlchemy (`Column[int]` no es `int`): en modo estándar marcaba 659
+# errores sobre el código del 2026-11-14, casi todos falsos, y ese ruido tapaba
+# los avisos nuevos de cada edición. Lo que queda son errores reales a revisar.
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.13"
+typeCheckingMode = "basic"
+reportArgumentType = "none"
+reportAttributeAccessIssue = "none"

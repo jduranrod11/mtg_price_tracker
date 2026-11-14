@@ -68,7 +68,7 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 | `src/utils/` | `parsers.py` (atributos del título), `tokens.py`, `logger.py`, `energia.py` (no suspender en corrida) |
 | `scripts/` | Las consolas de la sección *Comandos* |
 | `migrations/`, `tests/` | Alembic (dueño del esquema) y pruebas |
-| `.claude/rules/`, `.claude/skills/` | Reglas: el detalle de cada tema (decisiones, mediciones, deuda; índice abajo). Skills: procedimientos con script, solo lectura (`consultar-base`, `diagnosticar-corrida`) |
+| `.claude/rules/`, `.claude/skills/` | Reglas: el detalle de cada tema (decisiones, mediciones, deuda; índice abajo). Skills: `consultar-base`, `diagnosticar-corrida` (con script, solo lectura), `systematic-debugging`, `verification-before-completion`. Plugins y reglas de hookify: `stack.md` |
 | Fuera de git, por máquina | `ck_clearance.txt`, `telegram.env`, `gmail.env`, `cloudflare.env`, `respaldo.env`, `chats_whatsapp/`, `respaldos/` |
 
 ## Dónde está el detalle

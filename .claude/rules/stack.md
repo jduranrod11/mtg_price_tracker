@@ -38,5 +38,23 @@ paths:
   con ese último el desafío de Cloudflare no pasa (Reglas de Negocio #1), así que
   `playwright install` no hace falta pero Google Chrome sí.
 
+## Herramientas de Claude Code (no son dependencias del proyecto)
+
+Declaradas en `.claude/settings.json` con alcance de proyecto (2026-11-14):
+* **`pyright-lsp` y `typescript-lsp`**: diagnósticos de tipos al editar. Piden en cada máquina
+  `npm install -g pyright typescript-language-server typescript` (comandos `pyright-langserver`
+  y `typescript-language-server`). Pyright se configura en `[tool.pyright]` de `pyproject.toml`:
+  modo `basic` y sin `reportArgumentType` ni `reportAttributeAccessIssue`, porque el tipado de
+  pandas y de las columnas de SQLAlchemy daba 659 errores casi todos falsos; quedan ~120 reales
+  por revisar (medido ese día).
+* **`hookify`**: las reglas son `.claude/hookify.*.local.md`, una por regla crítica de
+  `CLAUDE.md` (HTTP/2 y red síncrona en extractores bloquean; filtro por subcadena, `print` en
+  `src/` y SQL directo a la base avisan). **Van en ASCII**: el plugin las abre con la codificación
+  por defecto, que en Windows es cp1252, y un acento en UTF-8 puede hacer que la regla no cargue
+  sin aviso. Los textos que miran archivos usan el campo `content` (cubre Write, Edit y MultiEdit;
+  `new_text` solo ve Edit). Se prueban con el motor del propio plugin antes de dejarlas.
+* Skills: las del proyecto (`consultar-base`, `diagnosticar-corrida`) y dos copiadas de
+  `obra/superpowers` (MIT; cada una trae su `ORIGEN.md` con el commit y los cambios).
+
 Las dependencias declaradas en `pyproject.toml` deben coincidir con lo que realmente se importa:
 si agregas un import, decláralo; si eliminas el último uso de un paquete, sácalo.
