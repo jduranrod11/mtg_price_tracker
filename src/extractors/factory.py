@@ -5,6 +5,7 @@ from src.extractors.cardkingdom import CardKingdomExtractor
 from src.extractors.catlotus import CatLotusExtractor
 from src.extractors.cartasmagicsur import CartasMagicsurExtractor
 from src.extractors.scry_marketplace import ScryMarketplaceExtractor
+from src.extractors.tcgfield import TCGFieldExtractor
 
 class ExtractorFactory:
     @staticmethod
@@ -21,9 +22,10 @@ class ExtractorFactory:
 
         # Clasificación manual basada en la auditoría
         tiendas_shopify = [
-            "oasisgames.cl", "paytowin.cl", "reino-eldrazi.cl",
-            "gameofmagicsingles.cl", "tiendalacomarca.cl",
+            "oasisgames.cl", "paytowin.cl", "gameofmagicsingles.cl", "tiendalacomarca.cl",
         ]
+        # reino-eldrazi dejó Shopify por TCGField el 2026-11-14 (ver `tiendas.md`).
+        tiendas_tcgfield = ["reino-eldrazi.cl"]
         tiendas_woocommerce = ["huntercardtcg.com", "rhysticbazaar.cl", "lacripta.cl", "cardnexus.cl"]
         tiendas_jumpseller = ["magic4ever.cl", "gamequest.cl", "cartaslafortaleza.cl"]
 
@@ -42,6 +44,9 @@ class ExtractorFactory:
         elif "cartasmagicsur.cl" in url:
             return CartasMagicsurExtractor(delay_entre_peticiones=2.0)
         
+        elif any(dominio in url for dominio in tiendas_tcgfield):
+            return TCGFieldExtractor(delay_entre_peticiones=2.0)
+
         elif any(dominio in url for dominio in tiendas_shopify):
             return ShopifyExtractor(delay_entre_peticiones=1.5)
             

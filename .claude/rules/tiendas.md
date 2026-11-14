@@ -11,7 +11,8 @@ paths:
 
 | Plataforma | Tiendas | Fuente de datos |
 |---|---|---|
-| Shopify | oasisgames, paytowin, reino-eldrazi, gameofmagicsingles, tiendalacomarca | Storefront API (GraphQL `/api/2026-10/graphql.json`, sin token), desde el 2026-11-08 |
+| Shopify | oasisgames, paytowin, gameofmagicsingles, tiendalacomarca | Storefront API (GraphQL `/api/2026-10/graphql.json`, sin token), desde el 2026-11-08 |
+| TCGField | reino-eldrazi (Shopify hasta el 2026-11-14, ahora en `www.`) | HTML de `/search?q=` y la ficha de cada impresión que calza (ver *TCGField*) |
 | WooCommerce | cardnexus, huntercardtcg, rhysticbazaar, lacripta | `/wp-json/wc/store/products` |
 | Cat Lotus | catlotus | API nativa `/api/cards` (paginada) |
 | Jumpseller | magic4ever, gamequest, cartaslafortaleza | HTML de `/search?q=`; magic4ever además la ficha (`product-json`) por sus variantes |
@@ -21,6 +22,8 @@ paths:
 
 Tokens: los venden las tres Shopify, Cat Lotus, magic4ever, el marketplace y Card Kingdom;
 WooCommerce, gamequest y cartasmagicsur no (medido el 2026-09-15, ver *Tokens y emblemas*).
+reino-eldrazi los vendía en Shopify y en TCGField no los publica: ninguno de sus 277 sets es
+de tokens (2026-11-14).
 
 **Shopify se lee por la Storefront API desde el 2026-11-08.** Es la vía que Shopify publica
 para que terceros lean el catálogo de una tienda (GraphQL, acceso público sin token para
@@ -253,7 +256,58 @@ Con los dos cambios, el extractor real recorrió la wishlist completa de magic4e
 de búsquedas que el servidor no alcanzaba a responder en 25 s). Comparado contra esa corrida:
 ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por timeout).
 
+### TCGField (reino-eldrazi, desde el 2026-11-14)
+
+**reino-eldrazi dejó Shopify por TCGField y se mudó a `www.`** el 2026-11-14 (o poco antes): la
+corrida de ese día la abandonó 0/158, porque su Storefront API respondía 301 hacia `www.` y,
+detrás, ya no había Shopify (403). Se reconoce por `cdn.tcgfield.com` y el tema "Field 2026".
+No hay API pública: el JavaScript solo habla con el carrito, `/search.json` es 404 y
+`/search/suggest.json` trae un precio "desde" por impresión, sin variantes. Medido ese día:
+* **El listado `/search?q=` engaña; la ficha no.** Cada tarjeta es una impresión con una fila
+  por estado, y muestra el idioma y el acabado "preferidos" con las unidades de **todas** sus
+  variantes sumadas. Sus botones dicen `nonfoil` siempre (`Teferi's Protection` 2X2 N.º 32 es
+  foil). `Bot Bashing Time` decía "13 normales a $350" y eran 11 normales y 2 foils a $490;
+  la SLD N.º 1691 de `Teferi's Protection`, "3 normales a $48.440" y eran 1 normal y 2 foils a
+  $50.453; `Indebted Spirit` escondía una copia en español. Por eso se pide la ficha de cada
+  impresión que calza con stock, y de ella solo el bloque del producto (`article.v-carddetail`
+  → `buy-table`): abajo trae ocho tarjetas recomendadas con botonera propia.
+* El listado viene **por relevancia** (pagina de a 24): sobre la wishlist entera, la
+  coincidencia más tardía fue la **posición 2** y ninguna carta pidió página 2. La cola de 6
+  para seguir paginando tiene margen.
+* `robots.txt` solo permite las páginas 2 a 10 del listado y con `page=N` **al final** de la
+  URL: el extractor lo arma así y topa en 4.
+* No expone el tratamiento (borderless, showcase): el párrafo existe vacío y oculto. Sí el
+  set (de la ruta, `/cards/mtg/2x2/...`) y el número de coleccionista. La Shopify guardaba la
+  edición **vacía**; ahora va el código, como el marketplace y cartasmagicsur.
+* No publica tokens (ningún set de tokens entre sus 277).
+* **Corrida de validación** sobre las 158 cartas de la wishlist, sin escribir en la base:
+  42 cartas con stock y 63 ofertas (19 foils, 11 en español, stock exacto por variante) en
+  **10,9 min**, con 211 peticiones (158 listados + 53 fichas), todas 200, sin un 429. Contra
+  la última corrida sana de la Shopify (2026-11-12, 44 cartas): 40 en común; faltan
+  `On an Adventure Token` (no hay tokens) y `Jace, Reality Sculptor` y `Authority of the
+  Consuls` (no aparecen ni en la sugerencia), y aparecen `Godsend` y `Krark-Clan Ironworks`.
+  Los precios se movieron con la migración (`Skullclamp` $119.990 → $84.990, `Tezzeret,
+  Cruel Captain` quedó solo en foil a $139.990).
+
 ## Deuda conocida (actualizar al resolverla)
+
+* **Mejoras del 2026-11-14 que quedaron solo en parte de los extractores**, para replicar:
+  - *Racha de formato* (`_formato_no_reconocido`): la usan TCGField, el marketplace y
+    cartasmagicsur. Jumpseller (un listado sin `article` corta callado), WooCommerce y Cat
+    Lotus (un JSON sin la forma esperada) todavía devuelven cero como si no hubiera stock.
+    Cada uno necesita su marca de "sin resultados" medida contra la tienda, como el
+    `v-empty` de TCGField o el contador del marketplace.
+  - *`titulo_canonico`*: Cat Lotus, el marketplace, cartasmagicsur y Jumpseller arman el mismo
+    string a mano. Pasarlos es mecánico y sus pruebas actuales fijan el resultado.
+  - *Una carta entera o nada*: Shopify y TCGField descartan la carta si pierden una página o
+    una ficha. magic4ever no: si se pierde la ficha, `_variantes_de_ficha` devuelve `[]`
+    igual que una ficha sin variantes y se carga el precio "desde" del listado como
+    Inglés NM, que es justo el error que la ficha corrige. En `tracker.log` no pasó nunca
+    (cero fichas de magic4ever perdidas desde el 2026-08-13), pero la puerta está abierta.
+* **Mudar una tienda no tiene botón**: `cambiar_url_tienda` (`src/db/tiendas.py`) se llama a
+  mano; *Ajustes → Tiendas* solo activa y desactiva. Y la plataforma sigue elegida por dominio
+  en el factory: si una tienda cambia de plataforma sin cambiar de dominio, hay que mover su
+  dominio de lista (el log lo deja ver con la redirección o la racha de formato).
 
 * **El límite de tasa de Shopify es de la plataforma, por IP, como el de Jumpseller** (medido el
   2026-11-07). Las cinco tiendas Shopify recibieron su primer 429 con 8 s de diferencia
@@ -330,7 +384,7 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
   (aflojarla traería homónimos), pero deja fuera copias en español que el pipeline sí
   aceptaría. Resolverlo pide una tabla de nombres impresos por idioma (`printed_name` de
   Scryfall), no tocar el filtro.
-* Los 403 masivos de las Shopify (paytowin 134, oasisgames 119, reino-eldrazi 101) son
+* Los 403 masivos de las Shopify (paytowin 134, oasisgames 119, reino-eldrazi 101, cuando era Shopify) son
   **todos del 2026-08-20** y no reaparecieron: los resolvió la configuración anti-Cloudflare
   (`HTTP2 = False` + headers de Chrome 124 coherentes). Si vuelven a aparecer, el problema
   es esa configuración, no el backoff. Los 429 de Jumpseller, en cambio, siguieron los tres
@@ -357,3 +411,5 @@ ninguna oferta perdida, y 5 de más (dos cartas que ahí se habían caído por t
 | Ruta | Rol |
 |---|---|
 | `src/extractors/scry_marketplace.py` | Marketplace scry.cl: tabla server-side, decenas de vendedores |
+| `src/extractors/tcgfield.py` | TCGField (reino-eldrazi): listado + ficha por impresión, HTML |
+| `tests/fixtures/tcgfield/` | HTML real de reino-eldrazi (2026-11-14), recortado, para sus pruebas |

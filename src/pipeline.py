@@ -60,7 +60,7 @@ TIENDAS_SEMILLA: List[str] = [
     "https://cardnexus.cl",
     "https://huntercardtcg.com",  # se siembra inactiva: bajó el stock hasta nuevo aviso
     "https://www.catlotus.cl",
-    "https://reino-eldrazi.cl",
+    "https://www.reino-eldrazi.cl",
     "https://www.magic4ever.cl",
     "https://www.cartasmagicsur.cl",
     "https://rhysticbazaar.cl",
