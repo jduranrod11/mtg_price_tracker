@@ -97,6 +97,38 @@ def registrar_tienda(
     return tienda
 
 
+def cambiar_url_tienda(session: Session, url_actual: str, url_nueva: str) -> Tienda:
+    """Apunta una tienda a su dirección nueva, conservando su fila.
+
+    Para cuando una tienda se muda de dominio (reino-eldrazi.cl pasó a
+    `www.reino-eldrazi.cl` el 2026-11-14). Se edita la fila y no se crea otra
+    porque la tienda es la misma: sus precios históricos, su comisión, sus
+    entregas y su cobertura cuelgan de su `id`, y una fila nueva empezaría sin
+    nada de eso. El nombre no cambia: `dim_tiendas.nombre` es el que identifica a
+    la tienda en el tablero y no lleva `www.`.
+
+    Si además cambió de plataforma, la URL nueva necesita su extractor en
+    `ExtractorFactory`; esta función no lo verifica.
+    """
+    actual, nueva = normalizar_url(url_actual), normalizar_url(url_nueva)
+    tienda = session.execute(select(Tienda).where(Tienda.url_base == actual)).scalar_one_or_none()
+    if tienda is None:
+        raise ValueError(f"'{url_actual}' no está en `dim_tiendas`.")
+    ocupada = session.execute(select(Tienda).where(Tienda.url_base == nueva)).scalar_one_or_none()
+    if ocupada is not None and ocupada.id != tienda.id:
+        raise ValueError(f"'{url_nueva}' ya es la URL de otra tienda ({ocupada.nombre}).")
+    if nombre_desde_url(nueva) != nombre_desde_url(actual):
+        logger.warning(
+            f"{tienda.nombre}: el dominio nuevo ({nombre_desde_url(nueva)}) no es el mismo; "
+            f"el nombre de la tienda se conserva."
+        )
+
+    tienda.url_base = nueva
+    session.commit()
+    logger.info(f"Tienda {tienda.nombre}: URL {actual} -> {nueva}.")
+    return tienda
+
+
 def aplicar_cambios_activa_tiendas(
     session: Session,
     cambios: Dict[Any, Dict[str, Any]],

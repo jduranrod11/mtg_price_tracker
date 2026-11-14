@@ -256,3 +256,37 @@ def test_las_dos_ediciones_conviven_en_el_mismo_cambio(session):
     assert desactivadas and tienda.activa is False
     assert aplicados and errores == []
     assert tienda.comision_pct == 3.5
+
+
+# --- Mudanza de dominio ----------------------------------------------------
+
+def test_cambiar_la_url_conserva_la_fila_y_su_nombre(session):
+    """reino-eldrazi.cl pasó a `www.` el 2026-11-14: misma tienda, mismo id."""
+    from src.db.tiendas import cambiar_url_tienda
+
+    tienda = registrar_tienda(session, "https://reino-eldrazi.cl")
+    tienda.comision_pct = 3.0
+    session.commit()
+    id_original = tienda.id
+
+    cambiar_url_tienda(session, "https://reino-eldrazi.cl/", "https://www.reino-eldrazi.cl/")
+
+    movida = session.get(Tienda, id_original)
+    assert movida.url_base == "https://www.reino-eldrazi.cl"
+    assert movida.nombre == "reino-eldrazi.cl"
+    assert movida.comision_pct == 3.0
+    assert "https://www.reino-eldrazi.cl" in obtener_tiendas_activas(session)
+
+
+def test_cambiar_la_url_de_una_tienda_desconocida_falla(session):
+    from src.db.tiendas import cambiar_url_tienda
+
+    with pytest.raises(ValueError):
+        cambiar_url_tienda(session, "https://no-existe.cl", "https://www.no-existe.cl")
+
+
+def test_no_se_puede_mover_una_tienda_a_la_url_de_otra(session):
+    from src.db.tiendas import cambiar_url_tienda
+
+    with pytest.raises(ValueError):
+        cambiar_url_tienda(session, "https://gamequest.cl", "https://www.catlotus.cl")

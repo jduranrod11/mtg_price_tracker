@@ -798,3 +798,115 @@ def test_una_tienda_lenta_pero_viva_se_abandona_por_tiempo(dormidas, caplog, mon
     mensajes = [r.getMessage() for r in caplog.records]
     assert any("abandonada por tiempo" in m for m in mensajes)
     assert any("[paytowin.cl] Tienda terminada:" in m for m in mensajes)
+
+
+# --- La tienda se mudó ------------------------------------------------------
+#
+# El 2026-11-14 reino-eldrazi.cl se mudó a `www.` y dejó Shopify. El POST a su
+# Storefront API respondía 301, la base lo trataba como un 5xx (tres intentos
+# por carta) y el log decía "Fallo definitivo" ocho cartas seguidas sin decir
+# nunca adónde apuntaba la redirección.
+
+REINO = "https://reino-eldrazi.cl"
+REINO_API = f"{REINO}/api/2026-10/graphql.json"
+
+
+class ExtractorQuePostea(ExtractorQueCuenta):
+    """Como `ExtractorQueCuenta`, pero por POST: el caso de las API GraphQL."""
+
+    async def _fetch_single_card(self, client, tienda_url, carta_nombre):
+        self.cartas_pedidas.append(carta_nombre)
+        r = await self._get_with_retry(client, REINO_API, cuerpo_json={"query": carta_nombre})
+        return [] if r is None else [{"carta": carta_nombre}]
+
+
+def test_una_redireccion_en_un_post_abandona_la_tienda_a_la_primera(dormidas, caplog):
+    ext = ExtractorQuePostea(delay_entre_peticiones=0)
+    cliente = ClienteFalso(*([301] * 20), headers={"location": "https://www.reino-eldrazi.cl/api/2026-10/graphql.json"})
+
+    with caplog.at_level(logging.ERROR):
+        asyncio.run(ext._procesar_tienda(cliente, REINO, [f"Carta {n}" for n in range(158)]))
+
+    # Un solo pedido: reintentar una redirección no la cambia.
+    assert cliente.pedidos == [REINO_API]
+    assert ext.cartas_pedidas == ["Carta 0"]
+    assert dormidas == []
+    mensajes = [r.getMessage() for r in caplog.records]
+    assert any("responde 301 hacia https://www.reino-eldrazi.cl/api" in m for m in mensajes)
+    assert any(
+        "Tienda abandonada porque su dirección redirige a https://www.reino-eldrazi.cl" in m
+        for m in mensajes
+    )
+
+
+def test_la_redireccion_de_una_tienda_no_abandona_a_las_demas(dormidas):
+    ext = ExtractorQuePostea(delay_entre_peticiones=0)
+    asyncio.run(ext._get_with_retry(
+        ClienteFalso(301, headers={"location": "https://otro.cl/x"}), REINO_API, cuerpo_json={}
+    ))
+    assert ext._tienda_caida(REINO)
+    assert ext._tienda_caida("https://www.reino-eldrazi.cl")  # el contador no distingue `www.`
+    assert not ext._tienda_caida("https://www.paytowin.cl")
+
+
+class ClienteQueRedirige:
+    """Un GET que llega a otro dominio, como lo deja `follow_redirects=True`."""
+
+    def __init__(self, destino: str):
+        self.destino = destino
+        self.pedidos = []
+
+    async def get(self, url, follow_redirects=False):
+        self.pedidos.append(url)
+        salto = httpx.Response(301, headers={"location": self.destino}, request=httpx.Request("GET", url))
+        final = httpx.Response(200, text="ok", request=httpx.Request("GET", self.destino))
+        final.history = [salto]
+        return final
+
+
+def test_un_get_que_cambia_de_dominio_sigue_y_avisa_una_vez(dormidas, caplog):
+    ext = ExtractorQueCuenta(delay_entre_peticiones=0)
+    cliente = ClienteQueRedirige("https://www.reino-eldrazi.cl/search?q=x")
+
+    with caplog.at_level(logging.WARNING):
+        resultados = asyncio.run(ext._procesar_tienda(cliente, REINO, ["A", "B", "C"]))
+
+    assert len(resultados) == 3  # la respuesta sirve: no se abandona
+    avisos = [r.getMessage() for r in caplog.records if "cambió de dominio" in r.getMessage()]
+    assert len(avisos) == 1
+    assert "reino-eldrazi.cl redirige a www.reino-eldrazi.cl" in avisos[0]
+
+
+def test_un_get_que_solo_cambia_de_ruta_no_avisa(dormidas, caplog):
+    ext = ExtractorQueCuenta(delay_entre_peticiones=0)
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(ext._get_with_retry(ClienteQueRedirige(f"{REINO}/otra"), f"{REINO}/buscar"))
+    assert not any("cambió de dominio" in r.getMessage() for r in caplog.records)
+
+
+# --- La tienda cambió de formato ---------------------------------------------
+
+def test_el_formato_lleva_su_propia_racha_que_un_200_no_reinicia():
+    """Cada página irreconocible llega con 200: con una sola racha, el 200 la
+    reiniciaba y la tienda devolvía cero cartas sin abandonarse nunca."""
+    ext = ExtractorDePrueba(delay_entre_peticiones=0)
+    url = "https://marketplace.scry.cl/filtros?nombre_carta=Sol&pagina=1"
+    for _ in range(BaseExtractor.FALLOS_PARA_ABANDONAR - 1):
+        ext._anotar_exito(url)  # lo que hace `_get_with_retry` con el 200
+        ext._formato_no_reconocido(url, "el listado")
+    assert not ext._tienda_caida(url)
+
+    ext._anotar_exito(url)
+    ext._formato_no_reconocido(url, "el listado")
+    assert ext._tienda_caida(url)
+    assert "sin el formato esperado" in ext._motivo_caida(url)
+
+
+def test_una_pagina_reconocida_reinicia_la_racha_de_formato():
+    ext = ExtractorDePrueba(delay_entre_peticiones=0)
+    url = "https://www.cartasmagicsur.cl/catalogo?q=x&page=1"
+    for _ in range(BaseExtractor.FALLOS_PARA_ABANDONAR - 1):
+        ext._formato_no_reconocido(url, "el listado")
+    ext._formato_reconocido(url)
+    ext._formato_no_reconocido(url, "el listado")
+    assert not ext._tienda_caida(url)

@@ -88,6 +88,51 @@ def parsear_atributos_carta(titulo_tienda: str) -> dict:
         "variantes": ", ".join(variantes) if variantes else "Normal"
     }
 
+# --- Título canónico: lo que escribe un extractor que ya tiene los atributos ---
+#
+# Las tiendas que publican idioma, estado y acabado como datos (Cat Lotus, el
+# marketplace, cartasmagicsur, magic4ever, TCGField) los vuelven a escribir como
+# título para que la carga los lea con `parsear_atributos_carta`. Hasta el
+# 2026-11-14 cada extractor armaba ese título a mano y nada ataba el formato al
+# parser. Medido ese día: pasar por el parser las 3.289 ediciones distintas de
+# `fact_precios` no alteró idioma, estado ni acabado en ninguna, así que el ida y
+# vuelta no pierde datos; lo que faltaba era fijarlo en un solo lugar y con una
+# prueba (`tests/test_parsers_idioma.py`).
+
+# Código del proyecto -> la palabra que reconoce `parsear_atributos_carta`.
+IDIOMAS_TITULO = {
+    "EN": "Inglés", "ES": "Español", "JP": "Japonés", "CN": "Chino", "IT": "Italiano",
+    "PT": "Portugués", "DE": "Alemán", "FR": "Francés", "RU": "Ruso", "KO": "Coreano",
+}
+ESTADOS_TITULO = ("NM", "LP", "MP", "HP", "DM")
+
+
+def titulo_canonico(
+    nombre: str,
+    idioma: str,
+    estado: str,
+    foil: bool,
+    edicion: str = "",
+    numero: str = "",
+) -> str:
+    """`Nombre [Edición] - Idioma Estado Acabado #número`, lo que lee la carga.
+
+    Exige el idioma y el estado ya traducidos a los códigos del proyecto y
+    levanta `ValueError` si no lo están: el extractor tiene que decidir qué hacer
+    con un código que no conoce (descartar la oferta), nunca caer a EN/NM, que
+    cargaría una copia en otro idioma o más gastada como si fuera la buscada.
+    """
+    if idioma not in IDIOMAS_TITULO:
+        raise ValueError(f"Idioma sin traducir: {idioma!r}")
+    if estado not in ESTADOS_TITULO:
+        raise ValueError(f"Estado sin traducir: {estado!r}")
+    titulo = f"{nombre} [{edicion}]" if edicion else nombre
+    titulo += f" - {IDIOMAS_TITULO[idioma]} {estado} {'Foil' if foil else 'No Foil'}"
+    if numero:
+        titulo += f" #{numero}"
+    return titulo
+
+
 # Palabras que las tiendas agregan al nombre de un set de tokens y que no
 # forman parte de su identidad: Scryfall lo llama "Ixalan Tokens", Card Kingdom
 # "Ixalan" y las dos cosas son el mismo set a estos efectos.

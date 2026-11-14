@@ -207,11 +207,10 @@ class CartasMagicsurExtractor(BaseExtractor):
 
             impresiones = self._extraer_impresiones(response.text)
             if impresiones is None:
-                logger.warning(
-                    f"No se encontraron los datos del listado en {url}: "
-                    f"la página cambió de formato y '{carta_nombre}' queda sin revisar."
-                )
+                # Cuenta para el cortacircuitos (ver `BaseExtractor._formato_no_reconocido`).
+                self._formato_no_reconocido(url, f"los datos del listado de '{carta_nombre}'")
                 break
+            self._formato_reconocido(url)
             if not impresiones:
                 break
 

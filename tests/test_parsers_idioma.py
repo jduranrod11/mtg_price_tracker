@@ -61,3 +61,46 @@ def test_lo_que_no_es_un_idioma_sigue_siendo_ingles(titulo):
 def test_titulos_de_las_tiendas_agregadas_el_2026_10_06(titulo, esperado):
     atributos = parsear_atributos_carta(titulo)
     assert {clave: atributos[clave] for clave in esperado} == esperado
+
+
+# --- Título canónico: el contrato entre los extractores y la carga ------------
+#
+# Los extractores que reciben los atributos como datos los escriben como título
+# (`titulo_canonico`) y la carga los vuelve a leer (`parsear_atributos_carta`).
+# Este ida y vuelta es el contrato: si alguien toca uno de los dos lados, esta
+# prueba dice qué combinación dejó de volver igual.
+
+import itertools
+
+from src.utils.parsers import ESTADOS_TITULO, IDIOMAS_TITULO, titulo_canonico
+
+
+@pytest.mark.parametrize(
+    "idioma, estado, foil",
+    list(itertools.product(sorted(IDIOMAS_TITULO), ESTADOS_TITULO, (False, True))),
+)
+def test_el_titulo_canonico_vuelve_igual_por_el_parser(idioma, estado, foil):
+    titulo = titulo_canonico("Teferi's Protection", idioma, estado, foil, edicion="2X2", numero="32")
+    atributos = parsear_atributos_carta(titulo)
+    assert (atributos["idioma"], atributos["estado"], atributos["acabado"]) == (
+        idioma, estado, "Foil" if foil else "Normal",
+    )
+    assert atributos["edicion"] == "2X2"
+    assert "#32" in atributos["variantes"]
+
+
+@pytest.mark.parametrize("edicion", [
+    # Ediciones reales con palabras que el parser podría leer como atributos.
+    "Mystery Booster Retail Edition Foils", "Japanese Promo Tokens", "March of the Machine",
+    "Modern Horizons - Retro Frames", "Double Masters 2022",
+])
+def test_el_nombre_del_set_no_pisa_lo_que_declara_el_titulo(edicion):
+    atributos = parsear_atributos_carta(titulo_canonico("Sol Ring", "ES", "LP", False, edicion=edicion))
+    assert (atributos["idioma"], atributos["estado"], atributos["edicion"]) == ("ES", "LP", edicion)
+
+
+@pytest.mark.parametrize("idioma, estado", [("XX", "NM"), ("EN", "ALT"), ("Inglés", "NM")])
+def test_el_titulo_canonico_no_acepta_codigos_sin_traducir(idioma, estado):
+    """Cada extractor decide qué hace con un código que no conoce; nunca cae a EN/NM."""
+    with pytest.raises(ValueError):
+        titulo_canonico("Sol Ring", idioma, estado, False)

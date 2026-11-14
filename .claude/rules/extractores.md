@@ -58,9 +58,9 @@ paths:
 5. **Manejo de bloqueos (429/403):** siempre *Exponential Backoff* (`_get_with_retry`) y
    pausas de cortesía (`asyncio.sleep(self.delay)`) entre cartas y entre páginas.
    Delays vigentes (por tienda): Shopify 1.5 s, WooCommerce 2.0 s, Cat Lotus 2.0 s, Jumpseller 2.0 s,
-   cartasmagicsur 2.0 s, scry marketplace 2.0 s.
+   cartasmagicsur 2.0 s, scry marketplace 2.0 s, TCGField 2.0 s.
    Además, por plataforma (`INTERVALO_PLATAFORMA`, entre dos peticiones cualesquiera de sus
-   tiendas): Jumpseller 2,5 s, Shopify 1,0 s (provisorio, 2026-11-07).
+   tiendas): Jumpseller 2,5 s, Shopify 1,0 s (provisorio, 2026-11-07), TCGField 2,0 s.
 
    La política de reintentos se ajusta por extractor con tres constantes de clase
    (`MAX_REINTENTOS`, `BACKOFF_BASE`, `BACKOFF_MAX`), nunca reescribiendo el algoritmo:
@@ -84,6 +84,21 @@ paths:
      `_bloqueo_en_el_cuerpo` (se trata como un 429: pausa, reintento, escalada) y
      `_error_en_el_cuerpo` (fallo definitivo sin reintento, que **sí** cuenta para el
      cortacircuitos: una tienda que corta su API se abandona en vez de parecer sin stock).
+   * **Una redirección que no se sigue abandona la tienda a la primera** (2026-11-14). El GET
+     sigue las redirecciones; el POST no, y un 301 se trataba como un 5xx: reino-eldrazi se
+     mudó a `www.` y dejó Shopify, y su API respondió 301 tres veces por carta, ocho cartas,
+     con un "Fallo definitivo" que nunca decía adónde apuntaba. Ahora `_registrar_redireccion`
+     la abandona sin reintentar y el log trae el destino. Un GET que **termina en otro
+     dominio** sigue funcionando, pero avisa una vez (`_avisar_cambio_de_dominio`): hay que
+     actualizar la URL con `cambiar_url_tienda` (`src/db/tiendas.py`), que conserva la fila.
+   * **Una página sin el formato esperado lleva su propia racha** (`FAMILIA_FORMATO`,
+     2026-11-14). El extractor que la detecta llama a `_formato_no_reconocido` (y a
+     `_formato_reconocido` con una página buena). Va aparte porque cada página llega con
+     200, que reinicia la racha de su familia: con una sola, una tienda que cambió de diseño
+     respondía "bien" siempre y quedaba en cero callada, como el marketplace el 2026-09-18
+     durante una semana. La usan TCGField, el marketplace y cartasmagicsur, los que
+     distinguen "sin resultados" de "no reconozco la página"; los demás todavía no (deuda en
+     `tiendas.md`).
 
    Para imponer un ritmo propio sin tocar el algoritmo hay dos ganchos vacíos en la base,
    `_antes_de_pedir()` y `_al_bloquearse()`. Los implementa el mixin `RitmoDePlataforma`
@@ -180,6 +195,16 @@ Jumpseller usa pipes (`Sol Ring (Borderless foil) | Inglés | NM | PIP`) y rhyst
 raya y punto medio (`Sol Ring — Near Mint · Spanish`). Nunca se compara contra el título
 completo.
 
+Al revés, el extractor que recibe idioma, estado y acabado **como datos** los escribe como
+título para que la carga los lea con `parsear_atributos_carta`. Ese formato vive junto al
+parser, en `titulo_canonico` (`src/utils/parsers.py`), con una prueba de ida y vuelta para
+cada idioma × estado × acabado. Exige los códigos ya traducidos y falla con uno
+desconocido: nunca se cae a EN/NM. Lo usa TCGField; Cat Lotus, el marketplace,
+cartasmagicsur y Jumpseller arman el mismo string a mano (deuda en `tiendas.md`). Medido el
+2026-11-14: las 3.289 ediciones de `fact_precios` pasadas por el parser no alteraron idioma,
+estado ni acabado en ninguna, así que el ida y vuelta no pierde datos y no hizo falta un
+canal estructurado aparte.
+
 Detalles que el filtro debe respetar:
 * **Cartas dobles y split:** las tiendas las guardan como `Cara A // Cara B`. Las valida el
   nombre completo o **solo la primera cara** (la forma corta: `Agadeem's Awakening`). La
@@ -246,5 +271,6 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
 | `src/extractors/base.py` | Clase base: red, reintentos, normalización y filtro de nombres |
 | `src/extractors/*.py` | Un extractor por tecnología de tienda + `factory.py` |
 | `src/extractors/plataforma.py` | `RitmoDePlataforma`: intervalo y pausa compartidos por las tiendas de una plataforma (Jumpseller, Shopify) |
-| `src/utils/parsers.py` | Extracción de edición/idioma/acabado/estado desde el título de tienda |
+| `src/utils/parsers.py` | Extracción de edición/idioma/acabado/estado desde el título de tienda, y `titulo_canonico` (el formato inverso) |
+| `tests/fixtures/` | HTML real de tiendas, recortado, para las pruebas de parseo (hoy TCGField) |
 | `src/utils/tokens.py` | Tokens y emblemas: convención de nombres de la wishlist y su filtro de coincidencia |

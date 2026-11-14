@@ -14,6 +14,12 @@ logger = get_logger(__name__)
 
 _ESPACIOS = re.compile(r"\s+")
 
+# Racha propia de las páginas que llegan bien (200) pero sin el formato esperado.
+# Va aparte de la familia de cada petición porque esa la reinicia cualquier 200:
+# con una sola racha, una tienda que cambió de diseño respondería "bien" a cada
+# pedido y no se abandonaría nunca, devolviendo cero cartas en silencio.
+FAMILIA_FORMATO = "formato"
+
 
 class BaseExtractor(ABC):
     """
@@ -109,6 +115,10 @@ class BaseExtractor(ABC):
         # (Jumpseller tres, Shopify cinco) y que una se caiga no dice nada de las
         # otras. La familia está en `_familia_peticion`.
         self._fallos_seguidos: Dict[Tuple[str, str], int] = {}
+        # Hosts cuya dirección redirige a otra parte, con el destino (ver
+        # `_registrar_redireccion`), y los que ya avisaron que cambiaron de dominio.
+        self._redirigidas: Dict[str, str] = {}
+        self._dominios_avisados: set = set()
 
     @staticmethod
     def _host(url: str) -> str:
@@ -145,13 +155,88 @@ class BaseExtractor(ABC):
         ninguna oferta, y seguir le cuesta a cada carta la escalera de reintentos.
         """
         host = self._host(tienda)
+        if host in self._redirigidas:
+            return True
         return any(
             n >= self.FALLOS_PARA_ABANDONAR for (h, _), n in self._fallos_seguidos.items() if h == host
         )
 
     def _motivo_caida(self, tienda: str) -> str:
         """Por qué se abandonó la tienda, para el log. Un extractor con otro corte lo cambia."""
+        host = self._host(tienda)
+        if host in self._redirigidas:
+            return f"porque su dirección redirige a {self._redirigidas[host]}"
+        if self._fallos_seguidos.get((host, FAMILIA_FORMATO), 0) >= self.FALLOS_PARA_ABANDONAR:
+            return (
+                f"tras {self.FALLOS_PARA_ABANDONAR} páginas seguidas sin el formato esperado "
+                f"(¿cambió de diseño o de plataforma?)"
+            )
         return f"tras {self.FALLOS_PARA_ABANDONAR} fallos definitivos seguidos"
+
+    # --- Señales de que la tienda cambió --------------------------------------
+    #
+    # Las dos fallas que no son bloqueos ni caídas: la tienda sigue viva, pero ya
+    # no está donde la buscamos o ya no tiene la forma que sabemos leer. Ninguna
+    # mejora reintentando, y las dos tienen que decir qué pasó en vez de quedar
+    # como "cero cartas" o como un fallo genérico.
+
+    def _registrar_redireccion(self, url: str, response: httpx.Response) -> None:
+        """Una redirección que no se sigue: la dirección dejó de servir.
+
+        Solo llega acá un POST (las API GraphQL): el GET sigue las redirecciones
+        solo. El 2026-11-14 reino-eldrazi.cl se mudó a `www.` y dejó Shopify;
+        su `/api/.../graphql.json` respondía 301 y la base lo trataba como un
+        5xx: tres intentos por carta y "Fallo definitivo" hasta el cortacircuitos,
+        sin decir nunca adónde apuntaba. Reintentar una redirección no la cambia,
+        así que se abandona la tienda a la primera, con el destino en el log.
+        """
+        host = self._host(url)
+        destino = urllib.parse.urljoin(url, response.headers.get("location", ""))
+        if host not in self._redirigidas:
+            logger.error(
+                f"[{host}] {url} responde {response.status_code} hacia {destino}: esa dirección "
+                f"dejó de servir. Si la tienda se mudó de dominio o de plataforma, hay que "
+                f"actualizar su URL (`cambiar_url_tienda`) y revisar su extractor."
+            )
+        self._redirigidas[host] = destino
+
+    def _avisar_cambio_de_dominio(self, url: str, response: httpx.Response) -> None:
+        """Un GET que terminó en otro dominio: funciona, pero hay que actualizar la URL.
+
+        El GET sigue la redirección y la extracción no se entera, pero cada
+        petición paga un salto de más, los enlaces de las ofertas se arman con el
+        dominio viejo y, si la tienda además cambió de plataforma, lo que llega es
+        otro sitio. Se avisa una vez por corrida y tienda.
+        """
+        origen = urllib.parse.urlparse(url).netloc
+        final = response.url.host
+        if not final or final == origen or origen in self._dominios_avisados:
+            return
+        self._dominios_avisados.add(origen)
+        logger.warning(
+            f"[{self._host(url)}] {origen} redirige a {final}: la tienda cambió de dominio. "
+            f"Conviene actualizar su URL (`cambiar_url_tienda`) y revisar que siga en la misma plataforma."
+        )
+
+    def _formato_no_reconocido(self, url: str, que: str) -> None:
+        """La página llegó bien pero sin el formato que el extractor sabe leer.
+
+        Es un fallo definitivo de esa búsqueda y suma a su propia racha
+        (`FAMILIA_FORMATO`), que solo reinicia una página reconocida. Así una
+        tienda que cambió de diseño se abandona con el motivo a la vista, en vez
+        de devolver cero cartas como si no tuviera stock: le pasó al marketplace
+        el 2026-09-18, una semana en cero sin un solo error en el log.
+        """
+        clave = (self._host(url), FAMILIA_FORMATO)
+        self._fallos_seguidos[clave] = self._fallos_seguidos.get(clave, 0) + 1
+        logger.error(
+            f"No se reconoce {que} en {url}: la tienda cambió de formato o de plataforma. "
+            f"La búsqueda se pierde en esta corrida."
+        )
+
+    def _formato_reconocido(self, url: str) -> None:
+        """Una página con el formato esperado reinicia la racha de formato."""
+        self._fallos_seguidos[(self._host(url), FAMILIA_FORMATO)] = 0
 
     @staticmethod
     def _leer_retry_after(valor: Optional[str]) -> Optional[float]:
@@ -270,6 +355,12 @@ class BaseExtractor(ABC):
                     response = await client.post(
                         url, json=cuerpo_json, headers={"Accept": "application/json"}
                     )
+
+                if response.is_redirect:
+                    self._registrar_redireccion(url, response)
+                    return None
+                if response.history:
+                    self._avisar_cambio_de_dominio(url, response)
 
                 if response.status_code in self.RETRY_STATUS_CODES or self._bloqueo_en_el_cuerpo(response):
                     if ultimo:

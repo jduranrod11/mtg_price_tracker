@@ -254,11 +254,11 @@ class ScryMarketplaceExtractor(BaseExtractor):
 
             filas = self._extraer_filas(response.text)
             if filas is None:
-                logger.warning(
-                    f"No se reconoce el listado de {url}: el marketplace cambió de formato "
-                    f"y '{carta_nombre}' queda sin revisar."
-                )
+                # Cuenta para el cortacircuitos: un formato nuevo se abandona con
+                # el motivo a la vista en vez de quedar una semana en cero.
+                self._formato_no_reconocido(url, f"el listado de '{carta_nombre}'")
                 break
+            self._formato_reconocido(url)
 
             ofertas.extend(filas)
             if len(filas) < self.POR_PAGINA:
