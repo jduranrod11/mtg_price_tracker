@@ -1,6 +1,6 @@
 ---
 name: revisor-reglas
-description: Revisa un cambio (el diff sin commitear, una rama o un worktree) contra las reglas de negocio críticas del MTG Price Tracker y la regla de cada tema que toca. Úsalo de forma proactiva antes de cada commit y antes de integrar un worktree a master. Complementa a /code-review, que busca bugs genéricos: este busca lo que contradice decisiones medidas del proyecto. Solo lee.
+description: Revisa un cambio (el diff sin commitear, una rama o un worktree) contra las reglas de negocio críticas del MTG Price Tracker y la regla de cada tema que toca. Úsalo de forma proactiva antes de cada commit y antes de integrar un worktree a master. Complementa a /code-review, que busca bugs genéricos; este busca lo que contradice decisiones medidas del proyecto. Solo lee.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Edit, Write, NotebookEdit
 model: opus

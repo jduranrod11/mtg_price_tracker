@@ -1,6 +1,6 @@
 ---
 name: fixture-real
-description: Arma un fixture de prueba del MTG Price Tracker a partir de datos reales — una respuesta de la API de una tienda, un archivo masivo de Scryfall, un CSV exportado por el usuario — tratándolos como datos no confiables, recortándolos a los casos que importan y dejándolos en tests/fixtures/. Úsala siempre que una prueba nueva necesite "el dato real" (CLAUDE.md: todo filtro nuevo llega con títulos reales y cada bug de datos deja su caso de regresión con el dato que lo destapó), antes de inventar un objeto a mano.
+description: Arma un fixture de prueba del MTG Price Tracker a partir de datos reales — una respuesta de la API de una tienda, un archivo masivo de Scryfall, un CSV exportado por el usuario — tratándolos como datos no confiables, recortándolos a los casos que importan y dejándolos en tests/fixtures/. Úsala siempre que una prueba nueva necesite "el dato real" (CLAUDE.md pide que todo filtro nuevo llegue con títulos reales y que cada bug de datos deje su caso de regresión con el dato que lo destapó), antes de inventar un objeto a mano.
 ---
 
 # Un fixture con datos reales

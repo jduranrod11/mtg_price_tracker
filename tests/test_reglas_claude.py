@@ -93,3 +93,18 @@ def test_los_hooks_de_un_subagente_usan_modos_de_la_guardia(agente: Path) -> Non
     modos = set(re.findall(r'^    "(\w+)": modo_\w+,$', guardia, re.MULTILINE))
     usados = set(re.findall(r"guardia\.py\\?\"? (\w+)", agente.read_text(encoding="utf-8")))
     assert usados <= modos, f"{agente.name} llama modos que guardia.py no tiene: {usados - modos}"
+
+
+SKILLS = sorted((RAIZ / ".claude" / "skills").glob("*/SKILL.md"))
+
+
+@pytest.mark.parametrize("skill", SKILLS + AGENTES, ids=lambda s: s.parent.name if s.name == "SKILL.md" else s.name)
+def test_la_descripcion_es_yaml_valido(skill: Path) -> None:
+    # Un ": " en un valor sin comillas rompe el YAML del frontmatter y Claude Code se queda
+    # sin la descripción, que es lo que decide cuándo usar la skill. Sin error: el
+    # 2026-11-15 `fixture-real` cargó con su título en vez de la descripción.
+    linea = re.search(r"^description:(.*)$", frontmatter(skill), re.MULTILINE)
+    assert linea, f"{skill} no tiene description"
+    valor = linea.group(1).strip()
+    if not valor.startswith(("'", '"', "|", ">")):
+        assert ": " not in valor, f"{skill}: la descripción tiene ': ' sin comillas"
