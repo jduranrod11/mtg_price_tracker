@@ -36,8 +36,12 @@ CARPETAS = [
 
 def _zip_del_chat() -> bytes:
     contenido = io.BytesIO()
+    # Fecha fija: con un nombre a secas `writestr` guarda la hora actual (resolución de
+    # 2 s), y las dos llamadas de una prueba podían caer en lados distintos de ese tic y
+    # dar bytes distintos. Fallaba de vez en cuando en la suite completa (2026-11-15).
+    entrada = zipfile.ZipInfo("WhatsApp Chat with Compra y Venta.txt", date_time=(2026, 10, 20, 9, 6, 0))
     with zipfile.ZipFile(contenido, "w") as z:
-        z.writestr("WhatsApp Chat with Compra y Venta.txt", "10/20/26, 09:06 - +56 9 0000 0001: Vendo CK750\n")
+        z.writestr(entrada, "10/20/26, 09:06 - +56 9 0000 0001: Vendo CK750\n")
     return contenido.getvalue()
 
 
