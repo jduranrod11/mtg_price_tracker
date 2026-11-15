@@ -89,7 +89,7 @@ regla**: ahí está por qué las cosas son como son, y casi todo está medido.
 | `app-web.md` | Reglas #5 imágenes, #6 escrituras y líneas de avance, *App web* |
 | `movil.md` | *Foto para el móvil* |
 | `whatsapp.md` | *Ofertas de WhatsApp* |
-| `catalogo.md` | *Catálogo de cartas*, *Identidad de un token*, *Importar un mazo entero* |
+| `catalogo.md`, `coleccion-mazos.md` | *Catálogo de cartas*, *Identidad de un token*, *Importar un mazo entero*; el **plan** de colección, mazos y constructor de Commander (F1-F6) |
 | `busqueda.md` | *Buscar una sola carta* |
 | `sondeo.md` | *Sondear un set entero* |
 | `bot-telegram.md` | *Bot de Telegram* |
