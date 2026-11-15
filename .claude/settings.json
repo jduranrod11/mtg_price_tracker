@@ -3,5 +3,51 @@
     "pyright-lsp@claude-plugins-official": true,
     "typescript-lsp@claude-plugins-official": true,
     "hookify@claude-plugins-official": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(uv run pytest)",
+      "Bash(uv run pytest *)",
+      "Bash(uv run python .claude/skills/consultar-base/scripts/consultar.py *)",
+      "Bash(uv run python .claude/skills/diagnosticar-corrida/scripts/diagnosticar.py *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git branch *)",
+      "Bash(git worktree list *)",
+      "Bash(npm test *)",
+      "Bash(npx tsc -b *)",
+      "Bash(orca status *)",
+      "Bash(orca worktree ps *)",
+      "Bash(orca worktree list *)",
+      "Bash(orca worktree current *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guardia.py\" edicion",
+            "timeout": 20,
+            "statusMessage": "Guardia: corrida viva"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guardia.py\" comando",
+            "timeout": 20,
+            "statusMessage": "Guardia: main.py y la base"
+          }
+        ]
+      }
+    ]
   }
 }

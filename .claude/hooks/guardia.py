@@ -1,0 +1,225 @@
+"""Hooks PreToolUse del proyecto: lo que tiene que cumplirse aunque el agente lo olvide.
+
+Claude Code le pasa el evento por stdin (JSON). Salir con 2 bloquea la acción y el
+texto de stderr le llega al agente como motivo; salir con 0 la deja pasar. Un error
+inesperado sale con 1, que **no** bloquea: una guardia rota no debe paralizar el
+trabajo, y el aviso se ve en la sesión.
+
+Modos (primer argumento), ver `.claude/rules/agentes.md`:
+
+* `edicion`  -- Edit/Write en la carpeta de producción: con una corrida viva no se
+  toca `src/`, `main.py` ni `migrations/` (lo que importa el pipeline en marcha).
+  En un worktree no aplica: ahí editar no afecta la corrida.
+* `comando`  -- Bash/PowerShell: `main.py` solo corre en la carpeta de producción
+  (en un worktree le pegaría a las tiendas reales), y Alembic o la siembra no
+  escriben en la base con una corrida viva.
+* `verificador` -- el subagente verificador-tiendas: Bash solo para las consolas
+  de consulta (`buscar_carta`, `sondear_set`) y las skills de solo lectura.
+* `escriba` -- el subagente escriba-reglas: solo edita `.claude/rules/*.md` y `CLAUDE.md`.
+
+La liveness de una corrida sale de `src/db/ejecuciones.py` (Reglas de Negocio #8),
+no de una copia: si el cerrojo cambia, la guardia cambia con él.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Optional
+
+BLOQUEAR = 2
+
+# Lo que el pipeline en marcha importa o puede importar a mitad de camino.
+PROTEGIDOS_EN_CORRIDA = ("src/", "main.py", "migrations/")
+
+RE_MAIN = re.compile(r"(^|[\s/\\\"'])main\.py\b")
+RE_ESCRIBE_BASE = re.compile(r"\balembic\b.*\b(upgrade|downgrade|stamp)\b|\bsembrar_catalogo\.py\b")
+
+# verificador-tiendas: comandos completos permitidos (sin encadenar ni redirigir).
+PERMITIDOS_VERIFICADOR = (
+    re.compile(r"^uv run (python )?scripts[\\/](buscar_carta|sondear_set)\.py(\s|$)"),
+    re.compile(r"^uv run python \.claude[\\/]skills[\\/](consultar-base|diagnosticar-corrida)[\\/]scripts[\\/]\w+\.py(\s|$)"),
+    re.compile(r"^git (status|log|diff|show)(\s|$)"),
+)
+RE_METACARACTERES = re.compile(r"[;&|<>`]|\$\(")
+
+PERMITIDOS_ESCRIBA = (re.compile(r"^\.claude/rules/[^/]+\.md$"), re.compile(r"^CLAUDE\.md$"))
+
+
+# --- Dónde está uno --------------------------------------------------------------
+
+def raiz_checkout(desde: Path) -> Optional[Path]:
+    """La carpeta del checkout (principal o worktree) que contiene `desde`."""
+    for carpeta in [desde, *desde.parents]:
+        if (carpeta / ".git").exists():
+            return carpeta
+    return None
+
+
+RE_CD_INICIAL = re.compile(r"""^\s*(?:cd|Set-Location|sl)\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*(?:&&|;|\|\|)""")
+RE_RUTA_MSYS = re.compile(r"^/([a-zA-Z])(/|$)")
+
+
+def ruta_local(texto: str) -> Path:
+    """`/c/Users/...` de Git Bash a `C:/Users/...`; el resto tal cual."""
+    return Path(RE_RUTA_MSYS.sub(lambda m: f"{m.group(1).upper()}:/", texto))
+
+
+def directorio_del_comando(comando: str, cwd: str) -> Path:
+    """Dónde corre de verdad el comando: un `cd X &&` inicial manda sobre el cwd de la sesión."""
+    base = ruta_local(cwd or ".")
+    m = RE_CD_INICIAL.match(comando)
+    if not m:
+        return base
+    destino = ruta_local(next(g for g in m.groups() if g))
+    return destino if destino.is_absolute() else base / destino
+
+
+def es_produccion(raiz: Path) -> bool:
+    """La carpeta principal tiene `.git/` como carpeta; un worktree, como archivo."""
+    return (raiz / ".git").is_dir()
+
+
+def relativa(ruta: Path, raiz: Path) -> Optional[str]:
+    try:
+        return ruta.resolve().relative_to(raiz.resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+# --- Corrida viva ----------------------------------------------------------------
+
+def corrida_viva(raiz: Path) -> Optional[str]:
+    """La `ejecucion_id` de una corrida viva en la base de producción, o None.
+
+    Abre la base en solo lectura y decide con `_sigue_viva`, la misma función del
+    cerrojo del pipeline. Sin base no hay corrida que proteger.
+    """
+    base = raiz / "mtg_tracker.db"
+    if not base.is_file():
+        return None
+    sys.path.insert(0, str(raiz))
+    from src.db.ejecuciones import HORAS_CORRIDA_VIVA, _sigue_viva
+
+    conexion = sqlite3.connect(f"file:{base.as_posix()}?mode=ro", uri=True, timeout=5)
+    try:
+        filas = conexion.execute(
+            "SELECT ejecucion_id, inicio_utc, pid FROM dim_ejecucion WHERE estado = 'en_curso' "
+            "ORDER BY ejecucion_id DESC"
+        ).fetchall()
+    finally:
+        conexion.close()
+    limite = datetime.now(timezone.utc) - timedelta(hours=HORAS_CORRIDA_VIVA)
+    for ejecucion_id, inicio, pid in filas:
+        marca = datetime.fromisoformat(str(inicio)) if inicio else None
+        if marca is not None and marca.tzinfo is None:
+            marca = marca.replace(tzinfo=timezone.utc)
+        if _sigue_viva(SimpleNamespace(inicio_utc=marca, pid=pid), limite):
+            return ejecucion_id
+    return None
+
+
+def aviso_corrida(ejecucion_id: str, que: str) -> str:
+    return (
+        f"Bloqueado: la corrida {ejecucion_id} sigue viva y {que} (regla 'no editar durante "
+        f"una corrida', .claude/rules/agentes.md). Trabaja en un worktree de Orca, o espera a "
+        f"que cierre: uv run python .claude/skills/diagnosticar-corrida/scripts/diagnosticar.py --sin-log"
+    )
+
+
+# --- Modos -----------------------------------------------------------------------
+
+def modo_edicion(evento: dict) -> Optional[str]:
+    entrada = evento.get("tool_input") or {}
+    ruta = entrada.get("file_path") or entrada.get("notebook_path")
+    if not ruta:
+        return None
+    archivo = Path(ruta)
+    if not archivo.is_absolute():
+        archivo = Path(evento.get("cwd") or ".") / archivo
+    raiz = raiz_checkout(archivo.parent)
+    if raiz is None or not es_produccion(raiz):
+        return None
+    rel = relativa(archivo, raiz)
+    if rel is None or not rel.startswith(PROTEGIDOS_EN_CORRIDA):
+        return None
+    viva = corrida_viva(raiz)
+    return aviso_corrida(viva, f"{rel} es parte de lo que ejecuta") if viva else None
+
+
+def modo_comando(evento: dict) -> Optional[str]:
+    comando = (evento.get("tool_input") or {}).get("command") or ""
+    raiz = raiz_checkout(directorio_del_comando(comando, evento.get("cwd") or "."))
+    if raiz is None:
+        return None
+    if RE_MAIN.search(comando) and not es_produccion(raiz):
+        return (
+            "Bloqueado: main.py solo corre en la carpeta de producción (master). En un "
+            "worktree saldría a las tiendas reales sin la base de verdad. Para probar, "
+            "uv run pytest -q; para mirar una carta, scripts/buscar_carta.py."
+        )
+    if RE_ESCRIBE_BASE.search(comando) and es_produccion(raiz):
+        viva = corrida_viva(raiz)
+        if viva:
+            return aviso_corrida(viva, "este comando escribe en la base")
+    return None
+
+
+def modo_verificador(evento: dict) -> Optional[str]:
+    comando = ((evento.get("tool_input") or {}).get("command") or "").strip()
+    limpio = comando.replace("2>&1", "")
+    if RE_METACARACTERES.search(limpio) or not any(p.match(limpio) for p in PERMITIDOS_VERIFICADOR):
+        return (
+            "Bloqueado: verificador-tiendas solo corre, uno por vez y sin encadenar, "
+            "`uv run scripts/buscar_carta.py`, `uv run scripts/sondear_set.py`, las skills "
+            "consultar-base y diagnosticar-corrida, y git status/log/diff/show. "
+            f"Comando rechazado: {comando[:200]}"
+        )
+    return None
+
+
+def modo_escriba(evento: dict) -> Optional[str]:
+    entrada = evento.get("tool_input") or {}
+    ruta = entrada.get("file_path") or entrada.get("notebook_path") or ""
+    archivo = Path(ruta)
+    if not archivo.is_absolute():
+        archivo = Path(evento.get("cwd") or ".") / archivo
+    raiz = raiz_checkout(archivo.parent)
+    rel = relativa(archivo, raiz) if raiz else None
+    if rel is None or not any(p.match(rel) for p in PERMITIDOS_ESCRIBA):
+        return (
+            "Bloqueado: escriba-reglas solo edita .claude/rules/*.md y CLAUDE.md. "
+            f"Lo demás se le pide al agente principal. Ruta rechazada: {ruta}"
+        )
+    return None
+
+
+MODOS = {
+    "edicion": modo_edicion,
+    "comando": modo_comando,
+    "verificador": modo_verificador,
+    "escriba": modo_escriba,
+}
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2 or argv[1] not in MODOS:
+        print(f"uso: guardia.py {{{'|'.join(MODOS)}}}", file=sys.stderr)
+        return 1
+    evento = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
+    motivo = MODOS[argv[1]](evento)
+    if motivo:
+        sys.stderr.write(motivo + "\n")
+        return BLOQUEAR
+    return 0
+
+
+if __name__ == "__main__":
+    # stderr en UTF-8: en Windows la consola por defecto es cp1252 y el motivo lleva acentos.
+    sys.stderr.reconfigure(encoding="utf-8")
+    sys.exit(main(sys.argv))
