@@ -58,6 +58,11 @@ paths:
 * **Alembic es el dueño del esquema.** Todo cambio de columna o tabla se hace con una
   migración (`uv run alembic revision --autogenerate`), no editando `models.py` a solas.
   `Base.metadata.create_all()` en `main.py` existe solo para inicializar una base nueva.
+  **La excepción es el catálogo de Scryfall**, que vive en otro archivo
+  (`catalogo_scryfall.db`, desde el 2026-11-15): es un caché que se vuelve a bajar en ~30 s,
+  así que no entra al respaldo ni usa Alembic; con otra forma, se recrea vacío
+  (`VERSION_ESQUEMA`). La base principal no le apunta con claves foráneas. Ver
+  `coleccion-mazos.md`.
 * Cada corrida escribe un `ejecucion_id` (`YYYYMMDD_HHMMSS`); su orden lexicográfico es el
   cronológico, y de eso depende el `MAX(ejecucion_id)` de las consultas analíticas.
   No cambiar el formato. Es además la clave primaria de `dim_ejecucion`, así que tampoco hay

@@ -24,7 +24,7 @@ uv run scripts/servidor.py --compilar # Compila el front (npm ci + build) y arra
 uv run reporte_oportunidades.py       # Solo el reporte Markdown, sobre los datos ya cargados
 uv run pytest -q                      # Suite completa (rápida, sin red)
 uv run alembic upgrade head           # Migraciones de esquema
-uv run scripts/sembrar_catalogo.py    # Siembra inicial de wishlist y tasa (idempotente)
+uv run scripts/sembrar_catalogo.py    # Siembra inicial de wishlist y tasa (idempotente); actualizar_catalogo.py: el de Scryfall (--estado)
 uv run scripts/renovar_pase.py        # Renueva el pase de Cloudflare de Card Kingdom
 uv run scripts/programar_corrida.py   # Corrida diaria en el Programador de tareas (--estado, --quitar)
 uv run scripts/enviar_alertas.py      # Alertas por Telegram de la última corrida (--prueba, --ver, --imagen a.png)
@@ -62,13 +62,13 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 | `src/api/`, `web/` | App web: FastAPI (`rutas/` por área) y front React (`src/paginas/`, `src/componentes/`) |
 | `src/movil.py`, `web/movil/`, `web/src/movil/` | Foto y PWA de solo lectura para el móvil |
 | `src/alertas.py`, `src/imagenes_telegram.py`, `src/bot_telegram.py` | Telegram: alertas, imágenes y bot |
-| `src/busqueda.py`, `src/sondeo_set.py`, `src/mazos.py`, `src/identidad_tokens.py` | Búsqueda puntual y sondeo de un set (sin escribir precios), mazos y tokens |
+| `src/busqueda.py`, `src/sondeo_set.py`, `src/mazos.py`, `src/identidad_tokens.py`, `src/catalogo_scryfall.py` | Búsqueda puntual y sondeo de un set (sin escribir precios), mazos, tokens y el catálogo de Scryfall (`coleccion-mazos.md`) |
 | `src/whatsapp.py`, `src/listas_venta.py`, `src/importar_whatsapp.py`, `src/correo_whatsapp.py` | Ofertas de WhatsApp |
 | `src/runner.py`, `src/progreso.py`, `src/programacion.py`, `src/consola_corrida.py` | Subprocesos, avance del tablero, tarea diaria y su ventana |
 | `src/utils/` | `parsers.py` (atributos del título), `tokens.py`, `logger.py`, `energia.py` (no suspender en corrida) |
 | `scripts/`, `migrations/`, `tests/` | Las consolas de *Comandos*, Alembic (dueño del esquema) y pruebas |
 | `.claude/` | Reglas (`rules/`: el detalle de cada tema, índice abajo). Skills: `consultar-base`, `diagnosticar-corrida` (con script, solo lectura), `systematic-debugging`, `verification-before-completion`. Subagentes (`agents/`: `diagnosticador`, `verificador-tiendas`, `revisor-reglas`, `escriba-reglas`), guardias (`hooks/`) y automatizaciones de Orca (`automatizaciones/`): `agentes.md`. Plugins y hookify: `stack.md` |
-| Fuera de git, por máquina | `ck_clearance.txt`, `telegram.env`, `gmail.env`, `cloudflare.env`, `respaldo.env`, `chats_whatsapp/`, `respaldos/` |
+| Fuera de git, por máquina | `ck_clearance.txt`, `telegram.env`, `gmail.env`, `cloudflare.env`, `respaldo.env`, `chats_whatsapp/`, `respaldos/`, `catalogo_scryfall.db` (caché) |
 
 ## Dónde está el detalle
 
@@ -194,6 +194,6 @@ carta comprada va a la colección de su dueño (`dim_coleccion`), nunca se borra
   anti-bloqueo y las reglas de negocio se documentan en el punto donde viven.
 * **Higiene del repositorio:** no versionar artefactos que se regeneran en cada corrida
   (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `respaldos/`, `tracker.log`, `ultima_corrida_programada.log`,
-  `ultima_renovacion.log`, `ultimo_sondeo.log`, `sondeo_en_curso.json`, `cache_imagenes.json`, HTML de depuración,
+  `ultima_renovacion.log`, `ultimo_sondeo.log`, `sondeo_en_curso.json`, `cache_imagenes.json`, `catalogo_scryfall.db`, `cache_scryfall/`, HTML de depuración,
   `publicacion_movil/`, y en `web/` `dist/`, `dist-movil/` y `node_modules/`). Van en `.gitignore`.
   Tampoco `chats_whatsapp/`, que no se regenera pero trae nombres y teléfonos de terceros.

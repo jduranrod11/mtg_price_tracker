@@ -18,6 +18,12 @@ ck_pricelist_cache.json
 # Base local: se reconstruye con `alembic upgrade head` + `uv run main.py`
 mtg_tracker.db
 
+# Catálogo de Scryfall: un caché aparte, se rellena con `scripts/actualizar_catalogo.py`
+catalogo_scryfall.db
+catalogo_scryfall.db-shm
+catalogo_scryfall.db-wal
+cache_scryfall/
+
 tracker.log
 
 # Salida de la corrida lanzada desde el dashboard (solo ventana de avance)

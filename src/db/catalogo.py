@@ -1,0 +1,217 @@
+"""El catálogo local de Scryfall: su archivo, su esquema, escrituras y consultas.
+
+F1 de `coleccion-mazos.md`. Vive en `catalogo_scryfall.db`, aparte de la base
+principal (ver `modelos_catalogo.py` por qué). Las cartas y las impresiones se
+**actualizan sin borrar** (upsert): lo que el usuario guarde sobre ellas no tiene que
+perder su referencia porque Scryfall deje de listar una. Las etiquetas funcionales,
+en cambio, se reemplazan enteras: una etiqueta que Scryfall retiró tiene que irse.
+"""
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple, Type
+
+from sqlalchemy import Engine, create_engine, delete, select, text
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import Session, sessionmaker
+
+from src.db.modelos_catalogo import (
+    VERSION_ESQUEMA,
+    BaseCatalogo,
+    CartaEtiqueta,
+    CartaOracle,
+    CatalogoActualizacion,
+    EtiquetaOracle,
+    Impresion,
+)
+
+VARIABLE_URL_CATALOGO = "MTG_CATALOGO_URL"
+# Junto a la base principal de cada checkout. En un worktree se crea uno propio:
+# es un caché que se llena en ~30 s, y así un worktree no escribe en producción.
+ARCHIVO_CATALOGO = Path(__file__).resolve().parents[2] / "catalogo_scryfall.db"
+
+
+def url_catalogo() -> str:
+    return os.environ.get(VARIABLE_URL_CATALOGO) or f"sqlite:///{ARCHIVO_CATALOGO.as_posix()}"
+
+
+# Los PRAGMA (claves foráneas, WAL, busy_timeout) los pone el listener global de
+# `session.py`, que corre para cualquier motor SQLite.
+motor_catalogo = create_engine(url_catalogo())
+SesionCatalogo = sessionmaker(autocommit=False, autoflush=False, bind=motor_catalogo)
+
+
+def _tablas(conexion) -> List[str]:
+    return list(conexion.execute(text(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+    )).scalars())
+
+
+def esquema_vigente(motor: Engine = motor_catalogo) -> Optional[bool]:
+    """Si el archivo tiene el esquema vigente; None si está vacío. Solo lee."""
+    with motor.connect() as conexion:
+        if not _tablas(conexion):
+            return None
+        return conexion.execute(text("PRAGMA user_version")).scalar() == VERSION_ESQUEMA
+
+
+def asegurar_esquema(motor: Engine = motor_catalogo) -> bool:
+    """Deja el archivo con el esquema vigente. Devuelve True si tuvo que reconstruirlo.
+
+    La versión va en `PRAGMA user_version`. Si no coincide con `VERSION_ESQUEMA`, se
+    borran **todas** las tablas del archivo, no solo las de los modelos de hoy: una
+    tabla que una versión futura quite y que apunte a las cartas haría fallar el
+    `DROP` de las cartas con las claves foráneas encendidas, y el catálogo quedaría
+    trabado. Es un caché: la próxima actualización (que ve las versiones de archivo
+    borradas) lo vuelve a llenar entero.
+    """
+    reconstruir = esquema_vigente(motor) is False
+    with motor.connect() as conexion:
+        if reconstruir:
+            # Fuera de una transacción: SQLite ignora este PRAGMA dentro de una.
+            conexion.exec_driver_sql("PRAGMA foreign_keys = OFF")
+            try:
+                for tabla in _tablas(conexion):
+                    conexion.exec_driver_sql(f'DROP TABLE "{tabla}"')
+                conexion.commit()
+            finally:
+                conexion.exec_driver_sql("PRAGMA foreign_keys = ON")
+        BaseCatalogo.metadata.create_all(conexion)
+        conexion.exec_driver_sql(f"PRAGMA user_version = {int(VERSION_ESQUEMA)}")
+        conexion.commit()
+    return reconstruir
+
+# Filas por sentencia. SQLite admite hasta 32.766 parámetros por sentencia: con
+# 13 columnas, 1.000 filas quedan bien por debajo.
+LOTE = 1000
+
+# Layouts que no son una carta jugable sino un objeto suelto con el mismo nombre
+# (el token "Coruscation Mage" se llama como la carta, ver `catalogo.md`).
+# `front_card` es memorabilia (2026: "Surprise!", "Thunderbolts"), nunca legal.
+LAYOUTS_NO_CARTA = (
+    "token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar", "front_card",
+)
+
+
+def _en_lotes(filas: Iterable[dict], tamano: int = LOTE) -> Iterator[List[dict]]:
+    lote: List[dict] = []
+    for fila in filas:
+        lote.append(fila)
+        if len(lote) >= tamano:
+            yield lote
+            lote = []
+    if lote:
+        yield lote
+
+
+def _upsert(session: Session, modelo: Type[BaseCatalogo], clave: str, filas: Iterable[dict]) -> int:
+    total = 0
+    for lote in _en_lotes(filas):
+        sentencia = insert(modelo).values(lote)
+        columnas = {c: sentencia.excluded[c] for c in lote[0] if c != clave}
+        session.execute(sentencia.on_conflict_do_update(index_elements=[clave], set_=columnas))
+        total += len(lote)
+    return total
+
+
+def guardar_cartas(session: Session, filas: Iterable[dict]) -> int:
+    """Inserta o actualiza cartas (`dim_carta_oracle`) por `oracle_id`."""
+    return _upsert(session, CartaOracle, "oracle_id", filas)
+
+
+def oracle_ids_conocidos(session: Session) -> Set[str]:
+    return set(session.scalars(select(CartaOracle.oracle_id)))
+
+
+def guardar_impresiones(session: Session, filas: Iterable[dict]) -> Tuple[int, int]:
+    """Inserta o actualiza impresiones. Devuelve (guardadas, sin carta conocida).
+
+    Una impresión cuya carta no está en `dim_carta_oracle` se salta en vez de
+    romper la clave foránea: pasa si se cargan las impresiones sin haber cargado
+    antes las cartas, o con objetos que el archivo de cartas no trae.
+    """
+    conocidos = oracle_ids_conocidos(session)
+    saltadas = 0
+
+    def validas() -> Iterator[dict]:
+        nonlocal saltadas
+        for fila in filas:
+            if fila["oracle_id"] in conocidos:
+                yield fila
+            else:
+                saltadas += 1
+
+    guardadas = _upsert(session, Impresion, "scryfall_id", validas())
+    return guardadas, saltadas
+
+
+def reemplazar_etiquetas(
+    session: Session, etiquetas: Iterable[dict], relaciones: Iterable[dict]
+) -> Tuple[int, int]:
+    """Reemplaza todas las etiquetas funcionales y sus relaciones con las cartas.
+
+    Cada relación trae `etiqueta_scryfall_id`, que se traduce a la clave entera de
+    la etiqueta recién insertada. Las relaciones con una carta desconocida se saltan,
+    como las impresiones.
+    """
+    session.execute(delete(CartaEtiqueta))
+    session.execute(delete(EtiquetaOracle))
+    n_etiquetas = 0
+    for lote in _en_lotes(etiquetas):
+        session.execute(insert(EtiquetaOracle).values(lote))
+        n_etiquetas += len(lote)
+    ids = dict(session.execute(select(EtiquetaOracle.scryfall_id, EtiquetaOracle.id)).all())
+    conocidos = oracle_ids_conocidos(session)
+    traducidas = (
+        {"oracle_id": r["oracle_id"], "etiqueta_id": ids[r["etiqueta_scryfall_id"]], "peso": r.get("peso")}
+        for r in relaciones
+        if r["oracle_id"] in conocidos and r["etiqueta_scryfall_id"] in ids
+    )
+    n_relaciones = 0
+    for lote in _en_lotes(traducidas):
+        # El archivo del 2026-11-15 no trae ninguna relación repetida (medido), pero
+        # una repetida no tiene por qué tumbar la carga entera: se ignora, y el
+        # conteo es lo que de verdad se insertó.
+        resultado = session.execute(insert(CartaEtiqueta).values(lote).on_conflict_do_nothing())
+        n_relaciones += resultado.rowcount
+    return n_etiquetas, n_relaciones
+
+
+def version_cargada(session: Session, archivo: str) -> Optional[str]:
+    """El `updated_at` de Scryfall del archivo que está cargado, o None."""
+    fila = session.get(CatalogoActualizacion, archivo)
+    return fila.actualizado_scryfall if fila else None
+
+
+def registrar_actualizacion(session: Session, archivo: str, actualizado_scryfall: str, filas: int) -> None:
+    fila = session.get(CatalogoActualizacion, archivo) or CatalogoActualizacion(archivo=archivo)
+    fila.actualizado_scryfall = actualizado_scryfall
+    fila.cargado_utc = datetime.now(timezone.utc)
+    fila.filas = filas
+    session.add(fila)
+
+
+def estado_catalogo(session: Session) -> Dict[str, CatalogoActualizacion]:
+    return {f.archivo: f for f in session.scalars(select(CatalogoActualizacion))}
+
+
+# --- Consultas -------------------------------------------------------------------
+
+def carta_por_nombre(session: Session, nombre: str) -> Optional[CartaOracle]:
+    """La carta jugable con ese nombre exacto; si solo hay objetos sueltos, el primero.
+
+    Un token puede llamarse igual que una carta: se prefiere la carta.
+    """
+    candidatas = list(session.scalars(select(CartaOracle).where(CartaOracle.nombre == nombre)))
+    jugables = [c for c in candidatas if c.layout not in LAYOUTS_NO_CARTA]
+    return (jugables or candidatas or [None])[0]
+
+
+def impresion_por_id(session: Session, scryfall_id: str) -> Optional[Impresion]:
+    return session.get(Impresion, scryfall_id)
+
+
+def impresion_por_set_numero(session: Session, set_code: str, numero: str) -> Optional[Impresion]:
+    return session.scalars(
+        select(Impresion).where(Impresion.set_code == set_code.lower(), Impresion.numero == numero)
+    ).first()

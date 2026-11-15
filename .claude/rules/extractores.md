@@ -40,7 +40,7 @@ paths:
 3. **Asincronía pura:** toda extracción de red es `async` con `httpx.AsyncClient`.
    **NO** usar Selenium, Playwright ni peticiones síncronas (`requests`) en el backend de
    extracción. (`requests` sí está permitido fuera de él para consultar Scryfall: imágenes de la
-   app web, búsqueda puntual e identidad de tokens.)
+   app web, búsqueda puntual, identidad de tokens y el catálogo local, `catalogo_scryfall.py`.)
    La **única** excepción es la descarga del pricelist de Card Kingdom, que usa `curl_cffi`
    —síncrona— porque es la única forma de reproducir la huella TLS de Chrome (Reglas de
    Negocio #1). Va envuelta en `asyncio.to_thread` para no bloquear el bucle de eventos, es

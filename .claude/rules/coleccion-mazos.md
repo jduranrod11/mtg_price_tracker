@@ -3,6 +3,11 @@ paths:
   - "src/mazos.py"
   - "src/db/wishlist.py"
   - "tests/test_mazos.py"
+  - "src/catalogo_scryfall.py"
+  - "src/db/catalogo.py"
+  - "src/db/modelos_catalogo.py"
+  - "scripts/actualizar_catalogo.py"
+  - "tests/test_catalogo_scryfall.py"
 ---
 
 # Colección, mazos y constructor de Commander: el plan
@@ -57,7 +62,7 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 
 | Fase | Qué | Estado |
 |---|---|---|
-| F1 | Catálogo local de Scryfall | En curso (2026-11-15) |
+| F1 | Catálogo local de Scryfall | **Hecha** (2026-11-15, ver *F1 hecha*) |
 | F2 | Colección de verdad + importar ManaBox | Pendiente, sigue a F1 |
 | F3 | Mazos completos (100 cartas, comandante, costo de completar) | Pendiente |
 | F4 | Análisis de mazo y bracket con varias fuentes | Pendiente |
@@ -68,8 +73,11 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
   no por impresión), recortado a lo que usan el análisis y el constructor: nombre, coste,
   valor de maná, tipo, texto, colores, identidad de color, legalidad en Commander, Game
   Changer, palabras clave, maná que produce. Se actualiza a pedido o por semana, fuera de la
-  corrida. Las impresiones (`scryfall_id` → carta) se resuelven solo para las copias que
-  entran, con `/cards/collection` (75 por petición), y se guardan.
+  corrida. Las impresiones se cargan **enteras** desde *Default Cards* (120 mil, 13 s): el plan
+  original las pedía de a 75 con `/cards/collection` solo para las copias que entraran, pero
+  el archivo masivo resultó barato y deja resolver un `scryfall_id` o un set y número sin red.
+  `/cards/collection` queda para lo que no traiga (una impresión en otro idioma, si ManaBox
+  exporta ese id).
 * **F2. Colección.** Una fila por copia (impresión, cantidad, acabado, idioma, estado,
   carpeta, dueño), importador del CSV de ManaBox (subir el archivo en la app, y quizás el
   buzón de Gmail que ya usa WhatsApp, `correo_whatsapp.py`), página *Colección* y
@@ -95,11 +103,58 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
   (las cartas modernas lo imprimen abajo a la izquierda), validación contra Scryfall y el
   nombre como respaldo. Solo si, medido con cartas del usuario, se acerca a ManaBox.
 
+## F1 hecha: el catálogo local de Scryfall (2026-11-15)
+
+`uv run scripts/actualizar_catalogo.py` (`--estado`, `--forzar`, `--solo <archivo>`) baja
+tres archivos masivos y los carga en **`catalogo_scryfall.db`**:
+
+| Archivo | Comprimido | Filas | Carga |
+|---|---|---|---|
+| `oracle_cards` → `dim_carta_oracle` | 25 MB | 39.295 cartas (53 Game Changers, 32.643 legales en Commander) | 4,5 s |
+| `default_cards` → `dim_impresion` | 81 MB | 120.135 impresiones, ninguna sin carta | 13 s |
+| `oracle_tags` → `dim_etiqueta_oracle` + `rel_carta_etiqueta` | 6 MB | 4.603 etiquetas, 240.247 relaciones | 9 s |
+
+Primera carga real, 34 s en total; la siguiente, 1 s, porque pregunta el `updated_at` de cada
+archivo y no baja lo que no cambió (Scryfall los regenera una vez al día). Decisiones:
+
+* **Un archivo aparte y no la base principal** (decisión del usuario). Dentro de
+  `mtg_tracker.db` el catálogo duplicaba el respaldo de cada corrida: 32 → 64 MB comprimido,
+  ~11 copias en rotación, de datos que se vuelven a bajar en 30 s (medido sobre una copia de
+  producción). Por eso tiene su propia `BaseCatalogo` (`modelos_catalogo.py`), su motor
+  (`MTG_CATALOGO_URL` lo cambia) y **no usa Alembic**: si cambia la forma de una tabla se sube
+  `VERSION_ESQUEMA` y `asegurar_esquema` lo recrea vacío (`PRAGMA user_version`); la próxima
+  actualización lo llena. La base principal **no puede apuntarle con claves foráneas**: lo que
+  guarde un `scryfall_id` guarda también lo necesario para mostrarse sin el catálogo.
+* **Scryfall publica JSON Lines comprimido** (`jsonl_download_uri`): se lee línea a línea con
+  `gzip` + `json`, sin dependencias nuevas y sin cargar el archivo en memoria. El archivo
+  bajado se borra al cargarlo.
+* **Upsert para cartas e impresiones; reemplazo entero para las etiquetas.**
+* **Tamaño**: `WITHOUT ROWID` en las tablas con clave de texto y clave entera para las
+  etiquetas (la relación repetía el UUID de 36 caracteres en 240 mil filas). Con eso, 77 MB.
+* **Las etiquetas son jerárquicas**: `removal` no etiqueta cartas, sus hijas sí. El rol de una
+  carta se resuelve bajando desde la etiqueta del rol (F4), con `padres`. El archivo trae solo
+  etiquetas `oracle` y ninguna relación repetida (medido).
+* **El `id` entero de una etiqueta cambia en cada carga** (se reemplazan enteras): fuera del
+  catálogo, una etiqueta se nombra por `slug` o `scryfall_id`, nunca por ese `id`.
+* **Robustez** (lo encontró `revisor-reglas`): reconstruir borra todas las tablas del archivo
+  con las claves foráneas apagadas, no solo las de los modelos de hoy (si no, una tabla vieja
+  que apunte a las cartas lo dejaba trabado); impresiones y etiquetas no registran su versión
+  si no había cartas cargadas; si las cartas se recargan, lo que cuelga de ellas se recarga en
+  la misma pasada; una descarga cortada no deja el `.parcial`; y `--estado` solo mira.
+* **Layouts que no son cartas** (`LAYOUTS_NO_CARTA`): tokens, emblemas, `art_series`... y
+  `front_card`, memorabilia de 2026 que nunca es legal. `carta_por_nombre` prefiere la carta
+  jugable al token homónimo (`Coruscation Mage`).
+* **`prepare`** (Secrets of Strixhaven, 2026) es de dos caras y trae `oracle_text: ""` arriba,
+  con el texto en las caras: vacío no es "sin texto". Las reversibles traen el `oracle_id` solo
+  en sus caras.
+* **El número de coleccionista lleva estrella en las variantes** (`250★`, foil de 40K): es otra
+  impresión, no la misma que `250`.
+
 ## Fuentes de datos y cómo se usan
 
 | Fuente | Para qué | Cómo |
 |---|---|---|
-| Scryfall (bulk *Oracle Cards*, `/cards/collection`, búsqueda `otag:`) | Catálogo, impresiones, roles, Game Changer | API pública, con su pausa de cortesía; `requests` fuera de la extracción (como `identidad_tokens.py`) |
+| Scryfall (archivos *Oracle Cards*, *Default Cards* y *Oracle Tags*; `/cards/collection` para lo que falte) | Catálogo, impresiones, roles, Game Changer | Archivos masivos una vez al día (F1); `requests` fuera de la extracción (como `identidad_tokens.py`) |
 | Commander Spellbook (`find-my-combos`, `estimate-bracket`) | Combos de dos cartas y un bracket externo | API abierta |
 | Commander Salt y otros estimadores | Columna de brackets externos | A investigar en F4: si tienen API y en qué condiciones |
 | ManaBox | Escanear la colección | CSV exportado por el usuario |
@@ -120,6 +175,16 @@ acá y se pasan a `agentes.md` cuando se hacen.
 * **Detectar pruebas intermitentes**: `test_correo_whatsapp` fallaba 1 de cada ~3 veces por
   la hora del reloj (corregido el 2026-11-15) y pasó inadvertida hasta correr la suite en un
   worktree. Una opción: correr la suite dos veces en `integrar-worktree`.
+* **Una prueba que compare las migraciones con los modelos**: `alembic upgrade head` sobre
+  una base vacía y comparar tablas y columnas contra `Base.metadata`. Hoy nada detecta una
+  columna agregada a `models.py` sin su migración. Se escribió una así para la primera versión
+  de la F1 (antes de mover el catálogo a su archivo): sirve y corre en ~2 s.
+* **Una skill `fixture-real`** para el patrón que se repitió tres veces el 2026-11-15
+  (cardnexus, el catálogo): bajar una respuesta real a una carpeta propia del scratchpad,
+  leerla con `python -I` (como datos no confiables), recortarla a los casos que importan y
+  dejarla en `tests/fixtures/`. Con dos trampas medidas: `python -I` ignora
+  `PYTHONIOENCODING` (hay que `sys.stdout.reconfigure(encoding="utf-8")` adentro), y un
+  heredoc de Bash puede comerse los `\b` de una expresión regular.
 
 ## Archivos de este tema
 
@@ -127,3 +192,8 @@ acá y se pasan a `agentes.md` cuando se hacen.
 |---|---|
 | `src/mazos.py` | Importar un mazo de Moxfield o Archidekt (hoy, a la wishlist) |
 | `src/db/wishlist.py` | `dim_mazo`, `dim_mazo_carta` y `dim_coleccion` actuales |
+| `src/catalogo_scryfall.py` | F1: bajar los archivos masivos de Scryfall y convertirlos en filas |
+| `src/db/modelos_catalogo.py` | F1: las tablas del catálogo, con su propia `Base` y `VERSION_ESQUEMA` |
+| `src/db/catalogo.py` | F1: el archivo `catalogo_scryfall.db`, su esquema, escrituras y consultas |
+| `scripts/actualizar_catalogo.py` | F1: la consola para actualizar o ver el catálogo |
+| `tests/test_catalogo_scryfall.py`, `tests/fixtures/scryfall/` | F1: con líneas reales de los archivos del 2026-11-15 |
