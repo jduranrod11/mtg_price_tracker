@@ -326,3 +326,9 @@ def test_git_menos_c_apunta_a_produccion_aunque_la_sesion_este_en_un_worktree(pr
     # Y al revés: en el worktree se puede, aunque producción esté corriendo.
     assert guardia.modo_comando(_comando("git checkout -b otra", worktree)) is None
     assert guardia.modo_comando(_comando(f"git -C {worktree.as_posix()} reset --hard", produccion)) is None
+
+
+def test_importar_una_coleccion_con_corrida_viva_se_bloquea_y_la_vista_previa_pasa(produccion: Path) -> None:
+    _abrir_corrida_viva(produccion)
+    assert guardia.modo_comando(_comando("uv run scripts/importar_manabox.py Todo.csv --dueno Pepe --guardar", produccion))
+    assert guardia.modo_comando(_comando("uv run scripts/importar_manabox.py Todo.csv --dueno Pepe", produccion)) is None

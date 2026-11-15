@@ -71,7 +71,7 @@ def test_apagar_un_mazo_lo_saca_del_carrito_y_lo_anuncia(base, entorno):
     assert carrito["cartas"] == []
     assert lista["activas"] == 0
     assert [{k: v for k, v in m.items() if k != "id"} for m in lista["estado_mazos"]] == [{
-        "nombre": mazo, "dueno": "Yo", "activo": False, "fuente_url": None,
+        "nombre": mazo, "dueno": "Pepe", "activo": False, "fuente_url": None,
         "cartas": 2, "pendientes": 2, "salieron": 0,
     }]
     assert all(c["activa"] and not c["buscada"] for c in lista["cartas"])
@@ -85,19 +85,19 @@ def test_la_coleccion_es_de_cada_persona(base, entorno):
     with _cliente(base, entorno) as cliente:
         cliente.post("/api/ajustes/wishlist", json={"nombre": "Defile", "mazo": "Mazo de Pedro", "dueno": "Pedro"})
         defile = next(c for c in cliente.get("/api/ajustes/wishlist").json()["cartas"] if c["carta_nombre"] == "Defile")
-        mia = cliente.put(f"/api/ajustes/wishlist/{defile['id']}/coleccion", json={"dueno": "Yo", "la_tiene": True})
+        mia = cliente.put(f"/api/ajustes/wishlist/{defile['id']}/coleccion", json={"dueno": "Pepe", "la_tiene": True})
         carrito = cliente.get("/api/carrito").json()
         lista = cliente.get("/api/ajustes/wishlist").json()
         de_pedro = cliente.put(f"/api/ajustes/wishlist/{defile['id']}/coleccion", json={"dueno": "Pedro", "la_tiene": True})
         sin_defile = cliente.get("/api/carrito").json()
-        mal = cliente.put("/api/ajustes/wishlist/999999/coleccion", json={"dueno": "Yo", "la_tiene": True})
+        mal = cliente.put("/api/ajustes/wishlist/999999/coleccion", json={"dueno": "Pepe", "la_tiene": True})
 
     assert mia.json()["buscada"] is True
     fila = next(c for c in carrito["cartas"] if c["carta"] == "Defile")
     assert (fila["mazo"], fila["necesitan"]) == ("Mazo de Pedro", "Pedro")
     defile = next(c for c in lista["cartas"] if c["carta_nombre"] == "Defile")
-    assert defile["la_tienen"] == ["Yo"]
-    assert lista["duenos"] == ["Yo", "Pedro"]
+    assert defile["la_tienen"] == ["Pepe"]
+    assert lista["duenos"] == ["Pepe", "Pedro"]
     assert de_pedro.json()["buscada"] is False
     assert [c["carta"] for c in sin_defile["cartas"]] == ["Sol Ring"]
     assert mal.status_code == 404
@@ -112,7 +112,7 @@ def test_una_carta_que_le_falta_a_dos_personas_es_compartida(base, entorno):
 
     assert lista["compartidas"] == 1
     fila = next(c for c in carrito["cartas"] if c["carta"] == "Defile")
-    assert sorted(fila["necesitan"].split(",")) == ["Pedro", "Yo"]
+    assert sorted(fila["necesitan"].split(",")) == ["Pedro", "Pepe"]
     assert "Mazo de Pedro" in carrito["opciones"]["mazos"]
     assert "Sheoldred, the Apocalypse" in carrito["opciones"]["mazos"]
     # Filtrar por el mazo de Pedro trae la carta aunque también sea de otro mazo.
@@ -123,7 +123,7 @@ def test_corregir_el_dueno_o_borrar_un_mazo_mal_importado(base, entorno):
     """Regresión del 2026-11-08: un mazo propio importado con el nombre de otra persona."""
     with _cliente(base, entorno) as cliente:
         cliente.post("/api/ajustes/wishlist", json={"nombre": "Mana Vault", "mazo": "Mi mazo", "dueno": "Pedro"})
-        dueno = cliente.patch("/api/ajustes/wishlist/mazos", json={"mazo": "Mi mazo", "dueno": "Yo"})
+        dueno = cliente.patch("/api/ajustes/wishlist/mazos", json={"mazo": "Mi mazo", "dueno": "Pepe"})
         mazos = cliente.get("/api/ajustes/wishlist").json()["estado_mazos"]
         id_mazo = next(m["id"] for m in mazos if m["nombre"] == "Mi mazo")
         borrado = cliente.delete(f"/api/ajustes/wishlist/mazos/{id_mazo}")
@@ -131,7 +131,7 @@ def test_corregir_el_dueno_o_borrar_un_mazo_mal_importado(base, entorno):
         lista = cliente.get("/api/ajustes/wishlist").json()
 
     assert dueno.status_code == 200
-    assert next(m for m in mazos if m["nombre"] == "Mi mazo")["dueno"] == "Yo"
+    assert next(m for m in mazos if m["nombre"] == "Mi mazo")["dueno"] == "Pepe"
     assert borrado.json() == {"mazo": "Mi mazo", "cartas": 1, "sin_mazo": ["Mana Vault"]}
     assert de_nuevo.status_code == 404
     assert "Mi mazo" not in lista["mazos"]
@@ -288,3 +288,30 @@ def test_registrar_la_tasa_de_hoy(base, entorno):
     assert len(despues["historial"]) == 2
     assert absurda.status_code == 422
     assert carrito["tasa"] == 960.0
+
+
+SOL_RING_40K = "508b2c62-a344-4897-a3a4-4f0555627fc1"  # Sol Ring 40K 250, la de cardnexus `sol-ring-28`
+
+
+def test_lo_importado_de_manabox_sale_del_carrito(base, entorno):
+    """La consulta de precios repite en SQL la regla de `quien_la_tiene` (F2,
+    2026-11-15): una copia importada de ManaBox apaga la carta igual que la marca a
+    mano, y un proxy no. La fila es la Sol Ring 40K 250 real del catálogo."""
+    from src.coleccion import importar_manabox
+
+    encabezado = ("Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall ID,"
+                  "Purchase price,Misprint,Altered,Signed,Condition,Language,Proxy,Purchase price currency,Added")
+    fila = ("Sol Ring,40K,Warhammer 40000 Commander,250,normal,uncommon,1,1,{id},1.5,false,false,false,"
+            "near_mint,en,{proxy},USD,2026-11-15T12:00:00.000Z")
+    _, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        assert {c["carta"] for c in cliente.get("/api/carrito").json()["cartas"]} == {"Sol Ring", "Defile"}
+        with Sesion() as sesion:
+            importar_manabox(sesion, encabezado + "\n" + fila.format(id=SOL_RING_40K, proxy="true"), "Pepe", "Todo")
+        con_proxy = {c["carta"] for c in cliente.get("/api/carrito").json()["cartas"]}
+        with Sesion() as sesion:
+            importar_manabox(sesion, encabezado + "\n" + fila.format(id=SOL_RING_40K, proxy="false"), "Pepe", "Todo")
+        sin_sol_ring = {c["carta"] for c in cliente.get("/api/carrito").json()["cartas"]}
+
+    assert con_proxy == {"Sol Ring", "Defile"}
+    assert sin_sol_ring == {"Defile"}

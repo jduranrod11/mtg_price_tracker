@@ -34,8 +34,8 @@ paths:
   por defecto, y desde un worktree la por defecto no se abre (crearía una vacía). Ver `agentes.md`.
 * Tablas de **configuración**, fuera de la estrella: `dim_wishlist` (qué cartas se siguen),
   `dim_mazo` (los mazos: dueño, origen e interruptor), `dim_mazo_carta` (qué cartas trae cada
-  mazo; una carta puede estar en varios) y `dim_coleccion` (qué cartas ya tiene cada persona),
-  ver `catalogo.md`,
+  mazo; una carta puede estar en varios), `dim_coleccion` (qué cartas ya tiene cada persona,
+  marcado a mano) y `dim_copia` (sus copias importadas de ManaBox), ver `catalogo.md`,
   `dim_tasa_cambio` (historial de la tasa CLP/USD por fecha de vigencia),
   `dim_tienda_entrega` (cómo llega la carta y cuánto cuesta, una fila por modalidad),
   `dim_token_impresion` (qué impresiones son el token buscado), `dim_oferta_excluida`

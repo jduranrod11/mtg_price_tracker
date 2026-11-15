@@ -244,7 +244,10 @@ class Mazo(Base):
     # De quién es (2026-11-08). Es una etiqueta, no un usuario: la app no tiene
     # cuentas. Decide de quién es la necesidad: una carta está pendiente para
     # el dueño de cada mazo que la trae, hasta que esté en SU colección.
-    dueno = Column(String, nullable=False, default="Yo", server_default=text("'Yo'"))
+    # El default es "Pepe" desde el 2026-11-15 (antes "Yo"). El `server_default` de la
+    # base sigue en 'Yo' a propósito: cambiarlo en SQLite exige reconstruir la tabla, y
+    # `dim_mazo_carta` le apunta con ON DELETE CASCADE. El ORM siempre manda el valor.
+    dueno = Column(String, nullable=False, default="Pepe", server_default=text("'Yo'"))
     # De dónde se importó (Moxfield, Archidekt): volver a importar desde la
     # misma URL sincroniza el mazo en vez de crear otro.
     fuente_url = Column(String, nullable=True)
@@ -288,6 +291,53 @@ class Coleccion(Base):
     dueno = Column(String, nullable=False)
     carta_nombre = Column(String, ForeignKey('dim_wishlist.carta_nombre'), nullable=False)
     desde_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class Copia(Base):
+    """Una copia (o varias iguales) de la colección de una persona: F2 de `coleccion-mazos.md`.
+
+    `dim_coleccion` dice solo "esta persona tiene esta carta", marcado a mano por
+    nombre; esto es lo que de verdad tiene: qué impresión, cuántas, en qué acabado,
+    idioma y estado, y de dónde vino (hoy, una exportación de ManaBox). Las dos cuentan
+    como "ya la tiene" para la wishlist (`src/db/wishlist.py`).
+
+    Una lista importada (`origen`, `lista`) se **reemplaza entera** al volver a
+    importarla: ManaBox exporta una foto de la colección o de una carpeta, no un
+    cambio. Por eso la fila no tiene historia propia.
+
+    `scryfall_id` no es clave foránea: el catálogo vive en otro archivo
+    (`catalogo_scryfall.db`). Lo necesario para mostrar la copia sin el catálogo
+    (nombre, set, número) va copiado acá.
+    """
+    __tablename__ = 'dim_copia'
+    __table_args__ = (
+        UniqueConstraint('dueno', 'origen', 'lista', 'scryfall_id', 'acabado', 'idioma', 'estado',
+                         'proxy', 'firmada', 'alterada', 'mal_impresa', name='uq_copia'),
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    dueno = Column(String, nullable=False, index=True)
+    origen = Column(String, nullable=False)      # manabox
+    lista = Column(String, nullable=False)       # el nombre del archivo o la carpeta exportada
+    scryfall_id = Column(String, nullable=False)
+    oracle_id = Column(String, nullable=True)    # None si el catálogo no la conocía al importar
+    carta_nombre = Column(String, nullable=False, index=True)  # como en Scryfall y la wishlist
+    set_code = Column(String, nullable=False)
+    set_nombre = Column(String, nullable=False, default="")
+    numero = Column(String, nullable=False)
+    acabado = Column(String, nullable=False)     # nonfoil | foil | etched (como Scryfall)
+    idioma = Column(String, nullable=False)      # en, es... (como Scryfall)
+    estado = Column(String, nullable=False)      # NM | LP | MP | HP | DM (`ESTADOS_TITULO`)
+    cantidad = Column(Integer, nullable=False)
+    # Un proxy no es "ya la tengo": no cuenta para la wishlist.
+    proxy = Column(Boolean, nullable=False, default=False)
+    firmada = Column(Boolean, nullable=False, default=False)
+    alterada = Column(Boolean, nullable=False, default=False)
+    mal_impresa = Column(Boolean, nullable=False, default=False)
+    precio_compra = Column(Float, nullable=True)
+    moneda_compra = Column(String, nullable=True)
+    agregada_utc = Column(DateTime(timezone=True), nullable=True)   # cuándo la agregó a ManaBox
+    importada_utc = Column(DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
 
 
 class TokenImpresion(Base):

@@ -44,7 +44,13 @@ BLOQUEAR = 2
 PROTEGIDOS_EN_CORRIDA = ("src/", "main.py", "migrations/")
 
 RE_MAIN = re.compile(r"(^|[\s/\\\"'])main\.py\b")
-RE_ESCRIBE_BASE = re.compile(r"\balembic\b.*\b(upgrade|downgrade|stamp)\b|\bsembrar_catalogo\.py\b")
+# Lo que escribe en la base de producción y no debe competir con una corrida viva:
+# Alembic, la siembra e importar una colección (2026-11-15; su vista previa sin
+# `--guardar` hace rollback y pasa).
+RE_ESCRIBE_BASE = re.compile(
+    r"\balembic\b.*\b(upgrade|downgrade|stamp)\b|\bsembrar_catalogo\.py\b"
+    r"|\bimportar_manabox\.py\b.*--guardar"
+)
 # Git que cambia los archivos del checkout: en producción, con una corrida viva, es lo
 # mismo que editar `src/` a mano. El 2026-11-15 un `git merge` de un worktree a `master`
 # no lo vio la guardia; se evitó solo porque se revisó a mano antes de integrar.

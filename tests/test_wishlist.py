@@ -301,7 +301,7 @@ def test_encender_el_mazo_no_revive_la_carta_ya_comprada(session):
     """Por eso el mazo es un flag aparte: escribirlo sobre las cartas borraba el
     "ya la compré" de las que se habían marcado una por una."""
     _dos_mazos(session)
-    marcar_en_coleccion(session, "Yo", "Defile", True)
+    marcar_en_coleccion(session, "Pepe", "Defile", True)
 
     cambiar_mazo_activo(session, SHEOLDRED, False)
     cambiar_mazo_activo(session, SHEOLDRED, True)
@@ -328,10 +328,10 @@ def test_un_mazo_que_no_existe_no_se_puede_apagar(session):
 
 def test_listar_mazos_cuenta_sus_cartas_y_dice_si_esta_encendido(session):
     _dos_mazos(session)
-    marcar_en_coleccion(session, "Yo", "Defile", True)
+    marcar_en_coleccion(session, "Pepe", "Defile", True)
     cambiar_mazo_activo(session, SQUIRREL, False)
 
-    comun = {"dueno": "Yo", "fuente_url": None, "salieron": 0}
+    comun = {"dueno": "Pepe", "fuente_url": None, "salieron": 0}
     assert [{k: v for k, v in m.items() if k != "id"} for m in listar_mazos(session)] == [
         {"nombre": SHEOLDRED, "activo": True, "cartas": 2, "pendientes": 1, **comun},
         # Apagado igual dice lo que pediría encendido.
@@ -358,20 +358,20 @@ def test_una_carta_en_dos_mazos_sabe_que_la_necesitan_los_dos(session):
 
     sol_ring = membresias(session)["Sol Ring"]
     assert [(m.mazo, m.dueno, m.pendiente) for m in sol_ring] == [
-        (PEDRO, "Pedro", True), (SHEOLDRED, "Yo", True),
+        (PEDRO, "Pedro", True), (SHEOLDRED, "Pepe", True),
     ]
-    assert listar_duenos(session) == ["Yo", "Pedro"]
+    assert listar_duenos(session) == ["Pepe", "Pedro"]
 
 
 def test_comprar_mi_copia_no_apaga_la_que_necesita_pedro(session):
     _mio_y_de_pedro(session)
 
-    marcar_en_coleccion(session, "Yo", "Sol Ring", True)
+    marcar_en_coleccion(session, "Pepe", "Sol Ring", True)
 
     # Se sigue buscando: Pedro todavía no la tiene.
     assert obtener_wishlist_activa(session)["Sol Ring"] == PEDRO
     sol_ring = {m.dueno: m.pendiente for m in membresias(session)["Sol Ring"]}
-    assert sol_ring == {"Yo": False, "Pedro": True}
+    assert sol_ring == {"Pepe": False, "Pedro": True}
 
     # Cuando Pedro también la tiene, deja de buscarse.
     marcar_en_coleccion(session, "Pedro", "Sol Ring", True)
@@ -384,7 +384,7 @@ def test_una_copia_alcanza_para_todos_los_mazos_de_una_persona(session):
     agregar_a_wishlist(session, "Sol Ring", SHEOLDRED)
     agregar_a_wishlist(session, "Sol Ring", SQUIRREL)
 
-    marcar_en_coleccion(session, "Yo", "Sol Ring", True)
+    marcar_en_coleccion(session, "Pepe", "Sol Ring", True)
 
     with pytest.raises(WishlistVacia):
         obtener_wishlist_activa(session)
@@ -392,16 +392,16 @@ def test_una_copia_alcanza_para_todos_los_mazos_de_una_persona(session):
 
 def test_la_coleccion_se_puede_deshacer_y_no_duplica(session):
     _mio_y_de_pedro(session)
-    assert marcar_en_coleccion(session, "Yo", "Skullclamp", True) is True
-    assert marcar_en_coleccion(session, "Yo", "Skullclamp", True) is False
+    assert marcar_en_coleccion(session, "Pepe", "Skullclamp", True) is True
+    assert marcar_en_coleccion(session, "Pepe", "Skullclamp", True) is False
     assert "Skullclamp" not in obtener_wishlist_activa(session)
-    assert marcar_en_coleccion(session, "Yo", "Skullclamp", False) is True
+    assert marcar_en_coleccion(session, "Pepe", "Skullclamp", False) is True
     assert "Skullclamp" in obtener_wishlist_activa(session)
 
 
 def test_el_dueno_de_un_mazo_decide_de_quien_es_la_necesidad(session):
     _mio_y_de_pedro(session)
-    marcar_en_coleccion(session, "Yo", "Skullclamp", True)
+    marcar_en_coleccion(session, "Pepe", "Skullclamp", True)
 
     # El mazo de Sheoldred pasa a ser de Pedro: él no tiene Skullclamp.
     cambiar_dueno_mazo(session, SHEOLDRED, "Pedro")

@@ -159,7 +159,7 @@ def test_importar_solo_las_secciones_elegidas_y_sin_basicas(session):
     assert all(w.activa for w in en_base.values())
     suyas = membresias(session)
     assert all([m.mazo for m in suyas[n]] == ["Frodo and Sam"] for n in en_base)
-    assert suyas["Frodo, Adventurous Hobbit"][0].dueno == "Yo"
+    assert suyas["Frodo, Adventurous Hobbit"][0].dueno == "Pepe"
 
 
 def test_importar_sideboard_y_considerando_con_otro_nombre_de_mazo(session):
@@ -175,22 +175,22 @@ def test_una_carta_que_ya_estaba_queda_en_los_dos_mazos(session):
     perdía que él también la necesitaba; ahora queda en los dos, y cada uno la
     pide hasta tenerla."""
     agregar_a_wishlist(session, "Assassin's Trophy", mazo="Mi mazo")
-    marcar_en_coleccion(session, "Yo", "Assassin's Trophy", True)
+    marcar_en_coleccion(session, "Pepe", "Assassin's Trophy", True)
 
     resultado = importar_a_wishlist(session, parsear_moxfield(MOXFIELD), dueno="Pedro")
 
     assert "Assassin's Trophy" in resultado.ya_estaban
     assert "Assassin's Trophy" not in resultado.agregadas
     trophy = {m.mazo: (m.dueno, m.pendiente) for m in membresias(session)["Assassin's Trophy"]}
-    assert trophy == {"Mi mazo": ("Yo", False), "Frodo and Sam": ("Pedro", True)}
-    # Yo ya la tengo, pero Pedro no: se sigue buscando.
+    assert trophy == {"Mi mazo": ("Pepe", False), "Frodo and Sam": ("Pedro", True)}
+    # Pepe ya la tiene, pero Pedro no: se sigue buscando.
     assert "Assassin's Trophy" in obtener_wishlist_activa(session)
 
 
 def test_avisa_las_que_tambien_le_faltan_a_otra_persona(session):
     agregar_a_wishlist(session, "Assassin's Trophy", mazo="Mi mazo")
     agregar_a_wishlist(session, "Sam, Loyal Attendant", mazo="Mi mazo")
-    marcar_en_coleccion(session, "Yo", "Sam, Loyal Attendant", True)
+    marcar_en_coleccion(session, "Pepe", "Sam, Loyal Attendant", True)
 
     resultado = importar_a_wishlist(session, parsear_moxfield(MOXFIELD), dueno="Pedro")
 

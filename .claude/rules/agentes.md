@@ -67,8 +67,9 @@ subagentes y los compañeros de un agent team, que heredan la configuración del
   `src/db/ejecuciones.py` sobre la base en solo lectura: la misma función del cerrojo, no una
   copia. En un worktree no aplica.
 * **`comando`** (Bash/PowerShell): `main.py` no corre fuera de producción (en un worktree le
-  pegaría a las tiendas reales), y en producción Alembic (`upgrade`/`downgrade`/`stamp`) o la
-  siembra no corren con una corrida viva. El directorio es el del `cd X &&` inicial si lo hay,
+  pegaría a las tiendas reales), y en producción Alembic (`upgrade`/`downgrade`/`stamp`), la
+  siembra o importar una colección (`importar_manabox.py --guardar`) no corren con una corrida
+  viva. El directorio es el del `cd X &&` inicial si lo hay,
   no solo el cwd de la sesión (un `cd <worktree> && uv run main.py` desde la principal se
   colaba); entiende rutas de Git Bash (`/c/...`).
   **Git que cambia archivos** (`merge`, `pull`, `checkout`, `switch`, `reset`, `rebase`,

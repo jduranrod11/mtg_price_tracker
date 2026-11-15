@@ -8,6 +8,10 @@ paths:
   - "src/db/modelos_catalogo.py"
   - "scripts/actualizar_catalogo.py"
   - "tests/test_catalogo_scryfall.py"
+  - "src/coleccion.py"
+  - "src/db/coleccion.py"
+  - "scripts/importar_manabox.py"
+  - "tests/test_coleccion.py"
 ---
 
 # Colección, mazos y constructor de Commander: el plan
@@ -35,7 +39,8 @@ tiendas". Ese es el diferencial, y el constructor lo usa como restricción de pr
   la carpeta. El flujo hay que hacerlo obvio (ver F2), porque el usuario no veía cómo pasar
   de escanear en ManaBox a tenerlo en el sistema.
 * **Dos colecciones por ahora: la del usuario y la de su novia**, con el modelo de dueño que
-  ya existe ("Yo" y una etiqueta). Separarlas cuesta poco y sirve: el constructor puede armar
+  ya existe: una etiqueta por persona, **"Pepe" y "Mari"** (el usuario era "Yo" hasta la
+  migración de la F2a). Separarlas cuesta poco y sirve: el constructor puede armar
   "con lo mío", "con lo de ella" o "con lo de los dos".
 * **EDHREC no entra al puntaje del constructor.** Su sinergia tiene un sesgo de
   retroalimentación: una carta que ya está en muchos mazos se recomienda, y por eso entra en
@@ -63,7 +68,7 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 | Fase | Qué | Estado |
 |---|---|---|
 | F1 | Catálogo local de Scryfall | **Hecha** (2026-11-15, ver *F1 hecha*) |
-| F2 | Colección de verdad + importar ManaBox | Pendiente, sigue a F1 |
+| F2 | Colección de verdad + importar ManaBox | **F2a hecha** (2026-11-15: copias, importador, Pepe y Mari); F2b pendiente (página *Colección*, subir el archivo, valorización en CLP) |
 | F3 | Mazos completos (100 cartas, comandante, costo de completar) | Pendiente |
 | F4 | Análisis de mazo y bracket con varias fuentes | Pendiente |
 | F5 | Constructor (optimización con restricciones) | Pendiente |
@@ -81,8 +86,10 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 * **F2. Colección.** Una fila por copia (impresión, cantidad, acabado, idioma, estado,
   carpeta, dueño), importador del CSV de ManaBox (subir el archivo en la app, y quizás el
   buzón de Gmail que ya usa WhatsApp, `correo_whatsapp.py`), página *Colección* y
-  **valorización en CLP** con los precios del tracker. `dim_coleccion` se migra: "ya la
-  tengo" pasa a ser "tiene al menos una copia".
+  **valorización en CLP** con los precios del tracker. El plan decía migrar `dim_coleccion` a
+  "tiene al menos una copia"; se decidió **mantener las dos** (F2a): la marca a mano sigue
+  sirviendo para lo que no se escanea, y "la tiene" es cualquiera de las dos. Si la F2b la
+  retira, se anota acá.
 * **F3. Mazos completos.** Comandante(s), las 100 con básicas y cantidades, estado "en
   diseño" / "armado". Moxfield y Archidekt importan todo. Por mazo: qué tienes, qué falta y
   cuánto cuesta completarlo; lo que falta va a la wishlist y el pipeline le busca precio.
@@ -150,6 +157,49 @@ archivo y no baja lo que no cambió (Scryfall los regenera una vez al día). Dec
 * **El número de coleccionista lleva estrella en las variantes** (`250★`, foil de 40K): es otra
   impresión, no la misma que `250`.
 
+## F2a hecha: la colección con copias y el importador de ManaBox (2026-11-15)
+
+`uv run scripts/importar_manabox.py <archivo.csv> --dueno Pepe|Mari [--lista X] [--guardar]`
+(sin `--guardar` es vista previa; `--resumen` muestra cada colección). El flujo para el
+usuario: en ManaBox, *Collection* (o una carpeta) → menú de arriba a la derecha → *Export* →
+CSV; el archivo al PC; importar.
+
+* **El CSV, medido con la exportación real del usuario** (588 filas, 653 copias): columnas
+  `Name, Set code, Set name, Collector number, Foil, Rarity, Quantity, ManaBox ID, Scryfall ID,
+  Purchase price, Misprint, Altered, Signed, Condition, Language, Proxy, Purchase price
+  currency, Added`. **No trae la carpeta**: la lista se llama como el archivo (o `--lista`).
+  `Foil` es `normal | foil | etched`; `Condition` fue `near_mint` en el 100%; el `ManaBox ID`
+  se repite entre acabados de la misma impresión (no es clave).
+* **El `Scryfall ID` es el de la impresión en inglés aunque la copia sea en español** (el
+  idioma va aparte): las 588 filas se resolvieron contra el catálogo local, sin red y sin
+  `/cards/collection`. Con el catálogo, nombre y set salen de Scryfall; sin él, del archivo.
+* **Un valor desconocido no se adivina**: un estado o acabado fuera de las tablas
+  (`ESTADOS`, `ACABADOS` en `src/coleccion.py`) deja la fila como error con su línea. Las de
+  escala europea de ManaBox (`excellent`, `good`) quedan así hasta ver una copia real.
+* **Una lista se reemplaza entera al volver a importarla** (ManaBox exporta una foto): lo que
+  ya no está, se va. Dos filas con la misma clave de `uq_copia` se suman (en el CSV real no
+  hay; si ManaBox separara copias que solo difieren en precio o fecha, no tumban la
+  importación). `Added` sin zona se toma como UTC.
+* **Lo importado apaga lo que los mazos de esa persona piden** (`quien_la_tiene`, ver
+  `catalogo.md`), en Python y en el SQL de la consulta de precios, con el mismo predicado
+  (`_COPIA_CUENTA`: no proxy y cantidad > 0).
+* **"Ya no le falta" no es "deja de buscarse"** (lo encontró `revisor-reglas`): una carta que
+  Pepe ya tiene puede seguir buscándose porque otra persona la pide, o puede no buscarse desde
+  antes porque estaba apagada a mano. El resultado las separa: `ya_no_le_faltan`,
+  `dejan_de_buscarse`, `siguen_buscandose` y, en la consola, las que ya estaban apagadas.
+  **Medido con el CSV real sobre una copia de producción** (0,6 s): 18 cartas de los mazos de
+  Pepe ya no le faltan (Ancient Tomb, Farewell, Enlightened Tutor, Urza's Saga...), pero
+  **ninguna deja de buscarse**: las 18 ya estaban apagadas a mano en la wishlist (el usuario las
+  había marcado antes de tener colección). La primera versión del informe decía "18 dejan de
+  buscarse", y estaba mal. El valor real aparece con lo que se escanee después: se apaga
+  solo, sin tocar la wishlist.
+* **La guardia bloquea `importar_manabox.py --guardar`** en producción con una corrida viva,
+  como la siembra; la vista previa pasa (hace rollback).
+* La app ve la importación al instante, aunque se haga por consola: su caché se invalida con
+  `PRAGMA data_version` (`src/api/cache.py`).
+* `dim_copia.scryfall_id` no es clave foránea (el catálogo vive en otro archivo): la copia
+  guarda nombre, set y número para mostrarse sola.
+
 ## Fuentes de datos y cómo se usan
 
 | Fuente | Para qué | Cómo |
@@ -176,9 +226,13 @@ acá y se pasan a `agentes.md` cuando se hacen.
 | Ruta | Rol |
 |---|---|
 | `src/mazos.py` | Importar un mazo de Moxfield o Archidekt (hoy, a la wishlist) |
-| `src/db/wishlist.py` | `dim_mazo`, `dim_mazo_carta` y `dim_coleccion` actuales |
+| `src/db/wishlist.py` | `dim_mazo`, `dim_mazo_carta`, `dim_coleccion` y `quien_la_tiene` (que también lee `dim_copia`) |
 | `src/catalogo_scryfall.py` | F1: bajar los archivos masivos de Scryfall y convertirlos en filas |
 | `src/db/modelos_catalogo.py` | F1: las tablas del catálogo, con su propia `Base` y `VERSION_ESQUEMA` |
 | `src/db/catalogo.py` | F1: el archivo `catalogo_scryfall.db`, su esquema, escrituras y consultas |
 | `scripts/actualizar_catalogo.py` | F1: la consola para actualizar o ver el catálogo |
 | `tests/test_catalogo_scryfall.py`, `tests/fixtures/scryfall/` | F1: con líneas reales de los archivos del 2026-11-15 |
+| `src/coleccion.py` | F2: leer el CSV de ManaBox, resolverlo contra el catálogo e importarlo |
+| `src/db/coleccion.py` | F2: `dim_copia`, reemplazar una lista y el resumen por dueño |
+| `scripts/importar_manabox.py` | F2: la consola para importar (con vista previa) o ver las colecciones |
+| `tests/test_coleccion.py`, `tests/fixtures/manabox/` | F2: 9 filas reales del CSV del usuario y sus líneas de Scryfall |

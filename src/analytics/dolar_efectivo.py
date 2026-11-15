@@ -262,13 +262,18 @@ def _construir_query_precios(
     Membresias AS (
         -- Cada carta en cada mazo (2026-11-08: una carta puede estar en varios, de
         -- varias personas). Pendiente: está en el mazo, el mazo está encendido y a
-        -- su dueño le falta (no está en su colección; una copia por persona).
-        -- Es la misma regla que `src.db.wishlist.se_busca`.
+        -- su dueño le falta: no la marcó a mano (`dim_coleccion`) ni tiene una copia
+        -- que no sea proxy (`dim_copia`, importada de ManaBox, 2026-11-15). Una copia
+        -- por persona. Es la misma regla que `src.db.wishlist.quien_la_tiene`/`se_busca`.
         SELECT
             mc.carta_nombre, mz.nombre AS mazo, mz.dueno, mc.en_mazo,
             CASE WHEN mc.en_mazo = 1 AND mz.activo = 1 AND NOT EXISTS (
                 SELECT 1 FROM dim_coleccion co
                 WHERE co.dueno = mz.dueno AND co.carta_nombre = mc.carta_nombre
+            ) AND NOT EXISTS (
+                SELECT 1 FROM dim_copia cp
+                WHERE cp.dueno = mz.dueno AND cp.carta_nombre = mc.carta_nombre
+                  AND cp.proxy = 0 AND cp.cantidad > 0
             ) THEN 1 ELSE 0 END AS pendiente
         FROM dim_mazo_carta mc
         JOIN dim_mazo mz ON mz.id = mc.mazo_id

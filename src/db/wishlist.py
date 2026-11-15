@@ -10,7 +10,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from src.db.models import Coleccion, Mazo, MazoCarta, Wishlist
+from src.db.models import Coleccion, Copia, Mazo, MazoCarta, Wishlist
 from src.utils.logger import get_logger
 from src.utils.tokens import nombre_canonico_token
 
@@ -23,8 +23,9 @@ TIPO_TOKEN = "token"
 TIPOS = (TIPO_CARTA, TIPO_TOKEN)
 
 # De quién es un mazo si no se dice: la app no tiene cuentas, el dueño es una
-# etiqueta ("Yo", "Pedro"). Lo usan la migración del 2026-11-08 y las altas.
-DUENO_POR_DEFECTO = "Yo"
+# etiqueta ("Pepe", "Mari"). Era "Yo" hasta el 2026-11-15, cuando el usuario puso
+# nombre a las dos colecciones (la suya y la de su novia, `coleccion-mazos.md`).
+DUENO_POR_DEFECTO = "Pepe"
 # Cómo se muestran los mazos de una carta en una sola columna.
 SEPARADOR_MAZOS = " · "
 
@@ -54,15 +55,35 @@ class MembresiaCarta:
         return self.en_mazo and self.mazo_activo and self.falta
 
 
+# Qué copia cuenta como "la tiene": la misma condición acá, en `marcar_en_coleccion` y en
+# el CTE `Membresias` de la consulta de precios (`dolar_efectivo.py`).
+_COPIA_CUENTA = (Copia.proxy.is_(False), Copia.cantidad > 0)
+
+
+def quien_la_tiene(session: Session) -> Set[Tuple[str, str]]:
+    """`{(dueño, carta)}`: lo que cada persona ya tiene.
+
+    Dos fuentes (2026-11-15): la marca a mano de `dim_coleccion` y las copias
+    importadas de ManaBox (`dim_copia`). Un proxy no cuenta: tener la impresión
+    de mentira no apaga las ganas de comprar la de verdad.
+    """
+    marcadas = set(session.execute(select(Coleccion.dueno, Coleccion.carta_nombre)).all())
+    copias = set(session.execute(
+        select(Copia.dueno, Copia.carta_nombre).where(*_COPIA_CUENTA).distinct()
+    ).all())
+    return {(dueno, carta) for dueno, carta in marcadas | copias}
+
+
 def membresias(session: Session) -> Dict[str, List[MembresiaCarta]]:
     """`{carta: [sus mazos]}`, con lo que cada mazo dice de ella.
 
     Una carta está **pendiente** para una persona si está en algún mazo
-    encendido suyo y no está en su colección: una copia alcanza para todos sus
-    mazos (2026-11-08). Las tablas son chicas (cientos de filas): se resuelve
-    en Python, donde se puede probar, y la consulta de precios lo repite en SQL.
+    encendido suyo y no la tiene (`quien_la_tiene`): una copia alcanza para
+    todos sus mazos (2026-11-08). Las tablas son chicas (cientos de filas): se
+    resuelve en Python, donde se puede probar, y la consulta de precios lo
+    repite en SQL.
     """
-    coleccion = set(session.execute(select(Coleccion.dueno, Coleccion.carta_nombre)).all())
+    coleccion = quien_la_tiene(session)
     filas = session.execute(
         select(MazoCarta.carta_nombre, Mazo.nombre, Mazo.dueno, MazoCarta.en_mazo, Mazo.activo)
         .join(Mazo, Mazo.id == MazoCarta.mazo_id)
@@ -292,6 +313,12 @@ def marcar_en_coleccion(session: Session, dueno: str, carta_nombre: str, la_tien
     fila = session.execute(
         select(Coleccion).where(Coleccion.dueno == dueno, Coleccion.carta_nombre == carta_nombre)
     ).scalar_one_or_none()
+    if not la_tiene and session.execute(
+        select(Copia.id).where(Copia.dueno == dueno, Copia.carta_nombre == carta_nombre, *_COPIA_CUENTA)
+    ).first():
+        # Quitarle la marca no cambiaría nada: la sigue teniendo por su colección importada.
+        raise ValueError(f"{dueno} tiene '{carta_nombre}' en su colección importada de ManaBox: "
+                         "se quita volviendo a importarla sin esa carta.")
     if la_tiene and fila is None:
         session.add(Coleccion(dueno=dueno, carta_nombre=carta_nombre))
     elif not la_tiene and fila is not None:
@@ -304,9 +331,9 @@ def marcar_en_coleccion(session: Session, dueno: str, carta_nombre: str, la_tien
 
 
 def coleccion_de(session: Session) -> Dict[str, Set[str]]:
-    """`{carta: dueños que ya la tienen}`."""
+    """`{carta: dueños que ya la tienen}`, a mano o con una copia importada."""
     resultado: Dict[str, Set[str]] = {}
-    for dueno, carta in session.execute(select(Coleccion.dueno, Coleccion.carta_nombre)).all():
+    for dueno, carta in quien_la_tiene(session):
         resultado.setdefault(carta, set()).add(dueno)
     return resultado
 
@@ -398,7 +425,9 @@ def listar_mazos(session: Session) -> List[Dict[str, Any]]:
 
 def listar_duenos(session: Session) -> List[str]:
     """Las personas con algún mazo o alguna carta en su colección; el dueño por defecto primero."""
-    duenos = set(session.execute(select(Mazo.dueno)).scalars()) | set(session.execute(select(Coleccion.dueno)).scalars())
+    duenos = (set(session.execute(select(Mazo.dueno)).scalars())
+              | set(session.execute(select(Coleccion.dueno)).scalars())
+              | set(session.execute(select(Copia.dueno)).scalars()))
     duenos.add(DUENO_POR_DEFECTO)
     return sorted(duenos, key=lambda d: (d != DUENO_POR_DEFECTO, d.lower()))
 

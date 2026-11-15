@@ -32,7 +32,7 @@ uv run main.py --forzar               # Corre aunque haya una corrida `en_curso`
 uv run scripts/buscar_carta.py "Dwight Schrute, Hay King"  # Una carta en todas las tiendas, sin wishlist ni base
 uv run scripts/bot_telegram.py --instalar  # Bot que busca la carta que se le escribe (--estado, --quitar)
 uv run scripts/publicar_movil.py      # Publica a mano la foto para el móvil (--compilar, --local)
-uv run scripts/importar_whatsapp.py   # Importa los chats de chats_whatsapp/ (--estado, --sin-bajar)
+uv run scripts/importar_whatsapp.py   # Importa los chats de chats_whatsapp/ (--estado, --sin-bajar); importar_manabox.py: la colección
 uv run scripts/sondear_set.py mbc     # Un set entero en todas las tiendas, sin wishlist ni base (--comparar, --solo-sistema)
 uv run scripts/respaldar_base.py      # Respaldo de la base ahora (--listar, --revisar-indices); cada corrida ya respalda sola
 ```

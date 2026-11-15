@@ -34,12 +34,21 @@ también las necesitaba. El modelo separa tres cosas:
 
 | Tabla | Dice |
 |---|---|
-| `dim_mazo` | El mazo: nombre (único), **dueño** (una etiqueta, "Yo" por defecto; la app no tiene cuentas), `fuente_url` de Moxfield/Archidekt e interruptor |
+| `dim_mazo` | El mazo: nombre (único), **dueño** (una etiqueta, "Pepe" por defecto; la app no tiene cuentas), `fuente_url` de Moxfield/Archidekt e interruptor |
 | `dim_mazo_carta` | Qué cartas trae cada mazo, con su sección; `en_mazo` falso es "salió del mazo" |
-| `dim_coleccion` | Qué cartas ya tiene cada persona: el "ya la compré" |
+| `dim_coleccion` | Qué cartas ya tiene cada persona, marcado a mano: el "ya la compré" |
+| `dim_copia` | Lo que cada persona tiene de verdad, importado de ManaBox (2026-11-15, `coleccion-mazos.md`) |
 
-* **Una carta está pendiente para una persona** si está en algún mazo encendido suyo y no está
-  en su colección. **Se busca** (`se_busca`) si su interruptor está encendido y está pendiente
+* **Los dueños son "Pepe" y "Mari"** (el usuario y su novia, 2026-11-15). Hasta ese día el
+  usuario era "Yo": la migración `c3f9a7d2e418` pasó a "Pepe" sus 13 mazos y sus 173 cartas de
+  la colección. El `server_default` de `dim_mazo.dueno` sigue en 'Yo' (cambiarlo reconstruye la
+  tabla, y `dim_mazo_carta` le apunta con ON DELETE CASCADE); el ORM manda siempre el valor.
+* **Una persona "la tiene"** (`quien_la_tiene`) si la marcó a mano (`dim_coleccion`) **o** tiene
+  una copia importada que no sea proxy (`dim_copia`). Lo importado de ManaBox apaga solo lo que
+  sus mazos piden; quitarle a mano la marca a una carta que trae su colección importada da error
+  (se quita volviendo a importar la lista sin ella).
+* **Una carta está pendiente para una persona** si está en algún mazo encendido suyo y no la
+  tiene. **Se busca** (`se_busca`) si su interruptor está encendido y está pendiente
   para alguien; una carta sin mazos (suelta) o un token depende solo de su interruptor, y una
   que salió de todos sus mazos ya no la pide nadie. La consulta de precios repite la regla en
   SQL (`Membresias` / `MazosPorCarta`): las dos tienen que coincidir.
@@ -231,7 +240,7 @@ completo* de Administración deja elegir. Reglas que conviene no deshacer:
 
 | Ruta | Rol |
 |---|---|
-| `src/db/wishlist.py` | Catálogo objetivo: `dim_wishlist`, los mazos (`dim_mazo`, `dim_mazo_carta`), la colección de cada persona (`dim_coleccion`) y la regla de qué se busca (`se_busca`) |
+| `src/db/wishlist.py` | Catálogo objetivo: `dim_wishlist`, los mazos (`dim_mazo`, `dim_mazo_carta`), la colección de cada persona (`dim_coleccion`, y `dim_copia` vía `quien_la_tiene`) y la regla de qué se busca (`se_busca`) |
 | `scripts/sembrar_catalogo.py` | Siembra inicial de wishlist, tiendas y tasa (idempotente) |
 | `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones |
 | `src/identidad_tokens.py` | Quién es cada token según Scryfall y en qué impresiones existe |

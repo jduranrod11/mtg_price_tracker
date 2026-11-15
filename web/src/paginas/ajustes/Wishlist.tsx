@@ -135,7 +135,7 @@ function Alta({ mazos, duenos }: { mazos: string[]; duenos: string[] }) {
             <datalist id="mazos-conocidos">{mazos.map((m) => <option key={m} value={m} />)}</datalist>
             <input
               value={dueno} onChange={(e) => setDueno(e.target.value)} list="duenos-alta" aria-label="Dueño"
-              placeholder="Dueño de un mazo nuevo (Yo)" className={`${claseEntrada} w-44`} disabled={!mazo.trim()}
+              placeholder="Dueño de un mazo nuevo (Pepe)" className={`${claseEntrada} w-44`} disabled={!mazo.trim()}
             />
             <Personas duenos={duenos} id="duenos-alta" />
           </>
@@ -228,7 +228,7 @@ function ImportarMazo({ abierto, alCerrar, duenos }: { abierto: boolean; alCerra
               <label className="block">
                 <span className="text-xs text-tenue">De quién es</span>
                 <input
-                  value={dueno} onChange={(e) => setDueno(e.target.value)} list="duenos-importar" placeholder="Yo"
+                  value={dueno} onChange={(e) => setDueno(e.target.value)} list="duenos-importar" placeholder="Pepe"
                   aria-label="Dueño del mazo" className={`${claseEntrada} w-full`}
                 />
                 <Personas duenos={duenos} id="duenos-importar" />
