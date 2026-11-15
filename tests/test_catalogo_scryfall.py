@@ -110,7 +110,7 @@ def test_carga_completa_del_fixture(sesion: Session) -> None:
     resumen = _cargar_todo(sesion)
     assert resumen["oracle_cards"] == {"cartas": 11}
     # 8 Sol Ring de 40K y Farewell; la reversible y Lightning Bolt no tienen carta en el fixture.
-    assert resumen["default_cards"] == {"impresiones": 9, "impresiones_sin_carta": 2}
+    assert resumen["default_cards"] == {"impresiones": 9, "impresiones_sin_carta": 2, "digitales": 0}
     assert resumen["oracle_tags"]["etiquetas"] == 5
     assert db_catalogo.version_cargada(sesion, "oracle_cards") == "2026-11-15T10:00:00+00:00"
     # Ninguna relación apunta a una carta fuera del catálogo.
@@ -305,3 +305,17 @@ def test_un_esquema_viejo_con_una_tabla_que_ya_no_existe_tambien_se_reconstruye(
     assert db_catalogo.asegurar_esquema(motor) is True
     assert "vieja" not in inspect(motor).get_table_names()
     assert db_catalogo.esquema_vigente(motor) is True
+
+
+def test_las_impresiones_solo_digitales_no_entran_y_las_viejas_se_borran(sesion: Session) -> None:
+    # Damn de Arena Anthology 2 (línea real de Scryfall, `digital: true`): la carta suelta
+    # de la F3 la ofrecía, y no existe en papel.
+    cs.cargar_archivo(sesion, "oracle_cards", FIXTURES.parent / "manabox" / "oracle_cards.jsonl", "v1")
+    [digital] = _objetos("default_cards_digital.jsonl")
+    db_catalogo.guardar_impresiones(sesion, [cs.fila_impresion(digital)])  # lo que dejó una carga de antes
+    assert db_catalogo.impresion_por_id(sesion, digital["id"]) is not None
+
+    resumen = cs.cargar_archivo(sesion, "default_cards", FIXTURES / "default_cards_digital.jsonl", "v2")
+
+    assert resumen == {"impresiones": 0, "impresiones_sin_carta": 0, "digitales": 1}
+    assert db_catalogo.impresion_por_id(sesion, digital["id"]) is None

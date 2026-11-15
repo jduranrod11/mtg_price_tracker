@@ -138,5 +138,39 @@ def test_volver_a_importar_un_mazo_de_antes_de_la_f3(base, entorno, catalogo, mo
         detalle = cliente.get(f"/api/mazos/{mazo_id}").json()
 
     assert sin_url.status_code == 422
-    assert hecho["mazo"] == SHEOLDRED and hecho["entradas"] == 7  # el nombre y el dueño se conservan
+    assert (hecho["mazo"], hecho["dueno"]) == (SHEOLDRED, "Pepe") and hecho["entradas"] == 7  # se conservan
     assert detalle["sin_lista"] is False and detalle["cartas"] == 35 and detalle["identidad"] == "W"
+
+
+def test_volver_a_importar_respeta_las_secciones_con_que_se_importo(base, entorno, catalogo,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from src.api.rutas import mazos as ruta_mazos
+    from src.db.wishlist import membresias
+    from src.mazos import parsear_moxfield
+
+    descargado = parsear_moxfield(json.loads((MOXFIELD / "mazo_priest.json").read_text(encoding="utf-8")))
+    descargado.url = "https://moxfield.com/decks/J66hAYatT3yGS_koIQXXEw"
+    monkeypatch.setattr(ruta_mazos, "descargar_mazo", lambda url: descargado)
+    _, Sesion, _ = base
+    with Sesion() as sesion:
+        importar_a_wishlist(sesion, descargado, ("comandante", "mainboard", "sideboard"), dueno="Pepe")
+    with _cliente(base, entorno) as cliente:
+        mazo_id = next(m["id"] for m in cliente.get("/api/mazos").json()["mazos"] if m["nombre"] == descargado.nombre)
+        hecho = cliente.post(f"/api/mazos/{mazo_id}/reimportar").json()
+        sin_previa = cliente.post(f"/api/mazos/{mazo_id}/armado", json={"armado": False, "guardar": False})
+    # Con las secciones por defecto, la del sideboard pasaba a "salió del mazo" y dejaba de buscarse.
+    assert hecho["salieron"] == []
+    with Sesion() as sesion:
+        assert any(m.en_mazo for m in membresias(sesion)["Crashing Drawbridge"])
+    assert sin_previa.status_code == 422
+
+
+def test_la_carta_suelta_no_acepta_un_acabado_que_esa_impresion_no_tiene(base, entorno, catalogo) -> None:
+    with _cliente(base, entorno) as cliente:
+        impresiones = cliente.get("/api/coleccion/impresiones", params={"nombre": "Sol Ring"}).json()["impresiones"]
+        sin_etched = next(i for i in impresiones if "etched" not in i["acabados"])
+        respuesta = cliente.post("/api/coleccion/carta", json={"dueno": "Pepe", "scryfall_id": sin_etched["scryfall_id"],
+                                                               "acabado": "etched", "cantidad": 1})
+    assert respuesta.status_code == 422 and "no existe en etched" in respuesta.json()["detail"]

@@ -19,7 +19,8 @@ from src.coleccion import ORIGEN_MAZO, armar_mazo, desarmar_mazo
 from src.db import catalogo as db_catalogo
 from src.db import mazos as db_mazos
 from src.db.models import Base, Copia, Mazo
-from src.db.wishlist import membresias
+from src.db import coleccion as db_coleccion
+from src.db.wishlist import cambiar_dueno_mazo, membresias
 from src.mazos import COMANDANTE, MAINBOARD, importar_a_wishlist, parsear_moxfield
 
 FIXTURES = Path(__file__).parent / "fixtures" / "moxfield"
@@ -128,3 +129,38 @@ def test_sin_impresion_en_la_fuente_se_usa_set_y_numero_o_la_carta(catalogo: Ses
     impresion, carta, como = db_catalogo.resolver_impresion(catalogo, "Shadowspear")
     assert como == "carta" and carta.nombre == "Shadowspear" and impresion is not None
     assert db_catalogo.resolver_impresion(catalogo, "No Existe") == (None, None, "")
+
+
+# --- Lo que destapó revisor-reglas: un mazo armado que cambia de dueño o de nombre ----------
+
+def _listas(sesion: Session) -> set:
+    return {(c.dueno, c.origen, c.lista) for c in sesion.query(Copia)}
+
+
+def test_un_mazo_armado_que_cambia_de_dueno_se_lleva_sus_copias(sesion: Session, catalogo: Session) -> None:
+    mazo_id = _importar(sesion)
+    armar_mazo(sesion, mazo_id, catalogo)
+    cambiar_dueno_mazo(sesion, NOMBRE, "Mari")
+    # Antes quedaban con Pepe: desarmar no las encontraba y seguían apagando la wishlist de Pepe.
+    assert _listas(sesion) == {("Mari", ORIGEN_MAZO, NOMBRE)}
+    assert desarmar_mazo(sesion, mazo_id) == 7 and sesion.query(Copia).count() == 0
+
+
+def test_un_mazo_armado_renombrado_al_reimportarlo_se_lleva_sus_copias(sesion: Session, catalogo: Session) -> None:
+    descargado = parsear_moxfield(DATOS)
+    descargado.url = "https://moxfield.com/decks/J66hAYatT3yGS_koIQXXEw"
+    importar_a_wishlist(sesion, descargado, dueno="Pepe")
+    mazo_id = sesion.query(Mazo).filter_by(nombre=NOMBRE).one().id
+    armar_mazo(sesion, mazo_id, catalogo)
+
+    importar_a_wishlist(sesion, descargado, nombre_mazo="Ekthi", dueno="Pepe")
+
+    assert sesion.get(Mazo, mazo_id).nombre == "Ekthi"
+    assert _listas(sesion) == {("Pepe", ORIGEN_MAZO, "Ekthi")}
+
+
+def test_sacar_la_lista_de_un_mazo_desde_la_coleccion_lo_desarma(sesion: Session, catalogo: Session) -> None:
+    mazo_id = _importar(sesion)
+    armar_mazo(sesion, mazo_id, catalogo)
+    db_coleccion.borrar_lista(sesion, "Pepe", ORIGEN_MAZO, NOMBRE)
+    assert sesion.get(Mazo, mazo_id).armado_utc is None

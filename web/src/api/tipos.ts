@@ -627,8 +627,8 @@ export interface ResumenMazo {
   /** Cuándo se marcó como armado; null es "en diseño". */
   armado: string | null
   comandantes: string[]
-  /** WUBRG de los comandantes, según el catálogo. */
-  identidad: string
+  /** WUBRG de los comandantes, según el catálogo; null es "no se sabe" (sin catálogo o sin comandante). */
+  identidad: string | null
   cartas: number
   distintas: number
   faltan: number
@@ -678,4 +678,15 @@ export interface ImpresionCatalogo {
   acabados: string[]
   idioma: string
   lanzada: string | null
+}
+
+/** Lo que cambió al volver a importar un mazo desde su fuente (`importar_a_wishlist`). */
+export interface ResultadoReimportacion {
+  mazo: string
+  dueno: string
+  agregadas: string[]
+  salieron: string[]
+  volvieron: string[]
+  compartidas: string[]
+  entradas: number
 }

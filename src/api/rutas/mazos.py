@@ -7,7 +7,7 @@ La lógica vive en `src/coleccion.py` (armar), `src/analytics/costo_mazo.py` (el
 wishlist (encender, apagar, dueño, borrar) sigue en *Ajustes* (`ajustes.py`).
 """
 from dataclasses import asdict
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -22,18 +22,28 @@ from src.db import catalogo as db_catalogo
 from src.db import mazos as db_mazos
 from src.db.models import Mazo
 from src.db.wishlist import quien_la_tiene
-from src.mazos import MazoEnConflicto, MazoNoDisponible, descargar_mazo, es_tierra_basica, importar_a_wishlist
+from src.mazos import (
+    SECCIONES_POR_DEFECTO,
+    MazoEnConflicto,
+    MazoNoDisponible,
+    descargar_mazo,
+    es_tierra_basica,
+    importar_a_wishlist,
+)
 
 router = APIRouter(prefix="/api/mazos", tags=["mazos"])
 
 _ORDEN_COLORES = "WUBRG"
 
 
-def _identidad(nombres: List[str]) -> str:
-    """La identidad de color de los comandantes, según el catálogo ("" si no está cargado)."""
-    sesion = db_catalogo.sesion_si_hay_catalogo()
+def _identidad(nombres: List[str]) -> Optional[str]:
+    """La identidad de color de los comandantes, según el catálogo.
+
+    `None` es "no se sabe" (sin catálogo, o sin comandante): "" sería incoloro, y no lo es.
+    """
+    sesion = db_catalogo.sesion_si_hay_catalogo() if nombres else None
     if sesion is None:
-        return ""
+        return None
     try:
         colores = set()
         for nombre in nombres:
@@ -101,10 +111,12 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     ]
     tasa = cache.tasa()
     costo = costo_de_completar(faltantes, cache.snapshot(), tasa, cargar_indice())
-    precios = {c["carta_nombre"]: c for c in costo["cartas"]}
+    # Por entrada: la misma carta en dos impresiones tiene dos referencias de Card Kingdom.
+    precios = {(c["carta_nombre"], c["scryfall_id"], c["acabado"]): c for c in costo["cartas"]}
     for fila in lista:
-        precio = precios.get(fila["carta_nombre"]) if not fila["la_tiene"] else None
-        fila["precio_clp"] = precio["precio_clp"] if precio else None
+        precio = precios.get((fila["carta_nombre"], fila["scryfall_id"], fila["acabado"])) if not fila["la_tiene"] else None
+        # Lo que cuesta completar esa fila: el precio de una copia por las que faltan.
+        fila["precio_clp"] = precio["precio_clp"] * fila["cantidad"] if precio and precio["precio_clp"] is not None else None
         fila["origen_precio"] = precio["origen_precio"] if precio else None
         fila["tienda"] = precio["tienda"] if precio else None
     return valor_json({**resumen, "tasa": tasa, "costo": {k: v for k, v in costo.items() if k != "cartas"},
@@ -121,7 +133,11 @@ def cambiar_armado(mazo_id: int, pedido: Armado, cache: CacheDatos = Depends(obt
     """Marca el mazo como armado (sus cartas pasan a la colección del dueño) o lo vuelve a diseño.
 
     Con `armado` y sin `guardar` es la vista previa: dice qué entraría, sin escribir nada.
+    Volver a "en diseño" no tiene vista previa (el front lo confirma), así que sin
+    `guardar` se rechaza en vez de borrar.
     """
+    if not pedido.armado and not pedido.guardar:
+        raise HTTPException(status_code=422, detail="Volver a en diseño no tiene vista previa: manda guardar=true.")
     sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
     try:
         with cache.sesiones() as sesion:
@@ -146,9 +162,9 @@ def reimportar(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict
     """Vuelve a bajar el mazo de su URL (Moxfield, Archidekt) y lo sincroniza.
 
     Para los mazos de antes de la F3, que no tienen su lista completa, y para traer los
-    cambios de Moxfield. Usa las secciones por defecto (comandante y principal), las mismas
-    que propone el importador de *Ajustes*. Un mazo armado no cambia su colección: es una
-    foto hasta que se vuelva a armar.
+    cambios de Moxfield. Usa las secciones con que se importó (más comandante y principal):
+    si no, lo que se trajo del sideboard pasaba a "salió del mazo" y dejaba de buscarse. Un
+    mazo armado no cambia su colección: es una foto hasta que se vuelva a armar.
     """
     with cache.sesiones() as sesion:
         try:
@@ -156,6 +172,7 @@ def reimportar(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict
         except ValueError as e:
             raise HTTPException(status_code=404, detail=str(e))
         nombre, dueno, url = mazo.nombre, mazo.dueno, mazo.fuente_url
+        secciones = set(SECCIONES_POR_DEFECTO) | db_mazos.secciones_de(sesion, mazo_id)
     if not url:
         raise HTTPException(status_code=422, detail="Este mazo no tiene URL de origen: impórtalo de nuevo desde Ajustes.")
     try:
@@ -164,7 +181,7 @@ def reimportar(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict
         raise HTTPException(status_code=502, detail=str(e))
     with cache.sesiones() as sesion:
         try:
-            resultado = importar_a_wishlist(sesion, descargado, nombre_mazo=nombre, dueno=dueno)
+            resultado = importar_a_wishlist(sesion, descargado, secciones, nombre_mazo=nombre, dueno=dueno)
         except MazoEnConflicto as e:
             raise HTTPException(status_code=409, detail=str(e))
     cache.invalidar()

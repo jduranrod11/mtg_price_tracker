@@ -10,10 +10,12 @@ El CSV llega como texto en un JSON, no como archivo multipart: el front lo lee c
 `File.text()`, pesa ~100 KB para 600 filas, y así no hace falta una dependencia nueva
 para formularios.
 """
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from src.analytics.valor_coleccion import cargar_indice, resumir, valorizar
 from src.api.cache import CacheDatos
@@ -100,7 +102,7 @@ def borrar_lista(pedido: ListaABorrar, cache: CacheDatos = Depends(obtener_cache
 
 # --- Una carta suelta (F3) ------------------------------------------------------------
 
-def _catalogo_o_409():
+def _catalogo_o_409() -> Session:
     sesion = db_catalogo.sesion_si_hay_catalogo()
     if sesion is None:
         raise HTTPException(status_code=409,
@@ -149,6 +151,11 @@ def agregar_carta(pedido: CartaSuelta, cache: CacheDatos = Depends(obtener_cache
         impresion = db_catalogo.impresion_por_id(sesion_catalogo, pedido.scryfall_id)
         if impresion is None:
             raise HTTPException(status_code=404, detail="Esa impresión no está en el catálogo de Scryfall.")
+        acabados = [a for a in impresion.acabados.split(",") if a]
+        if acabados and pedido.acabado not in acabados:
+            raise HTTPException(status_code=422, detail=(
+                f"{impresion.set_code.upper()} #{impresion.numero} no existe en {pedido.acabado}: "
+                f"solo en {', '.join(acabados)}."))
         carta = sesion_catalogo.get(CartaOracle, impresion.oracle_id)
         copia = {
             "scryfall_id": impresion.scryfall_id, "oracle_id": impresion.oracle_id,
@@ -156,7 +163,7 @@ def agregar_carta(pedido: CartaSuelta, cache: CacheDatos = Depends(obtener_cache
             "set_nombre": impresion.set_nombre, "numero": impresion.numero, "acabado": pedido.acabado,
             "idioma": pedido.idioma.lower(), "estado": pedido.estado, "cantidad": pedido.cantidad,
             "proxy": False, "firmada": False, "alterada": False, "mal_impresa": False,
-            "precio_compra": None, "moneda_compra": None, "agregada_utc": None,
+            "precio_compra": None, "moneda_compra": None, "agregada_utc": datetime.now(timezone.utc),
         }
     finally:
         sesion_catalogo.close()

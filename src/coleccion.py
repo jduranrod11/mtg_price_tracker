@@ -25,6 +25,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session
 
 from src.db import coleccion as db_coleccion
+from src.mazos import COMANDANTE, MAINBOARD
 from src.db import mazos as db_mazos
 from src.db import catalogo as db_catalogo
 from src.db.modelos_catalogo import CartaOracle
@@ -246,9 +247,9 @@ def _reemplazar_y_contar(
 
 # --- Un mazo armado pasa a la colección (F3) -------------------------------------------
 
-ORIGEN_MAZO = "mazo"
+ORIGEN_MAZO = db_coleccion.ORIGEN_MAZO
 # Lo que se juega: el sideboard y las "considerando" no son cartas que el mazo tenga.
-SECCIONES_ARMADAS = ("comandante", "mainboard")
+SECCIONES_ARMADAS = (COMANDANTE, MAINBOARD)
 
 
 def armar_mazo(
@@ -309,7 +310,7 @@ def armar_mazo(
         else:
             juntas[clave] = copia
     if guardar:
-        mazo.armado_utc = datetime.now(timezone.utc)
+        db_mazos.marcar_armado(session, mazo_id, datetime.now(timezone.utc))
     return _reemplazar_y_contar(session, mazo.dueno, ORIGEN_MAZO, mazo.nombre, list(juntas.values()),
                                 errores, sin_impresion, guardar)
 
@@ -317,5 +318,8 @@ def armar_mazo(
 def desarmar_mazo(session: Session, mazo_id: int) -> int:
     """Vuelve el mazo a "en diseño" y saca sus copias de la colección. Devuelve cuántas filas sacó."""
     mazo = db_mazos.obtener_mazo(session, mazo_id)
-    mazo.armado_utc = None
-    return db_coleccion.borrar_lista(session, mazo.dueno, ORIGEN_MAZO, mazo.nombre)
+    db_mazos.marcar_armado(session, mazo_id, None)
+    # `borrar_lista` hace el commit de las dos cosas juntas.
+    sacadas = db_coleccion.borrar_lista(session, mazo.dueno, ORIGEN_MAZO, mazo.nombre)
+    logger.info(f"Mazo '{mazo.nombre}' vuelve a en diseño: {sacadas} fila(s) salen de la colección de {mazo.dueno}.")
+    return sacadas

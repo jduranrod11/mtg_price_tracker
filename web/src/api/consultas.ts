@@ -7,32 +7,33 @@ import { useEffect, useRef } from 'react'
 
 import { api, construirConsulta } from './cliente'
 import type {
+  AlcanceWhatsapp,
   AvanceCorrida,
   AvanceSondeo,
   Busqueda,
+  Carrito,
+  Coleccion,
   Comparacion,
+  DetalleMazo,
   DetalleSondeo,
   EntradaHistorial,
-  Carrito,
   Estado,
   Evolucion,
+  ImpresionCatalogo,
   OfertasCarta,
-  PuntoSerie,
-  ResumenCarta,
-  Salud,
   Optimizacion,
   ParametrosCarrito,
+  PuntoSerie,
   Renovacion,
+  ResultadoArmado,
+  ResultadoImportacion,
+  ResultadoReimportacion,
+  ResumenCarta,
+  ResumenMazo,
+  Salud,
   SetsSondeados,
   Tienda,
   Whatsapp,
-  AlcanceWhatsapp,
-  Coleccion,
-  ResultadoImportacion,
-  ResumenMazo,
-  DetalleMazo,
-  ResultadoArmado,
-  ImpresionCatalogo,
 } from './tipos'
 
 export const claves = {
@@ -427,7 +428,10 @@ export function useBorrarLista() {
   return useMutation({
     mutationFn: (pedido: { dueno: string; lista: string; origen: string }) =>
       api.post<{ borradas: number }>('/api/coleccion/borrar-lista', pedido),
-    onSuccess: () => cliente.invalidateQueries({ queryKey: ['coleccion'] }),
+    // Sacar la lista de un mazo armado lo desarma, y lo que deja de tener vuelve al carrito.
+    onSuccess: () => {
+      for (const clave of ['coleccion', 'mazos', 'mazo', 'carrito']) cliente.invalidateQueries({ queryKey: [clave] })
+    },
   })
 }
 
@@ -467,7 +471,7 @@ export function useArmarMazo(id: number) {
 export function useReimportarMazo(id: number) {
   const invalidar = useInvalidarMazos()
   return useMutation({
-    mutationFn: () => api.post<{ mazo: string; entradas: number }>(`/api/mazos/${id}/reimportar`),
+    mutationFn: () => api.post<ResultadoReimportacion>(`/api/mazos/${id}/reimportar`),
     onSuccess: invalidar,
   })
 }

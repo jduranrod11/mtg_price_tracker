@@ -120,11 +120,12 @@ describe('Colección', () => {
     expect(screen.getByLabelText('Acabado')).toHaveValue('foil')
     fireEvent.change(screen.getByLabelText('Impresión'), { target: { value: impresiones[1].scryfall_id } })
     fireEvent.change(screen.getByLabelText('Acabado'), { target: { value: 'etched' } })
+    fireEvent.change(screen.getByLabelText('Idioma'), { target: { value: 'es' } })
     fireEvent.change(screen.getByLabelText('Cantidad'), { target: { value: '2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Agregar a la colección de Pepe' }))
 
     expect(await screen.findByText('Damn: 2 en la lista «Sueltas» de Pepe.')).toBeInTheDocument()
     const [post] = fetchFalso.mock.calls.filter(([, o]) => o?.method === 'POST').map(([, o]) => JSON.parse(String(o?.body)))
-    expect(post).toEqual({ dueno: 'Pepe', scryfall_id: impresiones[1].scryfall_id, acabado: 'etched', idioma: 'en', estado: 'NM', cantidad: 2 })
+    expect(post).toEqual({ dueno: 'Pepe', scryfall_id: impresiones[1].scryfall_id, acabado: 'etched', idioma: 'es', estado: 'NM', cantidad: 2 })
   })
 })

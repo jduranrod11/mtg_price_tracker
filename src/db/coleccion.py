@@ -8,10 +8,16 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from src.db.models import Copia
+from src.db.models import Copia, Mazo
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+# La lista de un mazo armado se llama como el mazo (F3, `armar_mazo` en `src/coleccion.py`).
+ORIGEN_MAZO = "mazo"
 
 # Lo que distingue a una copia de otra dentro de una lista (`uq_copia` sin el dueño,
 # el origen y la lista, que son fijos al importar).
@@ -81,7 +87,28 @@ def borrar_lista(session: Session, dueno: str, origen: str, lista: str) -> int:
     resultado = session.execute(
         delete(Copia).where(Copia.dueno == dueno, Copia.origen == origen, Copia.lista == lista)
     )
+    if origen == ORIGEN_MAZO:
+        # Sin sus copias, el mazo ya no está armado: si no, diría "armado" con la colección vacía.
+        session.execute(update(Mazo).where(Mazo.nombre == lista, Mazo.dueno == dueno).values(armado_utc=None))
     session.commit()
+    return resultado.rowcount
+
+
+def mover_lista(session: Session, origen: str, dueno: str, lista: str, dueno_nuevo: str, lista_nueva: str) -> int:
+    """Pasa una lista a otro dueño o a otro nombre. Devuelve cuántas filas movió.
+
+    Para un mazo armado que cambia de dueño o de nombre: si no, sus copias quedaban
+    descolgadas (desarmarlo no las encontraba y seguían apagando la wishlist de la otra
+    persona). Lo que hubiera con el nombre de destino es un resto viejo y se reemplaza.
+    No hace commit: va con el cambio del mazo.
+    """
+    if (dueno, lista) == (dueno_nuevo, lista_nueva):
+        return 0
+    session.execute(delete(Copia).where(Copia.dueno == dueno_nuevo, Copia.origen == origen, Copia.lista == lista_nueva))
+    resultado = session.execute(
+        update(Copia).where(Copia.dueno == dueno, Copia.origen == origen, Copia.lista == lista)
+        .values(dueno=dueno_nuevo, lista=lista_nueva)
+    )
     return resultado.rowcount
 
 
@@ -117,4 +144,6 @@ def agregar_copia(session: Session, dueno: str, copia: dict) -> int:
     else:
         fila.cantidad += copia["cantidad"]
     session.commit()
+    logger.info(f"Carta suelta: {copia['carta_nombre']} ({copia['set_code']} #{copia['numero']}, {copia['acabado']}) "
+                f"x{copia['cantidad']} para {dueno}; quedan {fila.cantidad}.")
     return fila.cantidad

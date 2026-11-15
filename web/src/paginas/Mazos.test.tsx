@@ -38,7 +38,7 @@ const DETALLE: DetalleMazo = {
   ],
 }
 
-function servidor() {
+function servidor(detalle: DetalleMazo = DETALLE) {
   const fetchFalso = vi.fn(async (url: string, opciones?: RequestInit) => {
     const responder = (cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status: 200 })
     if (opciones?.method === 'POST') {
@@ -49,14 +49,14 @@ function servidor() {
         ya_no_le_faltan: ['Sol Ring', 'Damn'],
       })
     }
-    if (url.includes('/api/mazos/7')) return responder(DETALLE)
+    if (url.includes('/api/mazos/7')) return responder(detalle)
     return responder({ mazos: [RESUMEN, VIEJO] })
   })
   vi.stubGlobal('fetch', fetchFalso)
   return fetchFalso
 }
 
-const enMazo = () => renderizar(<Routes><Route path="/mazos/:id" element={<Mazo />} /></Routes>, '/mazos/7')
+const enMazo = (): ReturnType<typeof renderizar> => renderizar(<Routes><Route path="/mazos/:id" element={<Mazo />} /></Routes>, '/mazos/7')
 
 describe('Mazos', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -92,5 +92,22 @@ describe('Mazos', () => {
     await vi.waitFor(() => expect(screen.queryByText('Vista previa: todavía no se guardó nada')).not.toBeInTheDocument())
     const posts = fetchFalso.mock.calls.filter(([, o]) => o?.method === 'POST').map(([, o]) => JSON.parse(String(o?.body)))
     expect(posts).toEqual([{ armado: true, guardar: false }, { armado: true, guardar: true }])
+  })
+
+  it('actualizar las copias de un mazo armado también pasa por la vista previa', async () => {
+    const fetchFalso = servidor({ ...DETALLE, armado: '2026-11-15T20:00:00+00:00' })
+    enMazo()
+    fireEvent.click(await screen.findByRole('button', { name: 'Actualizar copias' }))
+    expect(await screen.findByText('Vista previa: todavía no se guardó nada')).toBeInTheDocument()
+    const posts = fetchFalso.mock.calls.filter(([, o]) => o?.method === 'POST').map(([, o]) => JSON.parse(String(o?.body)))
+    expect(posts).toEqual([{ armado: true, guardar: false }])
+    expect(screen.getByRole('button', { name: 'Actualizar sus copias' })).toBeInTheDocument()
+  })
+
+  it('sin tasa no inventa un costo de $0', async () => {
+    servidor({ ...DETALLE, tasa: null, costo: { local_clp: 0, referencia_clp: 0, total_clp: 0, pedidos: [] } })
+    enMazo()
+    expect(await screen.findByText('sin tasa de cambio registrada')).toBeInTheDocument()
+    expect(screen.queryByText('$0')).not.toBeInTheDocument()
   })
 })

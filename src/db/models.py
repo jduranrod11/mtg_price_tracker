@@ -269,7 +269,7 @@ class MazoEntrada(Base):
     __tablename__ = 'dim_mazo_entrada'
     id = Column(Integer, primary_key=True, autoincrement=True)
     mazo_id = Column(Integer, ForeignKey('dim_mazo.id', ondelete='CASCADE'), nullable=False, index=True)
-    seccion = Column(String, nullable=False)      # comandante | principal | sideboard | considerando
+    seccion = Column(String, nullable=False)      # comandante | mainboard | sideboard | considerando
     carta_nombre = Column(String, nullable=False)  # como en Scryfall; sin FK: las básicas no están en la wishlist
     cantidad = Column(Integer, nullable=False)
     scryfall_id = Column(String, nullable=True)   # None si la fuente no da la impresión (Archidekt, texto sin set)
@@ -298,7 +298,7 @@ class MazoCarta(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     mazo_id = Column(Integer, ForeignKey('dim_mazo.id', ondelete='CASCADE'), nullable=False)
     carta_nombre = Column(String, ForeignKey('dim_wishlist.carta_nombre'), nullable=False, index=True)
-    # comandante | principal | sideboard | considerando (`src/mazos.py`); None si
+    # comandante | mainboard | sideboard | considerando (`src/mazos.py`); None si
     # entró a mano o es de antes de esta tabla.
     seccion = Column(String, nullable=True)
     en_mazo = Column(Boolean, nullable=False, default=True, server_default=text("1"))
@@ -325,12 +325,12 @@ class Copia(Base):
 
     `dim_coleccion` dice solo "esta persona tiene esta carta", marcado a mano por
     nombre; esto es lo que de verdad tiene: qué impresión, cuántas, en qué acabado,
-    idioma y estado, y de dónde vino (hoy, una exportación de ManaBox). Las dos cuentan
-    como "ya la tiene" para la wishlist (`src/db/wishlist.py`).
+    idioma y estado, y de dónde vino (una exportación de ManaBox, un mazo armado o una
+    carta suelta). Las dos cuentan como "ya la tiene" para la wishlist (`src/db/wishlist.py`).
 
-    Una lista importada (`origen`, `lista`) se **reemplaza entera** al volver a
-    importarla: ManaBox exporta una foto de la colección o de una carpeta, no un
-    cambio. Por eso la fila no tiene historia propia.
+    Una lista de ManaBox o de un mazo armado (`origen`, `lista`) se **reemplaza entera**
+    al volver a importarla o armarla: es una foto, no un cambio. Por eso la fila no tiene
+    historia propia. La lista «Sueltas» (`origen` manual) no se reemplaza: suma.
 
     `scryfall_id` no es clave foránea: el catálogo vive en otro archivo
     (`catalogo_scryfall.db`). Lo necesario para mostrar la copia sin el catálogo
@@ -343,8 +343,8 @@ class Copia(Base):
     )
     id = Column(Integer, primary_key=True, autoincrement=True)
     dueno = Column(String, nullable=False, index=True)
-    origen = Column(String, nullable=False)      # manabox
-    lista = Column(String, nullable=False)       # el nombre del archivo o la carpeta exportada
+    origen = Column(String, nullable=False)      # manabox | mazo (un mazo armado) | manual (carta suelta)
+    lista = Column(String, nullable=False)       # el archivo de ManaBox, el nombre del mazo o «Sueltas»
     scryfall_id = Column(String, nullable=False)
     oracle_id = Column(String, nullable=True)    # None si el catálogo no la conocía al importar
     carta_nombre = Column(String, nullable=False, index=True)  # como en Scryfall y la wishlist

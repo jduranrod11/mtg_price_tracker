@@ -27,7 +27,8 @@ const SECCIONES: Record<string, string> = {
 }
 const ACABADOS: Record<string, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' }
 
-function Identidad({ colores }: { colores: string }) {
+function Identidad({ colores }: { colores: string | null }) {
+  if (colores === null) return null
   if (!colores) return <span className="text-sm text-tenue">Incoloro</span>
   return (
     <span className="inline-flex gap-1">
@@ -51,14 +52,33 @@ function EstadoMazo({ mazo }: { mazo: ResumenMazo }) {
 function Reimportar({ mazo }: { mazo: ResumenMazo }) {
   const reimportar = useReimportarMazo(mazo.id)
   if (!mazo.fuente_url) return null
+  const r = reimportar.data
+  const cambios: [string, string[]][] = r ? [
+    ['Nuevas en la wishlist', r.agregadas], ['Salieron del mazo', r.salieron], ['Volvieron', r.volvieron],
+    ['También las pide otra persona', r.compartidas],
+  ] : []
   return (
-    <>
-      <Boton tamano="sm" icono={<RefreshCw className="size-4" />} cargando={reimportar.isPending}
-             onClick={() => reimportar.mutate()}>
-        {mazo.sin_lista ? 'Traer su lista completa' : 'Volver a importar'}
-      </Boton>
-      {reimportar.error && <span className="text-sm text-malo">{reimportar.error.message}</span>}
-    </>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Boton tamano="sm" icono={<RefreshCw className="size-4" />} cargando={reimportar.isPending}
+               onClick={() => reimportar.mutate()}>
+          {mazo.sin_lista ? 'Traer su lista completa' : 'Volver a importar'}
+        </Boton>
+        {reimportar.error && <span className="text-sm text-malo">{reimportar.error.message}</span>}
+      </div>
+      {r && (
+        <Aviso tono="bueno" titulo={`Importado: ${entero(r.entradas)} filas en su lista`}>
+          {cambios.every(([, c]) => c.length === 0) ? <p className="text-sm">La wishlist no cambió.</p> : (
+            <div className="space-y-1 text-sm">
+              {cambios.filter(([, c]) => c.length > 0).map(([titulo, c]) => (
+                <p key={titulo}><span className="font-medium">{titulo} ({c.length}):</span> <span className="text-suave">{c.join(', ')}</span></p>
+              ))}
+            </div>
+          )}
+          {mazo.armado && <p className="mt-1 text-sm text-suave">Está armado: su colección no cambia hasta que actualices sus copias.</p>}
+        </Aviso>
+      )}
+    </div>
   )
 }
 
@@ -142,33 +162,32 @@ function Armado({ mazo }: { mazo: DetalleMazo }) {
   const [previa, setPrevia] = useState<ResultadoArmado | null>(null)
 
   if (mazo.sin_lista) return null
-  if (mazo.armado) {
-    return (
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Check className="size-4 text-bueno" /> Armado {hace(mazo.armado)}: sus cartas están en la colección de {mazo.dueno}.
-        <Boton tamano="sm" variante="fantasma" cargando={armar.isPending}
-               onClick={() => { if (window.confirm('¿Volver a «en diseño»? Sus copias salen de la colección.')) armar.mutate({ armado: false, guardar: true }) }}>
-          Volver a en diseño
-        </Boton>
-        <Boton tamano="sm" variante="fantasma" cargando={armar.isPending}
-               onClick={() => armar.mutate({ armado: true, guardar: true })} title="Si el mazo cambió, actualiza sus copias">
-          Actualizar copias
-        </Boton>
-      </div>
-    )
-  }
+  const verPrevia = () => armar.mutate({ armado: true, guardar: false }, { onSuccess: setPrevia })
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <Boton tamano="sm" icono={<Shield className="size-4" />} cargando={armar.isPending && !previa}
-               onClick={() => armar.mutate({ armado: true, guardar: false }, { onSuccess: setPrevia })}>
-          Lo tengo armado
-        </Boton>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {mazo.armado ? (
+          <>
+            <Check className="size-4 text-bueno" /> Armado {hace(mazo.armado)}: sus cartas están en la colección de {mazo.dueno}.
+            <Boton tamano="sm" variante="fantasma" cargando={armar.isPending && !previa}
+                   onClick={() => { if (window.confirm('¿Volver a «en diseño»? Sus copias salen de la colección.')) armar.mutate({ armado: false, guardar: true }) }}>
+              Volver a en diseño
+            </Boton>
+            <Boton tamano="sm" variante="fantasma" cargando={armar.isPending && !previa} onClick={verPrevia}
+                   title="Si el mazo cambió, actualiza sus copias (primero ves qué cambia)">
+              Actualizar copias
+            </Boton>
+          </>
+        ) : (
+          <Boton tamano="sm" icono={<Shield className="size-4" />} cargando={armar.isPending && !previa} onClick={verPrevia}>
+            Lo tengo armado
+          </Boton>
+        )}
         {previa && (
           <>
             <Boton tamano="sm" variante="primario" cargando={armar.isPending}
                    onClick={() => armar.mutate({ armado: true, guardar: true }, { onSuccess: () => setPrevia(null) })}>
-              Pasar a la colección de {mazo.dueno}
+              {mazo.armado ? 'Actualizar sus copias' : `Pasar a la colección de ${mazo.dueno}`}
             </Boton>
             <Boton tamano="sm" variante="fantasma" icono={<X className="size-4" />} onClick={() => setPrevia(null)}>Cancelar</Boton>
           </>
@@ -277,8 +296,11 @@ export function Mazo() {
             </Aviso>
           ) : (
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-              <Kpi etiqueta="Para completarlo" valor={clp(costo.total_clp)}
-                   detalle={costo.referencia_clp ? `${clp(costo.local_clp)} en tiendas · ${clp(costo.referencia_clp)} referencia CK` : 'precios de tiendas chilenas'} />
+              {/* Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso. */}
+              <Kpi etiqueta="Para completarlo" valor={mazo.tasa ? clp(costo.total_clp) : '—'}
+                   detalle={!mazo.tasa ? 'sin tasa de cambio registrada'
+                     : costo.referencia_clp ? `${clp(costo.local_clp)} en tiendas · ${clp(costo.referencia_clp)} referencia CK`
+                     : 'precios de tiendas chilenas'} />
               <Kpi etiqueta="Le faltan" valor={entero(mazo.faltan)} detalle={`de ${entero(mazo.distintas)} cartas (sin básicas)`} />
               <Kpi etiqueta="Cartas" valor={entero(mazo.cartas)} detalle="comandante y mazo principal" />
             </div>

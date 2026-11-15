@@ -10,6 +10,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from src.db.mazos import seguir_copias_armadas
 from src.db.models import Coleccion, Copia, Mazo, MazoCarta, Wishlist
 from src.utils.logger import get_logger
 from src.utils.tokens import nombre_canonico_token
@@ -316,9 +317,9 @@ def marcar_en_coleccion(session: Session, dueno: str, carta_nombre: str, la_tien
     if not la_tiene and session.execute(
         select(Copia.id).where(Copia.dueno == dueno, Copia.carta_nombre == carta_nombre, *_COPIA_CUENTA)
     ).first():
-        # Quitarle la marca no cambiaría nada: la sigue teniendo por su colección importada.
-        raise ValueError(f"{dueno} tiene '{carta_nombre}' en su colección importada de ManaBox: "
-                         "se quita volviendo a importarla sin esa carta.")
+        # Quitarle la marca no cambiaría nada: la sigue teniendo por sus copias.
+        raise ValueError(f"{dueno} tiene '{carta_nombre}' en su colección (ManaBox, un mazo armado o suelta): "
+                         "se quita desde la colección.")
     if la_tiene and fila is None:
         session.add(Coleccion(dueno=dueno, carta_nombre=carta_nombre))
     elif not la_tiene and fila is not None:
@@ -497,5 +498,8 @@ def cambiar_dueno_mazo(session: Session, nombre: str, dueno: str) -> None:
     fila = session.execute(select(Mazo).where(Mazo.nombre == nombre)).scalar_one_or_none()
     if fila is None:
         raise ValueError(f"No hay ningún mazo '{nombre}'.")
+    antes = fila.dueno
     fila.dueno = validar_dueno(dueno)
+    # Un mazo armado se lleva sus copias: si no, seguirían contando para el dueño anterior.
+    seguir_copias_armadas(session, fila, antes, fila.nombre)
     session.commit()

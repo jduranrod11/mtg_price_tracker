@@ -156,6 +156,15 @@ def guardar_impresiones(session: Session, filas: Iterable[dict]) -> Tuple[int, i
     return guardadas, saltadas
 
 
+def borrar_impresiones(session: Session, scryfall_ids: Iterable[str]) -> int:
+    """Saca impresiones por id (las solo digitales que dejó una carga anterior)."""
+    ids = list(scryfall_ids)
+    borradas = 0
+    for i in range(0, len(ids), 500):
+        borradas += session.execute(delete(Impresion).where(Impresion.scryfall_id.in_(ids[i:i + 500]))).rowcount
+    return borradas
+
+
 def reemplazar_etiquetas(
     session: Session, etiquetas: Iterable[dict], relaciones: Iterable[dict]
 ) -> Tuple[int, int]:

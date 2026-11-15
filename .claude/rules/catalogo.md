@@ -201,7 +201,8 @@ lista pegada (`1 Sol Ring (CMM) 379`, con encabezados `Commander` / `Sideboard` 
 `Maybeboard` opcionales; sin encabezados todo es mazo principal), y lo separa en cuatro
 secciones: comandante, mazo principal, sideboard y considerando (maybeboard). Por defecto
 se importan las dos primeras (`SECCIONES_POR_DEFECTO`); la sección *Importar un mazo
-completo* de Administración deja elegir. Reglas que conviene no deshacer:
+completo* de Administración deja elegir. Desde la F3 (`coleccion-mazos.md`) se guarda además
+el mazo entero, con básicas, cantidades e impresión, en `dim_mazo_entrada`. Reglas que conviene no deshacer:
 * **Una carta que ya estaba queda también en este mazo** (2026-11-08; antes se dejaba con el
   suyo para no "robársela", y se perdía que el mazo nuevo la necesitaba). No se toca su
   `activa`: si está apagada para todos, el resultado lo dice. Se elige el **dueño** del mazo, y
@@ -243,7 +244,7 @@ completo* de Administración deja elegir. Reglas que conviene no deshacer:
 |---|---|
 | `src/db/wishlist.py` | Catálogo objetivo: `dim_wishlist`, los mazos (`dim_mazo`, `dim_mazo_carta`), la colección de cada persona (`dim_coleccion`, y `dim_copia` vía `quien_la_tiene`) y la regla de qué se busca (`se_busca`) |
 | `scripts/sembrar_catalogo.py` | Siembra inicial de wishlist, tiendas y tasa (idempotente) |
-| `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones |
+| `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones, y desde la F3 su lista completa (`dim_mazo_entrada`) |
 | `src/identidad_tokens.py` | Quién es cada token según Scryfall y en qué impresiones existe |
 | `src/db/impresiones.py` | Impresiones que **sí** son el token buscado (`dim_token_impresion`) |
 | `src/db/exclusiones.py` | Ofertas rechazadas a mano (`dim_oferta_excluida`) |

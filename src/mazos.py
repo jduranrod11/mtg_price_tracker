@@ -40,7 +40,7 @@ from src.db import (
     poner_en_mazo,
     validar_dueno,
 )
-from src.db.mazos import reemplazar_entradas
+from src.db.mazos import reemplazar_entradas, seguir_copias_armadas
 from src.db.models import Mazo, MazoCarta
 from src.utils.logger import get_logger
 
@@ -370,6 +370,7 @@ def importar_a_wishlist(
         destino = asegurar_mazo(session, nombre_mazo, dueno, fuente_url=mazo.url)
     else:
         destino = existente
+        dueno_antes, nombre_antes = destino.dueno, destino.nombre
         if destino.nombre != nombre_mazo and session.execute(
             select(Mazo.id).where(Mazo.nombre == nombre_mazo)
         ).first():
@@ -379,6 +380,7 @@ def importar_a_wishlist(
             destino.fuente_url = mazo.url
         if dueno and dueno.strip():
             destino.dueno = validar_dueno(dueno)
+        seguir_copias_armadas(session, destino, dueno_antes, nombre_antes)
     session.flush()
 
     previas = {

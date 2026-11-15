@@ -15,6 +15,11 @@ import { clp, entero, hace, usd } from '../lib/formato'
 import { Kpi } from './Comprar'
 
 const ACABADOS: Record<string, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' }
+// Los códigos de idioma de Scryfall (los que usa ManaBox): la impresión es la inglesa y el idioma va aparte.
+const IDIOMAS: Record<string, string> = {
+  en: 'Inglés', es: 'Español', ja: 'Japonés', pt: 'Portugués', de: 'Alemán', fr: 'Francés', it: 'Italiano',
+  ko: 'Coreano', ru: 'Ruso', zhs: 'Chino simplificado', zht: 'Chino tradicional', ph: 'Phyrexiano',
+}
 // Con cientos de filas, se dibujan de a tanto.
 const POR_PAGINA = 100
 
@@ -149,6 +154,7 @@ function AgregarCarta({ dueno }: { dueno: string }) {
   const [scryfallId, setScryfallId] = useState('')
   const [acabado, setAcabado] = useState('nonfoil')
   const [estado, setEstado] = useState('NM')
+  const [idioma, setIdioma] = useState('en')
   const [cantidad, setCantidad] = useState(1)
   const diferido = useDeferredValue(texto)
   const busqueda = useBuscarCartas(nombre ? '' : diferido)
@@ -214,6 +220,13 @@ function AgregarCarta({ dueno }: { dueno: string }) {
             </select>
           </label>
           <label>
+            <span className="mb-1 block text-tenue">Idioma</span>
+            <select value={idioma} onChange={(e) => setIdioma(e.target.value)} aria-label="Idioma"
+                    className="h-9 rounded-lg border border-borde bg-superficie px-2">
+              {Object.entries(IDIOMAS).map(([codigo, nombre]) => <option key={codigo} value={codigo}>{nombre}</option>)}
+            </select>
+          </label>
+          <label>
             <span className="mb-1 block text-tenue">Estado</span>
             <select value={estado} onChange={(e) => setEstado(e.target.value)} aria-label="Estado"
                     className="h-9 rounded-lg border border-borde bg-superficie px-2">
@@ -229,7 +242,7 @@ function AgregarCarta({ dueno }: { dueno: string }) {
           <Boton variante="primario" disabled={!impresion} cargando={agregar.isPending}
                  onClick={() => impresion && agregar.mutate({
                    dueno, scryfall_id: impresion.scryfall_id, acabado: acabadoValido,
-                   idioma: impresion.idioma, estado, cantidad,
+                   idioma, estado, cantidad,
                  })}>
             Agregar a la colección de {dueno}
           </Boton>

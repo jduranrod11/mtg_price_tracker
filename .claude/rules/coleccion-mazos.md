@@ -81,7 +81,7 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 |---|---|---|
 | F1 | Catálogo local de Scryfall | **Hecha** (2026-11-15, ver *F1 hecha*) |
 | F2 | Colección de verdad + importar ManaBox | **F2a hecha** (2026-11-15: copias, importador, Pepe y Mari); **F2b hecha** (2026-11-15: página *Colección*, valor en CLP) |
-| F3 | Mazos completos (100 cartas, comandante, costo de completar) | Pendiente |
+| F3 | Mazos completos (100 cartas, comandante, costo de completar) | **Hecha** (2026-11-15, ver *F3 hecha*) |
 | F4 | Análisis de mazo y bracket con varias fuentes | Pendiente |
 | F5 | Constructor (optimización con restricciones) | Pendiente |
 | F6 | Escáner propio | Baja prioridad: ManaBox cumple |
@@ -259,27 +259,43 @@ CSV; el archivo al PC; importar.
   `1 Sol Ring (40K) 250 *F*`. **Archidekt todavía no la captura** (entra solo con el nombre).
 * **Los mazos de antes de la F3 no tienen lista** (`sin_lista`): en producción, 14 de 15. Se
   traen con *Traer su lista completa* (`POST /api/mazos/{id}/reimportar`), que vuelve a bajar
-  la URL con las secciones por defecto (comandante y principal) y conserva nombre y dueño.
+  la URL, conserva nombre y dueño y usa **las secciones con que se importó** más comandante
+  y principal (`secciones_de`): con solo las por defecto, lo traído del sideboard pasaba a
+  "salió del mazo". La página muestra qué cambió en la wishlist.
 * **Armar** (`armar_mazo` en `src/coleccion.py`) pasa las cartas de comandante y principal a la
   colección del dueño como la lista del mazo (`origen="mazo"`), en dos pasos como ManaBox: la
   vista previa no escribe. La impresión se resuelve contra el catálogo (`resolver_impresion`:
   id → set y número → la impresión más reciente con ese nombre, y lo cuenta). Volver a armar
-  reemplaza la lista entera (es una foto); *Volver a en diseño* la saca. **Medido con el mazo
+  reemplaza la lista entera (es una foto), también con vista previa (*Actualizar copias*);
+  *Volver a en diseño* la saca, sin vista previa (la API rechaza `armado=false` sin
+  `guardar`). **La lista sigue al mazo**: si cambia de dueño (*Ajustes*) o de nombre (al
+  reimportarlo), `seguir_copias_armadas` la mueve; antes quedaba descolgada, desarmar no la
+  encontraba y seguía apagando la wishlist del dueño anterior. Sacar esa lista desde
+  *Colección* desarma el mazo. **Medido con el mazo
   real de Moxfield** (`J66hAYatT3yGS_koIQXXEw`): las 34 entradas resuelven por id, 62 copias,
   31 cartas dejan de faltarle a Pepe.
 * **El costo de completar** (`src/analytics/costo_mazo.py`) no recalcula nada: las que faltan
   pasan por `calcular_benchmark_dolar_efectivo` y `resumen_carrito` (Reglas #4 y #7: pedidos
   reales con su entrega); lo que no tiene oferta local, Card Kingdom × tasa de esa impresión
-  (`precio_usd` de la F2b), marcado *CK*. Las cartas que entran a la wishlist con la
-  importación no tienen precio local hasta la próxima corrida: mientras, todo es referencia.
+  (`precio_usd` de la F2b), marcado *CK*. **El pedido lleva cada copia que falta** (20
+  Relentless Rats son 20 filas: el umbral de envío gratis ve el subtotal real); la primera
+  versión contaba una. Si ninguna oferta local es elegible, la carta cae a la referencia (el
+  benchmark vacío daba un 500). Sin tasa no hay cifra: la página dice "sin tasa" y no $0. Las
+  cartas que entran a la wishlist con la importación no tienen precio local hasta la próxima
+  corrida: mientras, todo es referencia.
 * **Página *Mazos*** (`/mazos` y `/mazos/:id`): el comandante grande arriba a la izquierda, los
   indicadores a su derecha (para completarlo, separado en tiendas y referencia; le faltan;
   cartas), la columna del bracket reservada para la F4 y la lista por sección con quién la
   tiene y de dónde sale cada precio. Sin lista no se muestra la identidad (no se sabe el
   comandante). El detalle tarda 5,7 s en frío (el índice del pricelist) y 0,04 s después.
 * **Carta suelta** en *Colección*: nombre (`/api/coleccion/buscar`) → impresión
-  (`/impresiones`) → acabado que exista en esa impresión, estado, cantidad; entra a la lista
-  «Sueltas» (`agregar_copia`, `origen="manual"`) y repetirla suma.
+  (`/impresiones`) → acabado que exista en esa impresión (el servidor también lo valida),
+  idioma, estado, cantidad; entra a la lista «Sueltas» (`agregar_copia`, `origen="manual"`)
+  y repetirla suma. El idioma va aparte de la impresión, como en ManaBox.
+* **Las impresiones solo digitales no entran al catálogo** (`digital` de Scryfall: Arena,
+  MTGO) y una carga las borra si quedaron de antes: la carta suelta ofrecía Damn de *Arena
+  Anthology 2* y *Magic Online Promos*, y "la más reciente" de `resolver_impresion` podía
+  ser una de ellas.
 
 ## Fuentes de datos y cómo se usan
 
@@ -301,6 +317,19 @@ acá y se pasan a `agentes.md` cuando se hacen.
   producción con una corrida viva, la prueba que compara migraciones y modelos, y las skills
   `integrar-worktree` (con la suite dos veces, para las intermitentes) y `fixture-real`.
 * Pendientes: ninguna por ahora. Lo que aparezca en la F2 se anota acá.
+
+## Deuda conocida
+
+* **Archidekt no trae la impresión** de cada carta al importar (solo Moxfield y el texto con
+  `(SET) número`): armar un mazo de Archidekt usa la impresión más reciente de cada carta.
+* **La referencia de Card Kingdom usa la impresión del mazo**, y lo local, la oferta ganadora
+  de cualquier impresión: una carta foil o de Secret Lair en Moxfield infla "para completarlo"
+  con otra base. Se dejó así porque es la carta que el mazo pide; si molesta, usar NM no foil
+  por nombre.
+* **Las cartas apagadas a mano en la wishlist aparecen como faltantes** en el mazo y se
+  cotizan (son las que el usuario marcó antes de tener colección, ver F2a).
+* **Borrar un mazo armado deja su lista** en la colección (las cartas siguen siendo suyas):
+  se saca desde *Colección* si hace falta.
 
 ## Archivos de este tema
 

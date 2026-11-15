@@ -174,9 +174,23 @@ def _cargar_cartas(session: Session, ruta: Path) -> Dict[str, int]:
 
 
 def _cargar_impresiones(session: Session, ruta: Path) -> Dict[str, int]:
-    filas = (f for f in map(fila_impresion, leer_jsonl(ruta)) if f)
-    guardadas, saltadas = db_catalogo.guardar_impresiones(session, filas)
-    return {"impresiones": guardadas, "impresiones_sin_carta": saltadas}
+    """Carga las impresiones de papel. Las solo digitales (Arena, MTGO: `digital`) no se
+    pueden tener en una colección: no entran, y las de cargas anteriores se borran (F3: la
+    carta suelta ofrecía Damn de *Arena Anthology 2*)."""
+    digitales: List[str] = []
+
+    def de_papel() -> Iterator[dict]:
+        for carta in leer_jsonl(ruta):
+            if carta.get("digital"):
+                digitales.append(carta["id"])
+                continue
+            fila = fila_impresion(carta)
+            if fila:
+                yield fila
+
+    guardadas, saltadas = db_catalogo.guardar_impresiones(session, de_papel())
+    db_catalogo.borrar_impresiones(session, digitales)
+    return {"impresiones": guardadas, "impresiones_sin_carta": saltadas, "digitales": len(digitales)}
 
 
 def _cargar_etiquetas(session: Session, ruta: Path) -> Dict[str, int]:
