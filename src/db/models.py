@@ -251,6 +251,33 @@ class Mazo(Base):
     # De dónde se importó (Moxfield, Archidekt): volver a importar desde la
     # misma URL sincroniza el mazo en vez de crear otro.
     fuente_url = Column(String, nullable=True)
+    # Cuándo se marcó como armado (F3, 2026-11-15); None es "en diseño". Al marcarlo, sus
+    # cartas pasan a la colección del dueño como una lista de origen `mazo`, y quedan como
+    # una foto: si el mazo cambia después, no se tocan hasta volver a marcarlo.
+    armado_utc = Column(DateTime(timezone=True), nullable=True)
+
+
+class MazoEntrada(Base):
+    """La lista completa de un mazo, como la trae la fuente (F3 de `coleccion-mazos.md`).
+
+    `dim_mazo_carta` es el vínculo con la wishlist (qué buscar), por nombre, sin
+    cantidades ni básicas, y no se toca. Esto es el mazo como objeto de juego: cada carta
+    con su sección, su cantidad (las básicas incluidas) y, cuando la fuente la da, su
+    impresión y acabado, que es lo que pasa a la colección al marcarlo como armado.
+    Se reemplaza entera cada vez que se importa el mazo.
+    """
+    __tablename__ = 'dim_mazo_entrada'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    mazo_id = Column(Integer, ForeignKey('dim_mazo.id', ondelete='CASCADE'), nullable=False, index=True)
+    seccion = Column(String, nullable=False)      # comandante | principal | sideboard | considerando
+    carta_nombre = Column(String, nullable=False)  # como en Scryfall; sin FK: las básicas no están en la wishlist
+    cantidad = Column(Integer, nullable=False)
+    scryfall_id = Column(String, nullable=True)   # None si la fuente no da la impresión (Archidekt, texto sin set)
+    set_code = Column(String, nullable=True)
+    numero = Column(String, nullable=True)
+    acabado = Column(String, nullable=False, default="nonfoil")  # nonfoil | foil | etched
+    idioma = Column(String, nullable=True)
+    proxy = Column(Boolean, nullable=False, default=False)
 
 
 class MazoCarta(Base):

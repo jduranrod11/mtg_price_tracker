@@ -40,6 +40,7 @@ from src.db import (
     poner_en_mazo,
     validar_dueno,
 )
+from src.db.mazos import reemplazar_entradas
 from src.db.models import Mazo, MazoCarta
 from src.utils.logger import get_logger
 
@@ -81,10 +82,14 @@ TIMEOUT = 20
 _URL_MOXFIELD = re.compile(r"moxfield\.com/decks/([A-Za-z0-9_-]+)")
 _URL_ARCHIDEKT = re.compile(r"archidekt\.com/(?:api/)?decks/(\d+)")
 
-# "1 Sol Ring (CMM) 379 *F*"  →  cantidad, nombre. El set y el número son
-# opcionales y se descartan: la wishlist es por nombre.
+# "1 Sol Ring (CMM) 379 *F*"  →  cantidad, nombre. El set, el número y el acabado son
+# opcionales: la wishlist es por nombre, pero desde la F3 se guardan para el mazo.
 _LINEA_CARTA = re.compile(r"^\s*(\d+)\s*[xX]?\s+(.+?)\s*$")
-_SUFIJO_EDICION = re.compile(r"\s+\([A-Za-z0-9]{2,6}\)(?:\s+[A-Za-z0-9-]+)?(?:\s+\*\w+\*)?\s*$")
+_SUFIJO_EDICION = re.compile(
+    r"\s+\((?P<set>[A-Za-z0-9]{2,6})\)(?:\s+(?P<numero>[A-Za-z0-9-]+))?(?:\s+\*(?P<marca>\w+)\*)?\s*$"
+)
+# La marca de acabado de una lista exportada (Moxfield: `*F*` foil, `*E*` etched).
+_MARCAS_ACABADO = {"F": "foil", "E": "etched"}
 _ENCABEZADOS = {
     "commander": COMANDANTE, "commanders": COMANDANTE, "comandante": COMANDANTE,
     "deck": MAINBOARD, "main": MAINBOARD, "mainboard": MAINBOARD, "main deck": MAINBOARD,
@@ -104,6 +109,14 @@ class CartaImportada:
     nombre: str
     cantidad: int
     seccion: str
+    # La impresión, cuando la fuente la da (F3, 2026-11-15): es lo que pasa a la
+    # colección al marcar el mazo como armado. La wishlist sigue usando solo el nombre.
+    scryfall_id: Optional[str] = None
+    set_code: Optional[str] = None
+    numero: Optional[str] = None
+    acabado: str = "nonfoil"  # nonfoil | foil | etched, como Scryfall
+    idioma: Optional[str] = None
+    proxy: bool = False
 
 
 @dataclass
@@ -132,6 +145,7 @@ class ResultadoImportacion:
     volvieron: List[str] = field(default_factory=list)    # habían salido y volvieron
     apagadas: List[str] = field(default_factory=list)     # apagadas para todos: no se buscan
     compartidas: List[str] = field(default_factory=list)  # también las pide otra persona
+    entradas: int = 0                                     # filas de la lista completa (F3)
 
 
 class MazoEnConflicto(ValueError):
@@ -197,11 +211,29 @@ def descargar_mazo(url: str) -> MazoImportado:
 
 # --- Parseo -----------------------------------------------------------------
 
-def _agregar(cartas: List[CartaImportada], nombre: str, cantidad: int, seccion: str) -> None:
+def _agregar(cartas: List[CartaImportada], nombre: str, cantidad: int, seccion: str, **impresion) -> None:
     nombre = " ".join(str(nombre).split())
     if not nombre:
         return
-    cartas.append(CartaImportada(nombre, max(int(cantidad or 1), 1), seccion))
+    cartas.append(CartaImportada(nombre, max(int(cantidad or 1), 1), seccion, **impresion))
+
+
+# Moxfield → Scryfall (`finish` de cada entrada del mazo, medido el 2026-11-15).
+_ACABADOS_MOXFIELD = {"nonFoil": "nonfoil", "foil": "foil", "etched": "etched"}
+
+
+def _impresion_moxfield(entrada: dict) -> dict:
+    """La impresión de una entrada de Moxfield: `card.scryfall_id`, `set`, `cn`, `lang`,
+    y en la entrada `finish` e `isProxy`. Un acabado desconocido queda en no foil."""
+    carta = entrada.get("card") or {}
+    return {
+        "scryfall_id": carta.get("scryfall_id") or None,
+        "set_code": (carta.get("set") or "").lower() or None,
+        "numero": carta.get("cn") or None,
+        "acabado": _ACABADOS_MOXFIELD.get(entrada.get("finish") or "", "nonfoil"),
+        "idioma": carta.get("lang") or None,
+        "proxy": bool(entrada.get("isProxy")),
+    }
 
 
 def parsear_moxfield(datos: dict) -> MazoImportado:
@@ -214,7 +246,8 @@ def parsear_moxfield(datos: dict) -> MazoImportado:
     cartas: List[CartaImportada] = []
     for board, seccion in mapa.items():
         for entrada in (boards.get(board) or {}).get("cards", {}).values():
-            _agregar(cartas, (entrada.get("card") or {}).get("name", ""), entrada.get("quantity", 1), seccion)
+            _agregar(cartas, (entrada.get("card") or {}).get("name", ""), entrada.get("quantity", 1), seccion,
+                     **_impresion_moxfield(entrada))
     if not cartas:
         raise MazoNoDisponible("El mazo de Moxfield no trae cartas (¿es privado?).")
     return MazoImportado(nombre=datos.get("name") or "Mazo de Moxfield", fuente="moxfield", cartas=cartas)
@@ -269,8 +302,16 @@ def parsear_texto(texto: str, nombre: str = "Mazo pegado") -> MazoImportado:
         if not m:
             continue
         cantidad, resto = int(m.group(1)), m.group(2)
-        resto = _SUFIJO_EDICION.sub("", resto)
-        _agregar(cartas, resto, cantidad, seccion)
+        edicion = _SUFIJO_EDICION.search(resto)
+        impresion = {}
+        if edicion:
+            impresion = {
+                "set_code": edicion.group("set").lower(),
+                "numero": edicion.group("numero"),
+                "acabado": _MARCAS_ACABADO.get((edicion.group("marca") or "").upper(), "nonfoil"),
+            }
+            resto = resto[: edicion.start()]
+        _agregar(cartas, resto, cantidad, seccion, **impresion)
     if not cartas:
         raise MazoNoDisponible("No encontré ninguna línea con la forma `cantidad nombre`.")
     return MazoImportado(nombre=nombre, fuente="texto", cartas=cartas)
@@ -375,6 +416,17 @@ def importar_a_wishlist(
             if fila.en_mazo and nombre not in vistas:
                 fila.en_mazo = False
                 resultado.salieron.append(nombre)
+    # La lista completa, como objeto de juego (F3): básicas, cantidades e impresión de
+    # las secciones importadas. Se reemplaza entera; las copias de un mazo ya armado no
+    # se tocan (son una foto, decisión del usuario del 2026-11-15).
+    resultado.entradas = reemplazar_entradas(session, destino.id, (
+        {
+            "seccion": c.seccion, "carta_nombre": c.nombre, "cantidad": c.cantidad,
+            "scryfall_id": c.scryfall_id, "set_code": c.set_code, "numero": c.numero,
+            "acabado": c.acabado, "idioma": c.idioma, "proxy": c.proxy,
+        }
+        for c in mazo.cartas if c.seccion in secciones
+    ))
     session.commit()
 
     # Lo que además pide otra persona: es lo que hay que avisarle.

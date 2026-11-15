@@ -98,6 +98,19 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 * **F3. Mazos completos.** Comandante(s), las 100 con básicas y cantidades, estado "en
   diseño" / "armado". Moxfield y Archidekt importan todo. Por mazo: qué tienes, qué falta y
   cuánto cuesta completarlo; lo que falta va a la wishlist y el pipeline le busca precio.
+  Decisiones del usuario (2026-11-15), antes de empezar:
+  - **La colección se construye sobre todo por mazo**: marcar un mazo como "armado" pasa sus
+    cartas a la colección de su dueño, **con la impresión y el acabado del mazo** (Moxfield
+    trae `scryfall_id`, `set`, `cn`, `finish`, `isProxy` y `lang` por carta; el importador
+    los descartaba porque la wishlist es por nombre). Las otras dos vías: ManaBox en bloque
+    (F2) y una **carta suelta** (nombre → impresión, acabado, idioma, estado, cantidad, con el
+    catálogo local), que entra en la F3.
+  - **Las copias de un mazo armado son una foto**: si el mazo cambia en Moxfield, no se
+    tocan; volver a marcarlo como armado las actualiza. Nada entra a la colección sin que el
+    usuario lo diga.
+  - **El costo de completar** usa el mejor precio local vigente (el del tracker) y, para lo
+    que no tiene oferta en Chile, Card Kingdom × tasa como referencia marcada: una cifra
+    completa que dice cuánto es real y cuánto estimado.
 * **F4. Análisis.** Rol de cada carta y conteos contra una plantilla (ramp, robo, removal,
   barridas, tierras), curva, fuentes de color contra los requisitos de maná, y el bracket con
   razones. **Las reglas del bracket son datos versionados, no código**: siguen en beta y

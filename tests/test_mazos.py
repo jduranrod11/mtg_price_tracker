@@ -119,11 +119,12 @@ def test_parsear_texto_con_encabezados_y_ediciones():
     """
     mazo = parsear_texto(texto, nombre="Mi mazo")
     assert mazo.nombre == "Mi mazo" and mazo.fuente == "texto"
+    # Desde la F3 el set, el número y el acabado (`*F*`) se guardan para el mazo.
     assert mazo.cartas == [
-        CartaImportada("Frodo, Adventurous Hobbit", 1, COMANDANTE),
-        CartaImportada("Sol Ring", 1, MAINBOARD),
+        CartaImportada("Frodo, Adventurous Hobbit", 1, COMANDANTE, set_code="ltc", numero="4"),
+        CartaImportada("Sol Ring", 1, MAINBOARD, set_code="cmm", numero="379", acabado="foil"),
         CartaImportada("Lightning Bolt", 4, MAINBOARD),
-        CartaImportada("Westvale Abbey // Ormendahl, Profane Prince", 1, MAINBOARD),
+        CartaImportada("Westvale Abbey // Ormendahl, Profane Prince", 1, MAINBOARD, set_code="soi", numero="281"),
         CartaImportada("Naturalize", 1, SIDEBOARD),
         CartaImportada("Doubling Season", 1, CONSIDERANDO),
     ]

@@ -226,3 +226,37 @@ def impresion_por_set_numero(session: Session, set_code: str, numero: str) -> Op
     return session.scalars(
         select(Impresion).where(Impresion.set_code == set_code.lower(), Impresion.numero == numero)
     ).first()
+
+
+def resolver_impresion(
+    session: Session,
+    nombre: str,
+    scryfall_id: Optional[str] = None,
+    set_code: Optional[str] = None,
+    numero: Optional[str] = None,
+) -> Tuple[Optional[Impresion], Optional[CartaOracle], str]:
+    """La impresión de una carta de un mazo, de la más precisa a la menos: (impresión, carta, cómo).
+
+    `cómo` es `id` (el `scryfall_id` de la fuente), `set` (set y número) o `carta` (sin
+    impresión: la más reciente de esa carta, para que la copia tenga una). Sin nada,
+    (None, None, "").
+    """
+    if scryfall_id:
+        impresion = impresion_por_id(session, scryfall_id)
+        if impresion is not None:
+            return impresion, session.get(CartaOracle, impresion.oracle_id), "id"
+    if set_code and numero:
+        impresion = impresion_por_set_numero(session, set_code, numero)
+        if impresion is not None:
+            return impresion, session.get(CartaOracle, impresion.oracle_id), "set"
+    carta = carta_por_nombre(session, nombre)
+    if carta is None and " // " in nombre:
+        carta = carta_por_nombre(session, nombre.split(" // ")[0])
+    if carta is not None:
+        impresion = session.scalars(
+            select(Impresion).where(Impresion.oracle_id == carta.oracle_id)
+            .order_by(Impresion.lanzada.desc().nulls_last(), Impresion.set_code)
+        ).first()
+        if impresion is not None:
+            return impresion, carta, "carta"
+    return None, None, ""

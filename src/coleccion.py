@@ -25,6 +25,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session
 
 from src.db import coleccion as db_coleccion
+from src.db import mazos as db_mazos
 from src.db import catalogo as db_catalogo
 from src.db.modelos_catalogo import CartaOracle
 from src.db.wishlist import DUENO_POR_DEFECTO, WishlistVacia, membresias, obtener_wishlist_activa, validar_dueno
@@ -209,20 +210,112 @@ def importar_manabox(
     if not lista:
         raise ValueError("La lista necesita un nombre (el de la carpeta o el archivo de ManaBox).")
     lectura = leer_csv_manabox(texto, sesion_catalogo)
+    return _reemplazar_y_contar(session, dueno, ORIGEN_MANABOX, lista, lectura.copias, lectura.errores,
+                                lectura.sin_catalogo, guardar)
+
+
+def _reemplazar_y_contar(
+    session: Session,
+    dueno: str,
+    origen: str,
+    lista: str,
+    copias: List[dict],
+    errores: List[Tuple[int, str]],
+    sin_catalogo: int,
+    guardar: bool,
+) -> ResultadoImportacion:
+    """Deja la lista con estas copias y dice qué cambió para la wishlist (ManaBox y mazos)."""
     faltaban, buscadas = _le_faltan_a(session, dueno), _buscadas(session)
-    cambios = db_coleccion.reemplazar_lista(session, dueno, ORIGEN_MANABOX, lista, lectura.copias)
+    cambios = db_coleccion.reemplazar_lista(session, dueno, origen, lista, copias)
     faltan, se_buscan = _le_faltan_a(session, dueno), _buscadas(session)
     resultado = ResultadoImportacion(
-        dueno=dueno, lista=lista, cambios=cambios, errores=lectura.errores, sin_catalogo=lectura.sin_catalogo,
+        dueno=dueno, lista=lista, cambios=cambios, errores=errores, sin_catalogo=sin_catalogo,
         ya_no_le_faltan=sorted(faltaban - faltan), le_vuelven_a_faltar=sorted(faltan - faltaban),
         dejan_de_buscarse=sorted(buscadas - se_buscan), vuelven_a_buscarse=sorted(se_buscan - buscadas),
         siguen_buscandose=sorted((faltaban - faltan) & se_buscan),
     )
     if guardar:
         session.commit()
-        logger.info(f"Colección de {dueno}: lista '{lista}' importada de ManaBox: {cambios}, "
-                    f"{len(lectura.errores)} filas con error, {len(resultado.ya_no_le_faltan)} ya no le faltan, "
+        logger.info(f"Colección de {dueno}: lista '{lista}' ({origen}): {cambios}, "
+                    f"{len(errores)} filas con error, {len(resultado.ya_no_le_faltan)} ya no le faltan, "
                     f"{len(resultado.dejan_de_buscarse)} dejan de buscarse.")
     else:
         session.rollback()
     return resultado
+
+
+# --- Un mazo armado pasa a la colección (F3) -------------------------------------------
+
+ORIGEN_MAZO = "mazo"
+# Lo que se juega: el sideboard y las "considerando" no son cartas que el mazo tenga.
+SECCIONES_ARMADAS = ("comandante", "mainboard")
+
+
+def armar_mazo(
+    session: Session,
+    mazo_id: int,
+    sesion_catalogo: Optional[Session],
+    guardar: bool = True,
+) -> ResultadoImportacion:
+    """Marca un mazo como armado: sus cartas pasan a la colección de su dueño.
+
+    Una lista de origen `mazo` con el nombre del mazo, con la impresión y el acabado que
+    trae la fuente (o, sin ella, la impresión más reciente de la carta: la copia necesita
+    una). Es una **foto**: si el mazo cambia después, no se toca hasta volver a armarlo
+    (decisión del usuario, 2026-11-15). Sin catálogo no se puede resolver la impresión, y
+    la carta queda como error.
+    """
+    mazo = db_mazos.obtener_mazo(session, mazo_id)
+    copias: List[dict] = []
+    errores: List[Tuple[int, str]] = []
+    sin_impresion = 0
+    for i, entrada in enumerate(db_mazos.entradas_de(session, mazo_id), start=1):
+        if entrada.seccion not in SECCIONES_ARMADAS:
+            continue
+        impresion, carta, como = (None, None, "")
+        if sesion_catalogo is not None:
+            impresion, carta, como = db_catalogo.resolver_impresion(
+                sesion_catalogo, entrada.carta_nombre, entrada.scryfall_id, entrada.set_code, entrada.numero)
+        if impresion is None:
+            errores.append((i, f"'{entrada.carta_nombre}': no se encontró su impresión en el catálogo de Scryfall"))
+            continue
+        if como == "carta":
+            sin_impresion += 1
+        copias.append({
+            "scryfall_id": impresion.scryfall_id,
+            "oracle_id": impresion.oracle_id,
+            "carta_nombre": carta.nombre if carta is not None else entrada.carta_nombre,
+            "set_code": impresion.set_code,
+            "set_nombre": impresion.set_nombre,
+            "numero": impresion.numero,
+            "acabado": entrada.acabado,
+            "idioma": entrada.idioma or "en",
+            "estado": "NM",
+            "cantidad": entrada.cantidad,
+            "proxy": entrada.proxy,
+            "firmada": False,
+            "alterada": False,
+            "mal_impresa": False,
+            "precio_compra": None,
+            "moneda_compra": None,
+            "agregada_utc": None,
+        })
+    # Dos entradas que resuelven a la misma copia (el comandante también en el principal) se suman.
+    juntas: Dict[Tuple, dict] = {}
+    for copia in copias:
+        clave = tuple(copia[c] for c in db_coleccion.CAMPOS_CLAVE)
+        if clave in juntas:
+            juntas[clave]["cantidad"] += copia["cantidad"]
+        else:
+            juntas[clave] = copia
+    if guardar:
+        mazo.armado_utc = datetime.now(timezone.utc)
+    return _reemplazar_y_contar(session, mazo.dueno, ORIGEN_MAZO, mazo.nombre, list(juntas.values()),
+                                errores, sin_impresion, guardar)
+
+
+def desarmar_mazo(session: Session, mazo_id: int) -> int:
+    """Vuelve el mazo a "en diseño" y saca sus copias de la colección. Devuelve cuántas filas sacó."""
+    mazo = db_mazos.obtener_mazo(session, mazo_id)
+    mazo.armado_utc = None
+    return db_coleccion.borrar_lista(session, mazo.dueno, ORIGEN_MAZO, mazo.nombre)

@@ -1,0 +1,151 @@
+{
+ "name": "Priest of Phyrexia | Phyrexian Themed (duplicated from fawk)",
+ "boards": {
+  "commanders": {
+   "count": 1,
+   "cards": {
+    "Yl5rQ": {
+     "quantity": 1,
+     "finish": "foil",
+     "isFoil": true,
+     "isProxy": false,
+     "boardType": "commanders",
+     "card": {
+      "name": "Ekthi, Contaminator Priest",
+      "scryfall_id": "967e3120-a12b-4051-a8fc-98e9cdd987f8",
+      "set": "mbc",
+      "cn": "1",
+      "lang": "en"
+     }
+    }
+   }
+  },
+  "mainboard": {
+   "count": 6,
+   "cards": {
+    "EJlgA": {
+     "quantity": 1,
+     "finish": "foil",
+     "isFoil": true,
+     "isProxy": false,
+     "boardType": "mainboard",
+     "card": {
+      "name": "Sword of Fire and Ice",
+      "scryfall_id": "065cd3b9-b5aa-44d3-93f4-3a43694d7a1a",
+      "set": "spg",
+      "cn": "62",
+      "lang": "en"
+     }
+    },
+    "Yl3Qo": {
+     "quantity": 1,
+     "finish": "foil",
+     "isFoil": true,
+     "isProxy": false,
+     "boardType": "mainboard",
+     "card": {
+      "name": "Commander's Plate",
+      "scryfall_id": "4b470e1e-579f-4230-99dc-ee4a833bf5bc",
+      "set": "tmc",
+      "cn": "135",
+      "lang": "en"
+     }
+    },
+    "EbPg6": {
+     "quantity": 29,
+     "finish": "nonFoil",
+     "isFoil": false,
+     "isProxy": false,
+     "boardType": "mainboard",
+     "card": {
+      "name": "Plains",
+      "scryfall_id": "36ccde39-98bd-4a67-bfcf-a66d9fbd9417",
+      "set": "one",
+      "cn": "267",
+      "lang": "ph"
+     }
+    },
+    "LzdO8": {
+     "quantity": 1,
+     "finish": "nonFoil",
+     "isFoil": false,
+     "isProxy": false,
+     "boardType": "mainboard",
+     "card": {
+      "name": "Shadowspear",
+      "scryfall_id": "25fbffba-7266-43f0-adb0-ca9bafeb782e",
+      "set": "pthb",
+      "cn": "236p",
+      "lang": "en"
+     }
+    },
+    "EJ5V4": {
+     "quantity": 1,
+     "finish": "nonFoil",
+     "isFoil": false,
+     "isProxy": false,
+     "boardType": "mainboard",
+     "card": {
+      "name": "Ghost Quarter",
+      "scryfall_id": "fb075747-c7e2-41eb-88a2-4fbca3447d18",
+      "set": "plst",
+      "cn": "DIS-173",
+      "lang": "en"
+     }
+    },
+    "kywKX": {
+     "quantity": 1,
+     "finish": "nonFoil",
+     "isFoil": false,
+     "isProxy": false,
+     "boardType": "mainboard",
+     "card": {
+      "name": "Darksteel Citadel",
+      "scryfall_id": "0b9605b7-5146-4bdc-890a-c23fa1bfebc2",
+      "set": "plst",
+      "cn": "C14-290",
+      "lang": "en"
+     }
+    }
+   }
+  },
+  "sideboard": {
+   "count": 1,
+   "cards": {
+    "E1d2v": {
+     "quantity": 1,
+     "finish": "nonFoil",
+     "isFoil": false,
+     "isProxy": false,
+     "boardType": "sideboard",
+     "card": {
+      "name": "Crashing Drawbridge",
+      "scryfall_id": "b7d7108f-635c-423b-988a-bc8fc4c6edef",
+      "set": "eld",
+      "cn": "217",
+      "lang": "en"
+     }
+    }
+   }
+  },
+  "maybeboard": {
+   "count": 1,
+   "cards": {
+    "YdKyX": {
+     "quantity": 1,
+     "finish": "nonFoil",
+     "isFoil": false,
+     "isProxy": false,
+     "boardType": "maybeboard",
+     "card": {
+      "name": "Idyllic Tutor",
+      "scryfall_id": "d89855f5-d1de-4bb5-94bf-506fba24f438",
+      "set": "sld",
+      "cn": "1636",
+      "lang": "en"
+     }
+    }
+   }
+  }
+ }
+}
