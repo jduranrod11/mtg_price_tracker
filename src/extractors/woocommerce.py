@@ -14,6 +14,9 @@ logger = get_logger(__name__)
 # dobles ("Fire // Ice").
 _SUFIJO_ATRIBUTOS = re.compile(r"\s+[—–·|]\s+")
 
+# La continuación de un número partido en la coma de los miles: "000 Commander".
+_GRUPO_DE_MILES = re.compile(r"\d{3}\b")
+
 class WooCommerceExtractor(BaseExtractor):
     def __init__(self, delay_entre_peticiones: float = 2.0):
         super().__init__(
@@ -67,13 +70,46 @@ class WooCommerceExtractor(BaseExtractor):
         return fichas[max(candidatas, key=len)] if candidatas else None
 
     @staticmethod
-    def _edicion_de(prod: Dict) -> str:
-        """El término del atributo de edición/set del producto, o vacío."""
+    def _es_atributo_edicion(nombre_attr: str) -> bool:
+        nombre_attr = nombre_attr.lower()
+        return 'edición' in nombre_attr or 'edicion' in nombre_attr or 'set' in nombre_attr
+
+    @staticmethod
+    def _unir_terminos_edicion(terminos: List[str]) -> str:
+        """La edición a partir de los términos de su atributo.
+
+        cardnexus cargó "Warhammer 40,000 Commander" con coma en `sol-ring-28`,
+        quedó partida en dos términos, y la Store API los devuelve **en orden
+        alfabético**: `['000 Commander', 'Warhammer 40']` (medido el 2026-11-15;
+        rhysticbazaar, también WooCommerce, trae esa edición entera). Tomar el
+        primero daba "000 Commander", y el último, "Warhammer 40". Unir en el
+        orden de la API tampoco sirve ("000 Commander, Warhammer 40"). La edición
+        no entra al cruce con Card Kingdom (`dolar-efectivo.md`), pero es la que
+        se muestra y la que `_edicion_calza` (`src/busqueda.py`) compara con el
+        set de Scryfall, que se llama "Warhammer 40,000 Commander".
+
+        Se reconstruye el número partido: un término que empieza con un grupo de
+        miles ("000 ...") va después del que termina en dígito, unidos con coma
+        sin espacio, como el nombre oficial. Exigir el grupo de miles evita pegar
+        dos ediciones que solo tienen dígitos ("2X2" y "Double Masters 2022").
+        Fuera de ese caso se unen con ", " en el orden de la API: una edición
+        completa en otro orden sirve más que la mitad.
+        """
+        terminos = [t.strip() for t in terminos if t and t.strip()]
+        if len(terminos) <= 1:
+            return terminos[0] if terminos else ''
+        continuaciones = [t for t in terminos if _GRUPO_DE_MILES.match(t)]
+        inicios = [t for t in terminos if not _GRUPO_DE_MILES.match(t)]
+        if len(continuaciones) == 1 and len(inicios) == 1 and inicios[0][-1].isdigit():
+            return f"{inicios[0]},{continuaciones[0]}"
+        return ', '.join(terminos)
+
+    @classmethod
+    def _edicion_de(cls, prod: Dict) -> str:
+        """La edición/set del producto, o vacío."""
         for attr in prod.get('attributes', []):
-            nombre_attr = attr.get('name', '').lower()
-            if 'edición' in nombre_attr or 'edicion' in nombre_attr or 'set' in nombre_attr:
-                for term in attr.get('terms', []):
-                    return term.get('name', '')
+            if cls._es_atributo_edicion(attr.get('name', '')):
+                return cls._unir_terminos_edicion([t.get('name', '') for t in attr.get('terms', [])])
         return ''
 
     async def _fetch_single_card(self, client: httpx.AsyncClient, tienda_url: str, carta_nombre: str) -> List[Dict]:
@@ -124,19 +160,17 @@ class WooCommerceExtractor(BaseExtractor):
             if precio_clp <= 0:
                 continue
 
-            # Separar Edición de otros atributos para estructurar el nombre
-            edicion_api = ""
-            otros_atributos = []
-
-            for attr in prod.get('attributes', []):
-                nombre_attr = attr.get('name', '').lower()
-                for term in attr.get('terms', []):
-                    term_name = term.get('name', '')
-                    # Detectar si el atributo corresponde a la expansión/edición
-                    if 'edición' in nombre_attr or 'edicion' in nombre_attr or 'set' in nombre_attr:
-                        edicion_api = term_name
-                    else:
-                        otros_atributos.append(term_name)
+            # Separar Edición de otros atributos para estructurar el nombre. La
+            # edición sale de `_edicion_de`, la misma que se usa con la ficha:
+            # antes este bucle se quedaba con el último término y la ficha con
+            # el primero, y una edición partida en dos salía distinta por cada lado.
+            edicion_api = self._edicion_de(prod)
+            otros_atributos = [
+                term.get('name', '')
+                for attr in prod.get('attributes', [])
+                if not self._es_atributo_edicion(attr.get('name', ''))
+                for term in attr.get('terms', [])
+            ]
 
             # En cardnexus el hijo comprable no tiene página pública ni edición:
             # ambas salen de su ficha. Sin ficha en la respuesta queda el

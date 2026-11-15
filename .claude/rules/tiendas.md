@@ -127,6 +127,27 @@ hijo y el enlace y la edición de su ficha, que es la de SKU prefijo más largo 
 respuesta (`_ficha_de`). Sin ficha, queda el permalink propio, que en las otras WooCommerce
 es el correcto.
 
+**Una edición de cardnexus puede llegar partida en varios términos, y la Store API los
+devuelve en orden alfabético** (2026-11-15). La tienda cargó la edición de `sol-ring-28`
+(SKU `40K 250`) con coma, "Warhammer 40,000 Commander", y la API la trae como
+`['000 Commander', 'Warhammer 40']`. La otra impresión, `sol-ring-16`, vino entera
+("40.000", con punto). rhysticbazaar, también WooCommerce, trae esa misma edición con la
+coma entera, así que depende de cómo la tienda cargó el atributo, no de la plataforma. El
+extractor tomaba el primer término en la ficha y el último en el hijo, así que la oferta
+salía como "000 Commander". **No afectaba al Dólar Efectivo**: la edición no entra al cruce
+con Card Kingdom (`dolar-efectivo.md`), que además llama a ese set "Universes Beyond:
+Warhammer 40,000". Sí afectaba lo que se muestra y `_edicion_calza` (`src/busqueda.py`), que
+compara contra el set de Scryfall, "Warhammer 40,000 Commander".
+Ahora los dos caminos pasan por `_unir_terminos_edicion`. Si un término empieza con un grupo
+de miles ("000 ...") y el otro termina en dígito, los une con coma sin espacio ("Warhammer
+40,000 Commander", que `normalizar_edicion` iguala a la forma con punto). Exigir el grupo de
+miles evita pegar "2X2" con "Double Masters 2022". Fuera de ese caso los une con ", " en el
+orden de la API: una edición completa en otro orden sirve más que la mitad. La prueba usa los
+cuatro productos reales de esa respuesta. **El historial no se reescribió**: las 119 filas de
+cardnexus con "000 Commander" (del 20260922_220002 al 20261114_165413) quedan así, y en la
+serie histórica esa impresión aparece con dos ediciones. La foto vigente se corrige con la
+próxima corrida.
+
 **Cat Lotus declara el estado como un código** (`state`), y la tabla es la de su propio front
 (`ESTADOS` en el extractor, leída del chunk `5527-*.js` el 2026-10-25): 0 NM, 1 SP, 2 MP, 3 HP,
 4 DMG, 5 ALT. El mapeo anterior estaba corrido en uno (1 = NM, 2 = LP), así que toda copia SP

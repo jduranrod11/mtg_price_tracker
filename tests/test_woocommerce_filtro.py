@@ -147,3 +147,83 @@ def test_la_ficha_es_el_prefijo_mas_largo_y_por_palabra_entera():
     assert WooCommerceExtractor._ficha_de({"sku": "SOS 80 Inglés NM"}, fichas)["permalink"] == "b"
     assert WooCommerceExtractor._ficha_de({"sku": "SOS 8 Inglés NM"}, fichas)["permalink"] == "a"
     assert WooCommerceExtractor._ficha_de({"sku": "SOS 800 Inglés NM"}, fichas) is None
+
+
+# ---------- cardnexus: edición partida en la coma ----------
+
+# /wp-json/wc/store/products?search=Sol%20Ring (cardnexus.cl, 2026-11-15), recortado a
+# los campos que se leen. Las dos impresiones de Sol Ring de Warhammer 40,000 Commander:
+# en `sol-ring-16` la edición vino entera ("40.000", con punto); en `sol-ring-28` la tienda
+# la cargó con coma, quedó partida en dos términos y la API los devuelve en orden
+# alfabético. El extractor cargaba esa oferta con la edición "000 Commander".
+_CARDNEXUS_SOL_RING_40K = [
+    {"id": 102457, "name": "Sol Ring", "sku": "40K 251 Inglés NM Foil",
+     "is_purchasable": True, "is_in_stock": True,
+     "prices": {"price": "13990", "currency_minor_unit": 0},
+     "permalink": "https://cardnexus.cl/product/cn-child-d0a97eef6cf37ef77e54b12b9733b9849d879d5f/",
+     "attributes": [{"name": "idioma", "terms": [{"name": "Inglés"}]},
+                    {"name": "pa_condicion", "terms": [{"name": "NM"}]},
+                    {"name": "Foil", "terms": [{"name": "Foil"}]}]},
+    {"id": 8056, "name": "Sol Ring", "sku": "40K 251",
+     "is_purchasable": False, "is_in_stock": True,
+     "prices": {"price": "13990", "currency_minor_unit": 0},
+     "permalink": "https://cardnexus.cl/product/sol-ring-16/",
+     "attributes": [{"name": "Edición Magic", "terms": [{"name": "Warhammer 40.000 Commander"}]},
+                    {"name": "idioma", "terms": [{"name": "Inglés"}]},
+                    {"name": "Foil", "terms": [{"name": "Foil"}]},
+                    {"name": "pa_condicion", "terms": [{"name": "NM"}]}]},
+    {"id": 87702, "name": "Sol Ring", "sku": "40K 250 Inglés NM Foil",
+     "is_purchasable": True, "is_in_stock": True,
+     "prices": {"price": "13990", "currency_minor_unit": 0},
+     "permalink": "https://cardnexus.cl/product/cn-child-9973b25b3204e7a1db068762fbe6a223cf0032e3/",
+     "attributes": [{"name": "idioma", "terms": [{"name": "Inglés"}]},
+                    {"name": "pa_condicion", "terms": [{"name": "NM"}]},
+                    {"name": "Foil", "terms": [{"name": "Foil"}]}]},
+    {"id": 87701, "name": "Sol Ring", "sku": "40K 250",
+     "is_purchasable": False, "is_in_stock": True,
+     "prices": {"price": "13990", "currency_minor_unit": 0},
+     "permalink": "https://cardnexus.cl/product/sol-ring-28/",
+     "attributes": [{"name": "Edición Magic", "terms": [{"name": "000 Commander"}, {"name": "Warhammer 40"}]},
+                    {"name": "Numero", "terms": [{"name": "250"}]},
+                    {"name": "idioma", "terms": [{"name": "Inglés"}]},
+                    {"name": "Foil", "terms": [{"name": "Foil"}]},
+                    {"name": "pa_condicion", "terms": [{"name": "NM"}]}]},
+]
+
+
+def test_cardnexus_reconstruye_la_edicion_partida_en_la_coma():
+    from src.utils.parsers import normalizar_edicion, parsear_atributos_carta
+
+    filas = {f["url_oferta"]: f for f in _extraer(_CARDNEXUS_SOL_RING_40K, carta="Sol Ring")}
+    entera = parsear_atributos_carta(filas["https://cardnexus.cl/product/sol-ring-16/"]["titulo_tienda"])
+    partida = parsear_atributos_carta(filas["https://cardnexus.cl/product/sol-ring-28/"]["titulo_tienda"])
+
+    assert entera["edicion"] == "Warhammer 40.000 Commander"
+    assert partida["edicion"] == "Warhammer 40,000 Commander"
+    # Las dos impresiones calzan igual con el set de Scryfall, "Warhammer 40,000 Commander"
+    # (`_edicion_calza` de src/busqueda.py). Con Card Kingdom no se cruza la edición.
+    assert normalizar_edicion(partida["edicion"]) == normalizar_edicion(entera["edicion"]) == "warhammer40000commander"
+    assert (partida["idioma"], partida["estado"], partida["acabado"]) == ("EN", "NM", "Foil")
+
+
+@pytest.mark.parametrize("terminos, edicion", [
+    (["Warhammer 40.000 Commander"], "Warhammer 40.000 Commander"),
+    (["000 Commander", "Warhammer 40"], "Warhammer 40,000 Commander"),  # orden real de la API
+    (["Warhammer 40", "000 Commander"], "Warhammer 40,000 Commander"),
+    ([], ""),
+    (["", "  "], ""),
+    # Sin un número partido no hay cómo saber el orden: va completa, en el de la API.
+    (["Commander Legends", "Battle for Baldur's Gate"], "Commander Legends, Battle for Baldur's Gate"),
+    # Dígitos que no son un grupo de miles no se pegan como un número partido.
+    (["2X2", "Double Masters 2022"], "2X2, Double Masters 2022"),
+])
+def test_unir_terminos_edicion(terminos, edicion):
+    assert WooCommerceExtractor._unir_terminos_edicion(terminos) == edicion
+
+
+def test_el_hijo_comprable_con_la_edicion_partida_sale_igual_que_desde_la_ficha():
+    # Antes el bucle del hijo tomaba el último término ("Warhammer 40") y la ficha el primero.
+    hijo = {**_CARDNEXUS_SOL_RING_40K[2], "attributes": _CARDNEXUS_SOL_RING_40K[3]["attributes"]}
+    [fila] = _extraer([hijo], carta="Sol Ring")
+    assert "[Warhammer 40,000 Commander]" in fila["titulo_tienda"]
+    assert "Warhammer 40 " not in fila["titulo_tienda"].replace("[Warhammer 40,000 Commander]", "")
