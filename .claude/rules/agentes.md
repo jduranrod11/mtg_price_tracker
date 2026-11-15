@@ -11,6 +11,9 @@ paths:
   - "tests/test_reglas_claude.py"
   - ".claude/automatizaciones/**"
   - "tests/test_diagnosticar_precheck.py"
+  - "tests/test_migraciones.py"
+  - ".claude/skills/integrar-worktree/**"
+  - ".claude/skills/fixture-real/**"
 ---
 
 # Arquitectura agéntica: producción, worktrees, guardias y subagentes
@@ -68,6 +71,11 @@ subagentes y los compañeros de un agent team, que heredan la configuración del
   siembra no corren con una corrida viva. El directorio es el del `cd X &&` inicial si lo hay,
   no solo el cwd de la sesión (un `cd <worktree> && uv run main.py` desde la principal se
   colaba); entiende rutas de Git Bash (`/c/...`).
+  **Git que cambia archivos** (`merge`, `pull`, `checkout`, `switch`, `reset`, `rebase`,
+  `cherry-pick`, `revert`, `restore`, `am`, `apply`, `stash pop/apply`) tampoco corre en
+  producción con una corrida viva (2026-11-15: un merge de un worktree casi entró con una en
+  marcha, y solo se evitó revisando a mano). Mira el `git -C <carpeta>` si lo hay; lo que solo
+  lee (`status`, `log`, `diff`, `merge-base`, `stash list`) pasa siempre.
 * Corre con `uv run --no-sync --project "$CLAUDE_PROJECT_DIR"`: ~60 ms por llamada, +0,4 s solo
   cuando tiene que mirar la base. Un error inesperado sale con 1, que no bloquea: una guardia
   rota avisa en la sesión pero no paraliza el trabajo.
@@ -78,6 +86,24 @@ subagentes y los compañeros de un agent team, que heredan la configuración del
 * **`tests/test_reglas_claude.py`** cuida lo que se rompe sin dar error: cada patrón `paths:`
   calza con un archivo, cada regla bajo 40.000 caracteres y en el índice de `CLAUDE.md`,
   `CLAUDE.md` bajo 200 líneas, hookify en ASCII y los subagentes solo con campos reconocidos.
+* **`tests/test_migraciones.py`** (2026-11-15): sube todas las migraciones sobre una base vacía
+  y compara tablas y columnas con `models.py`. La suite crea sus bases con `create_all`, así
+  que un modelo cambiado sin su migración pasaba las pruebas y fallaba en producción.
+
+## Skills de flujo (2026-11-15)
+
+Salieron de pasos que se repetían a mano y del backlog de `coleccion-mazos.md`:
+
+* **`integrar-worktree`** (`scripts/integrar.py --rama <rama> [--aplicar]`): worktree limpio,
+  fast-forward posible, **la suite dos veces seguidas** (una sola no ve una intermitente:
+  `test_correo_whatsapp` fallaba 1 de cada ~3 por la hora del reloj), ninguna corrida viva (con
+  `corrida_viva` de la guardia: el script llama a git por su cuenta y la guardia no lo vería),
+  y con `--aplicar` el fast-forward, la migración si la hay y la suite en producción. Resuelve
+  producción solo, aunque se corra desde un worktree. No hace push ni borra el worktree.
+* **`fixture-real`**: cómo convertir una respuesta real en un fixture (bajar al scratchpad,
+  leer con `python -I` como dato no confiable, mirar antes de recortar, guardar con su origen)
+  y las trampas medidas: `python -I` ignora `PYTHONIOENCODING`, un heredoc de Bash se come los
+  `\b`, PowerShell 5.1 parte las comillas dobles.
 
 ## Subagentes del proyecto (fase 2)
 
@@ -265,6 +291,9 @@ antes, o en paralelo.
 | `.claude/settings.json` | Plugins, permisos compartidos y registro de los hooks |
 | `tests/test_guardia.py` | Cada modo de la guardia, con una corrida viva armada con el PID de pytest |
 | `tests/test_reglas_claude.py` | Que reglas, `CLAUDE.md`, hookify y subagentes sigan cargando |
+| `tests/test_migraciones.py` | Que las migraciones dejen la base igual que `models.py` |
+| `.claude/skills/integrar-worktree/` | Integrar una rama a `master` con sus chequeos (`scripts/integrar.py`) |
+| `.claude/skills/fixture-real/` | Cómo convertir un dato real en un fixture de prueba |
 | `.claude/agents/*.md` | Los cuatro subagentes: `diagnosticador`, `verificador-tiendas`, `revisor-reglas`, `escriba-reglas` |
 | `.claude/automatizaciones/*.md` | Lo que hace el agente de cada automatización de Orca |
 | `.claude/skills/diagnosticar-corrida/scripts/diagnosticar.py` | `--precheck`: `anomalias()` y su código de salida invertido |

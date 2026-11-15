@@ -45,6 +45,15 @@ PROTEGIDOS_EN_CORRIDA = ("src/", "main.py", "migrations/")
 
 RE_MAIN = re.compile(r"(^|[\s/\\\"'])main\.py\b")
 RE_ESCRIBE_BASE = re.compile(r"\balembic\b.*\b(upgrade|downgrade|stamp)\b|\bsembrar_catalogo\.py\b")
+# Git que cambia los archivos del checkout: en producción, con una corrida viva, es lo
+# mismo que editar `src/` a mano. El 2026-11-15 un `git merge` de un worktree a `master`
+# no lo vio la guardia; se evitó solo porque se revisó a mano antes de integrar.
+# Admite `git -C <carpeta>` y opciones `-c clave=valor` antes de la orden.
+RE_GIT_CAMBIA_ARBOL = re.compile(
+    r"\bgit(?:\s+-C\s+(?P<carpeta>\"[^\"]+\"|'[^']+'|\S+)|\s+-c\s+\S+)*"
+    r"\s+(?P<orden>merge|pull|checkout|switch|reset|rebase|cherry-pick|revert|restore|am|apply"
+    r"|stash\s+(?:pop|apply))(?=\s|$)"  # no `\b`: `merge-base` solo lee y calzaba
+)
 
 # verificador-tiendas: comandos completos permitidos (sin encadenar ni redirigir).
 PERMITIDOS_VERIFICADOR = (
@@ -215,6 +224,14 @@ def modo_comando(evento: dict) -> Optional[str]:
         viva = corrida_viva(raiz)
         if viva:
             return aviso_corrida(viva, "este comando escribe en la base")
+    git = RE_GIT_CAMBIA_ARBOL.search(comando)
+    if git:
+        # `git -C <carpeta>` manda sobre el cwd, igual que un `cd X &&` inicial.
+        destino = raiz_checkout(ruta_local(git.group("carpeta").strip("\"'"))) if git.group("carpeta") else raiz
+        if destino is not None and es_produccion(destino):
+            viva = corrida_viva(destino)
+            if viva:
+                return aviso_corrida(viva, f"`git {git.group('orden')}` cambia los archivos que ejecuta")
     return None
 
 

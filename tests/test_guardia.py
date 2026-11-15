@@ -290,3 +290,39 @@ def test_un_worktree_normal_no_es_de_automatizacion(worktree: Path, produccion: 
     assert guardia.modo_comando(_comando("git commit -am x", worktree)) is None
     assert guardia.modo_edicion(_edicion(worktree / "src" / "pipeline.py")) is None
     assert not guardia.es_de_automatizacion(produccion)
+
+
+# --- git que cambia archivos en producción con una corrida viva ---------------------
+
+@pytest.mark.parametrize("comando", [
+    "git merge --ff-only jduranrod11/coleccion-f1",
+    "git pull",
+    "git checkout master -- src/db/models.py",
+    "git reset --hard HEAD~1",
+    "git stash pop",
+    "git -c core.autocrlf=false rebase master",
+])
+def test_git_que_cambia_archivos_en_produccion_con_corrida_viva_se_bloquea(produccion: Path, comando: str) -> None:
+    # El 2026-11-15 un merge a master casi entra con una corrida viva: la guardia no lo veía.
+    _abrir_corrida_viva(produccion)
+    motivo = guardia.modo_comando(_comando(comando, produccion))
+    assert motivo and "20261115_120000" in motivo
+
+
+@pytest.mark.parametrize("comando", ["git status", "git log --oneline -3", "git diff master", "git stash list",
+                                     "git branch -D vieja", "git merge-base master HEAD"])
+def test_git_que_solo_lee_pasa_aunque_haya_corrida_viva(produccion: Path, comando: str) -> None:
+    _abrir_corrida_viva(produccion)
+    assert guardia.modo_comando(_comando(comando, produccion)) is None
+
+
+def test_git_que_cambia_archivos_sin_corrida_viva_pasa(produccion: Path) -> None:
+    assert guardia.modo_comando(_comando("git merge --ff-only rama", produccion)) is None
+
+
+def test_git_menos_c_apunta_a_produccion_aunque_la_sesion_este_en_un_worktree(produccion: Path, worktree: Path) -> None:
+    _abrir_corrida_viva(produccion)
+    assert guardia.modo_comando(_comando(f'git -C "{produccion}" merge --ff-only rama', worktree))
+    # Y al revés: en el worktree se puede, aunque producción esté corriendo.
+    assert guardia.modo_comando(_comando("git checkout -b otra", worktree)) is None
+    assert guardia.modo_comando(_comando(f"git -C {worktree.as_posix()} reset --hard", produccion)) is None

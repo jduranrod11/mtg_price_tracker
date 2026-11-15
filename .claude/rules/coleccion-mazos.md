@@ -166,25 +166,10 @@ archivo y no baja lo que no cambió (Scryfall los regenera una vez al día). Dec
 El usuario pidió ir anotando, en el camino, mejoras al entorno de desarrollo. Se proponen
 acá y se pasan a `agentes.md` cuando se hacen.
 
-* **La guardia no ve un `git merge` / `pull` / `checkout` en producción con una corrida
-  viva** (2026-11-15): cambian `src/` igual que un Edit, y solo se evitó revisando a mano
-  antes de integrar. Agregarlos al modo `comando`.
-* **Una skill `integrar-worktree`**: revisar que no haya corrida viva, suite completa,
-  fast-forward a `master`, migración si la hay, y limpiar el worktree. Hoy son cinco pasos a
-  mano que se repiten en cada integración.
-* **Detectar pruebas intermitentes**: `test_correo_whatsapp` fallaba 1 de cada ~3 veces por
-  la hora del reloj (corregido el 2026-11-15) y pasó inadvertida hasta correr la suite en un
-  worktree. Una opción: correr la suite dos veces en `integrar-worktree`.
-* **Una prueba que compare las migraciones con los modelos**: `alembic upgrade head` sobre
-  una base vacía y comparar tablas y columnas contra `Base.metadata`. Hoy nada detecta una
-  columna agregada a `models.py` sin su migración. Se escribió una así para la primera versión
-  de la F1 (antes de mover el catálogo a su archivo): sirve y corre en ~2 s.
-* **Una skill `fixture-real`** para el patrón que se repitió tres veces el 2026-11-15
-  (cardnexus, el catálogo): bajar una respuesta real a una carpeta propia del scratchpad,
-  leerla con `python -I` (como datos no confiables), recortarla a los casos que importan y
-  dejarla en `tests/fixtures/`. Con dos trampas medidas: `python -I` ignora
-  `PYTHONIOENCODING` (hay que `sys.stdout.reconfigure(encoding="utf-8")` adentro), y un
-  heredoc de Bash puede comerse los `\b` de una expresión regular.
+* **Hechas el 2026-11-15** (a pedido del usuario, ver `agentes.md`): la guardia de git en
+  producción con una corrida viva, la prueba que compara migraciones y modelos, y las skills
+  `integrar-worktree` (con la suite dos veces, para las intermitentes) y `fixture-real`.
+* Pendientes: ninguna por ahora. Lo que aparezca en la F2 se anota acá.
 
 ## Archivos de este tema
 
