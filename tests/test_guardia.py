@@ -6,8 +6,11 @@ el cerrojo del pipeline (`_sigue_viva`) reconoce como vivo.
 """
 
 import importlib.util
+import io
+import json
 import os
 import sqlite3
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -152,3 +155,36 @@ def test_escriba_en_bash_solo_prueba_las_reglas_y_lee_git(produccion: Path) -> N
     assert guardia.modo_escriba(_comando("uv run pytest -q", produccion))
     assert guardia.modo_escriba(_comando("git commit -am x", produccion))
     assert guardia.modo_escriba(_comando("uv run pytest -q tests/test_reglas_claude.py; rm x", produccion))
+
+
+# --- el modo del agente, por su tipo (compañeros de un agent team) ---------------
+
+def _por_main(modo: str, evento: dict, monkeypatch: pytest.MonkeyPatch) -> int:
+    """Como lo llama Claude Code: el evento por stdin y el modo como argumento."""
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(evento).encode("utf-8"))))
+    return guardia.main(["guardia.py", modo])
+
+
+def test_un_companero_verificador_tiene_su_guardia_aunque_no_cargue_su_frontmatter(
+    worktree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Un compañero de un agent team no aplica el `hooks:` de su definición; los hooks del
+    # proyecto sí corren, con `agent_type` en el evento.
+    evento = {**_comando("uv run python -c \"import sqlite3\"", worktree), "agent_type": "verificador-tiendas"}
+    assert _por_main("comando", evento, monkeypatch) == guardia.BLOQUEAR
+    evento = {**_comando("uv run scripts/buscar_carta.py \"Sol Ring\"", worktree), "agent_type": "verificador-tiendas"}
+    assert _por_main("comando", evento, monkeypatch) == 0
+
+
+def test_un_companero_escriba_solo_edita_las_reglas(produccion: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (produccion / ".claude" / "rules").mkdir(parents=True)
+    fuera = {**_edicion(produccion / "tests" / "test_x.py"), "agent_type": "escriba-reglas"}
+    assert _por_main("edicion", fuera, monkeypatch) == guardia.BLOQUEAR
+    regla = {**_edicion(produccion / ".claude" / "rules" / "tiendas.md"), "agent_type": "escriba-reglas"}
+    assert _por_main("edicion", regla, monkeypatch) == 0
+
+
+def test_los_demas_agentes_no_cargan_un_modo_ajeno(worktree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for tipo in ("diagnosticador", "Explore", ""):
+        evento = {**_comando("uv run python -c \"import sqlite3\"", worktree), "agent_type": tipo}
+        assert _por_main("comando", evento, monkeypatch) == 0

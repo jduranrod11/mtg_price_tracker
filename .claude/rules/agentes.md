@@ -168,11 +168,53 @@ tarjeta del worktree en `in-review`, sin leer y con una línea de resumen (`orca
   informe ya quedó escrito en la sesión antes de esa pregunta. Agregarlo es decisión del usuario.
 * Cada corrida deja un worktree. Al terminar con uno: `orca worktree rm --worktree id:<id>`.
 
+## Orquestación experimental (fase 4)
+
+Tres formas de repartir trabajo, de la más barata a la más cara. Por defecto, subagentes.
+
+* **Subagentes** (fase 2): una tarea acotada que solo devuelve su resultado.
+* **Agent teams de Claude Code**: compañeros que discuten entre sí. Se abren **por sesión**, con
+  `orca claude-teams` desde una terminal de Orca (cada compañero queda en un split de Orca).
+  **`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` no va en `.claude/settings.json` a propósito**: con
+  la variable puesta, todo subagente al que Claude le da nombre se lanza como compañero, así que
+  cambiaría la delegación de todas las sesiones, también la de las automatizaciones.
+* **Workers de Orca** (skill `orchestration`, `orca orchestration worker-start`): cuando hace
+  falta otro agente (Gemini 0.54.4 está instalado, y sirve solo con su sesión iniciada; Codex no
+  está) o un worktree propio por worker. Es la única forma de **implementar en paralelo**.
+
+Lo medido y leído de los agent teams (documentación de Claude Code, 2.1.325):
+
+* **Comparten el checkout del líder**: dos compañeros editando se pisan. Sirven para investigar
+  y revisar, no para implementar en paralelo (eso va con workers, un worktree cada uno).
+* **Un compañero creado desde una definición de `.claude/agents/` no aplica su `hooks:`** (sí
+  `tools`, `model` y el cuerpo; tampoco `skills:`, pero las skills del proyecto las carga igual).
+  Por eso la guardia del proyecto mira `agent_type` del evento: en los modos `edicion` y
+  `comando`, un `verificador-tiendas` o un `escriba-reglas` recibe además su modo propio
+  (`MODO_DEL_AGENTE`). Para un subagente se aplica dos veces, sin efecto. Probado con eventos
+  armados (`tests/test_guardia.py`); que el evento de un compañero traiga `agent_type` lo dice
+  la documentación, sin medir en un team real.
+* Las preguntas de permiso de los compañeros suben al líder: los permisos compartidos
+  (fase 1) las reducen. Un compañero arranca con el modo de permisos del líder.
+* No se reanudan con `/resume`, y un team es uno por sesión, sin teams anidados.
+
+Recetas (se le piden al líder en lenguaje natural, nombrando el tipo de agente):
+
+* **Revisión antes de integrar un worktree grande**: un compañero `revisor-reglas` (reglas del
+  proyecto), uno con `/code-review` (bugs genéricos) y uno que mire si cada bug de datos
+  corregido dejó su prueba con el dato real. El líder junta y no edita hasta que terminen.
+* **Hipótesis en competencia** cuando una tienda sale degradada sin errores claros: dos o tres
+  compañeros `diagnosticador`, uno por hipótesis (cambio de diseño, bloqueo, stock o wishlist),
+  que intentan descartar las de los otros. Solo leen: la verificación contra la tienda va
+  después, con un solo `verificador-tiendas`, para no multiplicar las peticiones.
+
 ## Deuda conocida
 
 * **cardnexus.cl: "Warhammer 40.000 Commander" sale como edición "000 Commander"** en
   `sol-ring-28` (la misma edición sale bien en `sol-ring-16`). Lo vio `verificador-tiendas` el
   2026-11-15, y puede romper el cruce con Card Kingdom. Sin investigar.
+* **Sin medir en un team real**: la guardia por `agent_type` en un compañero y `orca
+  claude-teams` en Windows (los splits de Orca reemplazan a tmux). Tampoco se corrió aún un
+  worker de Orca ni una automatización completa (solo el precheck).
 * `20261107_132710` sigue `en_curso` sin PID ("MUERTA sin cerrar"): fuera de la ventana del
   precheck, no despierta a nadie, pero ensucia el diagnóstico. Cerrarla es decisión del usuario.
 

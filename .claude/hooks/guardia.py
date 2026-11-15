@@ -220,12 +220,33 @@ MODOS = {
 }
 
 
+# El modo de cada subagente restringido y las herramientas que vigila. Su `hooks:` del
+# frontmatter ya lo aplica cuando corre como subagente, pero un compañero de un agent team
+# creado desde esa definición no lo aplica (la documentación lista lo que hereda: `tools`,
+# `model`, el cuerpo...; los hooks no). Los hooks del proyecto sí corren para él, y el evento
+# trae `agent_type`: por eso los modos `edicion` y `comando` lo miran también.
+MODO_DEL_AGENTE = {
+    "verificador-tiendas": ("verificador", ("Bash", "PowerShell")),
+    "escriba-reglas": ("escriba", ("Edit", "Write", "NotebookEdit", "Bash", "PowerShell")),
+}
+
+
+def modo_del_agente(evento: dict) -> Optional[str]:
+    """El modo restringido del agente que dispara el evento, si es uno de los de `MODO_DEL_AGENTE`."""
+    tipo = (evento.get("agent_type") or "").split(":")[-1]
+    modo, herramientas = MODO_DEL_AGENTE.get(tipo, (None, ()))
+    return modo if evento.get("tool_name") in herramientas else None
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2 or argv[1] not in MODOS:
         print(f"uso: guardia.py {{{'|'.join(MODOS)}}}", file=sys.stderr)
         return 1
     evento = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
     motivo = MODOS[argv[1]](evento)
+    if not motivo and argv[1] in ("edicion", "comando"):
+        propio = modo_del_agente(evento)
+        motivo = MODOS[propio](evento) if propio else None
     if motivo:
         sys.stderr.write(motivo + "\n")
         return BLOQUEAR
