@@ -194,8 +194,11 @@ y con una línea de resumen (`orca worktree set`).
 Tres formas de repartir trabajo, de la más barata a la más cara. Por defecto, subagentes.
 
 * **Subagentes** (fase 2): una tarea acotada que solo devuelve su resultado.
-* **Agent teams de Claude Code**: compañeros que discuten entre sí. Se abren **por sesión**, con
-  `orca claude-teams` desde una terminal de Orca (cada compañero queda en un split de Orca).
+* **Agent teams de Claude Code**: compañeros que discuten entre sí. Se abren **por sesión**.
+  **`orca claude-teams` no sirve en Windows** (medido el 2026-11-15: "Claude Agent Teams native
+  panes are not supported on Windows"). Se usa el modo in-process, en una terminal de Orca del
+  worktree: `$env:CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "1"; claude`. Los compañeros salen en
+  el panel bajo el prompt; con las flechas y Enter se ve cada uno.
   **`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` no va en `.claude/settings.json` a propósito**: con
   la variable puesta, todo subagente al que Claude le da nombre se lanza como compañero, así que
   cambiaría la delegación de todas las sesiones, también la de las automatizaciones.
@@ -210,11 +213,20 @@ Lo medido y leído de los agent teams (documentación de Claude Code, 2.1.325):
   y revisar, no para implementar en paralelo (eso va con workers, un worktree cada uno).
 * **Un compañero creado desde una definición de `.claude/agents/` no aplica su `hooks:`** (sí
   `tools`, `model` y el cuerpo; tampoco `skills:`, pero las skills del proyecto las carga igual).
-  Por eso la guardia del proyecto mira `agent_type` del evento: en los modos `edicion` y
-  `comando`, un `verificador-tiendas` o un `escriba-reglas` recibe además su modo propio
-  (`MODO_DEL_AGENTE`). Para un subagente se aplica dos veces, sin efecto. Probado con eventos
-  armados (`tests/test_guardia.py`); que el evento de un compañero traiga `agent_type` lo dice
-  la documentación, sin medir en un team real.
+  Los hooks del proyecto sí corren para él. Por eso, en los modos `edicion` y `comando`, un
+  `verificador-tiendas` o un `escriba-reglas` recibe además su modo propio (`MODO_DEL_AGENTE`).
+  Para un subagente se aplica dos veces, sin efecto.
+* **En el evento de un compañero, `agent_type` es su nombre, no su tipo** (medido el
+  2026-11-15 con un registro temporal de los eventos de la guardia). Un subagente común
+  trae `agent_type: "verificador-tiendas"`. El compañero `log-verificador`, del mismo tipo,
+  trae `agent_type: "log-verificador"` y `agent_id: "alog-verificador-…"`. La primera versión
+  buscaba el tipo en `agent_type`, y en un team real dejó pasar un `print(1)` de un
+  `verificador-tiendas` y una escritura en `tests/` de un `escriba-reglas`. Ahora, si
+  `agent_type` no es un tipo conocido, `tipo_del_companero` lo busca por nombre en
+  `~/.claude/teams/session-<8 primeros del session_id>/config.json` (`members[].agentType`,
+  con `leadSessionId` igual a la sesión). Repetida la prueba en vivo, los dos quedaron
+  bloqueados y ninguno buscó otro camino. Sin config del equipo no se adivina el tipo, y el
+  compañero no recibe un modo propio.
 * Las preguntas de permiso de los compañeros suben al líder: los permisos compartidos
   (fase 1) las reducen. Un compañero arranca con el modo de permisos del líder.
 * No se reanudan con `/resume`, y un team es uno por sesión, sin teams anidados.
@@ -233,10 +245,13 @@ Recetas (se le piden al líder en lenguaje natural, nombrando el tipo de agente)
 
 * **cardnexus.cl: "Warhammer 40.000 Commander" sale como edición "000 Commander"** en
   `sol-ring-28` (la misma edición sale bien en `sol-ring-16`). Lo vio `verificador-tiendas` el
-  2026-11-15, y puede romper el cruce con Card Kingdom. Sin investigar.
-* **Sin medir en un team real**: la guardia por `agent_type` en un compañero y `orca
-  claude-teams` en Windows (los splits de Orca reemplazan a tmux). Tampoco se corrió aún un
-  worker de Orca.
+  2026-11-15, y puede romper el cruce con Card Kingdom. La investigó el primer agent team ese
+  mismo día, con dos compañeros en hipótesis en competencia y sin red. El parser no corta
+  nada. La causa probable es el bucle de `src/extractors/woocommerce.py` (~131-137): se queda
+  con el **último** término del atributo de edición, así que una edición partida en dos
+  términos ("Warhammer 40" y "000 Commander") da exactamente "000 Commander". Falta confirmarlo
+  con los atributos reales de `sol-ring-28`.
+* **Sin medir todavía**: un worker de Orca.
 
 ## Archivos de este tema
 

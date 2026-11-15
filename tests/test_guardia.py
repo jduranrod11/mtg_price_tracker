@@ -165,23 +165,70 @@ def _por_main(modo: str, evento: dict, monkeypatch: pytest.MonkeyPatch) -> int:
     return guardia.main(["guardia.py", modo])
 
 
-def test_un_companero_verificador_tiene_su_guardia_aunque_no_cargue_su_frontmatter(
-    worktree: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Un compañero de un agent team no aplica el `hooks:` de su definición; los hooks del
-    # proyecto sí corren, con `agent_type` en el evento.
+def test_un_subagente_verificador_recibe_su_modo_por_su_tipo(worktree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # En el evento de un subagente, `agent_type` es el tipo de su definición (medido).
     evento = {**_comando("uv run python -c \"import sqlite3\"", worktree), "agent_type": "verificador-tiendas"}
     assert _por_main("comando", evento, monkeypatch) == guardia.BLOQUEAR
     evento = {**_comando("uv run scripts/buscar_carta.py \"Sol Ring\"", worktree), "agent_type": "verificador-tiendas"}
     assert _por_main("comando", evento, monkeypatch) == 0
 
 
-def test_un_companero_escriba_solo_edita_las_reglas(produccion: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_un_subagente_escriba_solo_edita_las_reglas(produccion: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (produccion / ".claude" / "rules").mkdir(parents=True)
     fuera = {**_edicion(produccion / "tests" / "test_x.py"), "agent_type": "escriba-reglas"}
     assert _por_main("edicion", fuera, monkeypatch) == guardia.BLOQUEAR
     regla = {**_edicion(produccion / ".claude" / "rules" / "tiendas.md"), "agent_type": "escriba-reglas"}
     assert _por_main("edicion", regla, monkeypatch) == 0
+
+
+SESION = "8e0121a9-0000-4000-8000-000000000000"
+
+
+@pytest.fixture
+def equipo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """La config de un equipo como la escribió Claude Code 2.1.325 el 2026-11-15 (recortada)."""
+    carpeta = tmp_path / "teams"
+    (carpeta / "session-8e0121a9").mkdir(parents=True)
+    miembros = [("team-lead", "team-lead"), ("hipotesis-parser", "general-purpose"),
+                ("prueba-verificador", "verificador-tiendas"), ("prueba-escriba", "escriba-reglas"),
+                ("log-verificador", "verificador-tiendas")]
+    config = {"name": "session-8e0121a9", "leadSessionId": SESION, "members": [
+        {"agentId": f"{n}@session-8e0121a9", "name": n, "agentType": t} for n, t in miembros]}
+    (carpeta / "session-8e0121a9" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setattr(guardia, "CARPETA_EQUIPOS", carpeta)
+    return carpeta
+
+
+def _de_companero(evento: dict, nombre: str) -> dict:
+    # Así llega el evento de un compañero (medido): `agent_type` es su NOMBRE, no su tipo.
+    return {**evento, "agent_type": nombre, "agent_id": f"a{nombre}-78600bf0f106c8fb", "session_id": SESION}
+
+
+def test_un_companero_verificador_recibe_su_modo_por_la_config_del_equipo(
+    worktree: Path, equipo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # El 2026-11-15 este comando corrió sin bloqueo en un team real: la guardia buscaba
+    # `verificador-tiendas` en `agent_type` y llegaba `prueba-verificador`.
+    evento = _de_companero(_comando("uv run python -c 'print(1)'", worktree), "prueba-verificador")
+    assert _por_main("comando", evento, monkeypatch) == guardia.BLOQUEAR
+    evento = _de_companero(_comando("git status", worktree), "log-verificador")
+    assert _por_main("comando", evento, monkeypatch) == 0
+
+
+def test_un_companero_escriba_recibe_su_modo_por_la_config_del_equipo(
+    worktree: Path, equipo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # El 2026-11-15 `prueba-escriba` creó tests/_prueba_guardia.txt sin bloqueo.
+    evento = _de_companero(_edicion(worktree / "tests" / "_prueba_guardia.txt"), "prueba-escriba")
+    assert _por_main("edicion", evento, monkeypatch) == guardia.BLOQUEAR
+
+
+def test_un_companero_comun_o_sin_config_no_recibe_modo(worktree: Path, equipo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    evento = _de_companero(_comando("uv run python -c 'print(1)'", worktree), "hipotesis-parser")
+    assert _por_main("comando", evento, monkeypatch) == 0
+    # Sesión sin equipo registrado: no hay cómo saber el tipo, y no se inventa.
+    ajeno = {**evento, "agent_type": "prueba-verificador", "session_id": "ffffffff-1111"}
+    assert guardia.modo_del_agente(ajeno) is None
 
 
 def test_los_demas_agentes_no_cargan_un_modo_ajeno(worktree: Path, monkeypatch: pytest.MonkeyPatch) -> None:

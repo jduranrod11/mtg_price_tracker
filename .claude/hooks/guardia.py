@@ -265,18 +265,41 @@ MODOS = {
 
 # El modo de cada subagente restringido y las herramientas que vigila. Su `hooks:` del
 # frontmatter ya lo aplica cuando corre como subagente, pero un compañero de un agent team
-# creado desde esa definición no lo aplica (la documentación lista lo que hereda: `tools`,
-# `model`, el cuerpo...; los hooks no). Los hooks del proyecto sí corren para él, y el evento
-# trae `agent_type`: por eso los modos `edicion` y `comando` lo miran también.
+# creado desde esa definición no lo aplica (medido el 2026-11-15). Los hooks del proyecto sí
+# corren para él: por eso los modos `edicion` y `comando` miran también de qué tipo es.
 MODO_DEL_AGENTE = {
     "verificador-tiendas": ("verificador", ("Bash", "PowerShell")),
     "escriba-reglas": ("escriba", ("Edit", "Write", "NotebookEdit", "Bash", "PowerShell")),
 }
+# Dónde guarda Claude Code el equipo de una sesión: `session-<8 primeros del session_id>`.
+CARPETA_EQUIPOS = Path.home() / ".claude" / "teams"
 
 
-def modo_del_agente(evento: dict) -> Optional[str]:
+def tipo_del_companero(evento: dict, carpeta: Optional[Path] = None) -> Optional[str]:
+    """El tipo de definición de un compañero, buscado por su nombre en la config del equipo.
+
+    Medido el 2026-11-15 con Claude Code 2.1.325: en el evento de un subagente `agent_type`
+    es el tipo de su definición, pero en el de un compañero es **su nombre** (el que le puso
+    el líder, como `log-verificador`). El tipo solo está en `members[].agentType` de
+    `config.json`, que Claude Code reescribe mientras el equipo vive.
+    """
+    nombre, sesion = evento.get("agent_type"), evento.get("session_id") or ""
+    if not nombre or not evento.get("agent_id") or len(sesion) < 8:
+        return None
+    try:
+        config = json.loads(((carpeta or CARPETA_EQUIPOS) / f"session-{sesion[:8]}" / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if config.get("leadSessionId") not in (None, sesion):
+        return None
+    return next((m.get("agentType") for m in config.get("members", []) if m.get("name") == nombre), None)
+
+
+def modo_del_agente(evento: dict, carpeta: Optional[Path] = None) -> Optional[str]:
     """El modo restringido del agente que dispara el evento, si es uno de los de `MODO_DEL_AGENTE`."""
     tipo = (evento.get("agent_type") or "").split(":")[-1]
+    if tipo not in MODO_DEL_AGENTE:
+        tipo = (tipo_del_companero(evento, carpeta) or "").split(":")[-1]
     modo, herramientas = MODO_DEL_AGENTE.get(tipo, (None, ()))
     return modo if evento.get("tool_name") in herramientas else None
 
