@@ -21,7 +21,9 @@
       "Bash(orca status *)",
       "Bash(orca worktree ps *)",
       "Bash(orca worktree list *)",
-      "Bash(orca worktree current *)"
+      "Bash(orca worktree current *)",
+      "Bash(orca worktree set *)",
+      "PowerShell(orca worktree set *)"
     ]
   },
   "hooks": {

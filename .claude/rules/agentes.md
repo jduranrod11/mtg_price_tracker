@@ -164,8 +164,13 @@ tarjeta del worktree en `in-review`, sin leer y con una línea de resumen (`orca
 * **Lo que el agente no hace lo pide el prompt, no un hook**: no edita, no escribe en la base,
   no corre `main.py` ni le pega a las tiendas. El daño posible queda acotado igual: está en un
   worktree descartable, sin base (fase 0), y las guardias de la fase 1 corren también ahí.
-* `orca worktree set` no está en `permissions.allow`, así que el último paso pide permiso: el
-  informe ya quedó escrito en la sesión antes de esa pregunta. Agregarlo es decisión del usuario.
+* `orca worktree set` (Bash y PowerShell) está en `permissions.allow`: solo cambia la tarjeta
+  del worktree en Orca, y sin el permiso el último paso de un agente desatendido se quedaba
+  esperando. Lo agregó el usuario a mano el 2026-11-15, porque el clasificador del modo auto no
+  deja que el agente se dé permisos a sí mismo.
+* El 2026-11-15 no quedaba ninguna corrida `en_curso`. Ese día se cerraron como `fallida`, con
+  `cerrar_ejecucion` y a pedido del usuario, `20261107_132710` y seis de agosto a octubre
+  guardadas sin PID, de antes de que existiera esa columna.
 * Cada corrida deja un worktree. Al terminar con uno: `orca worktree rm --worktree id:<id>`.
 
 ## Orquestación experimental (fase 4)
@@ -216,11 +221,6 @@ Recetas (se le piden al líder en lenguaje natural, nombrando el tipo de agente)
 * **Sin medir en un team real**: la guardia por `agent_type` en un compañero y `orca
   claude-teams` en Windows (los splits de Orca reemplazan a tmux). Tampoco se corrió aún un
   worker de Orca ni una automatización completa (solo el precheck).
-* Seis corridas de agosto a octubre de 2026 siguen `en_curso` sin PID, de antes de que se
-  guardara: `20260831_025900`, `20260919_220002`, `20260925_201127`, `20261003_220002`,
-  `20261006_023743` y `20261012_220002`. Están fuera de la ventana del diagnóstico y no bloquean
-  (el cerrojo sin PID mira la edad). `20261107_132710`, la séptima, se cerró como `fallida` el
-  2026-11-15, con `cerrar_ejecucion` y a pedido del usuario.
 
 ## Archivos de este tema
 
