@@ -246,11 +246,20 @@ Recetas (se le piden al líder en lenguaje natural, nombrando el tipo de agente)
 * **cardnexus.cl: "Warhammer 40.000 Commander" sale como edición "000 Commander"** en
   `sol-ring-28` (la misma edición sale bien en `sol-ring-16`). Lo vio `verificador-tiendas` el
   2026-11-15, y puede romper el cruce con Card Kingdom. La investigó el primer agent team ese
-  mismo día, con dos compañeros en hipótesis en competencia y sin red. El parser no corta
-  nada. La causa probable es el bucle de `src/extractors/woocommerce.py` (~131-137): se queda
-  con el **último** término del atributo de edición, así que una edición partida en dos
-  términos ("Warhammer 40" y "000 Commander") da exactamente "000 Commander". Falta confirmarlo
-  con los atributos reales de `sol-ring-28`.
+  mismo día, con dos compañeros en hipótesis en competencia y sin red: el parser no corta
+  nada, y la edición llega partida en dos términos. **Confirmado ese día** con una consulta
+  a la Store API (`search=Sol%20Ring`). La ficha `sol-ring-28` (id 87701, SKU `40K 250`) trae
+  `Edición Magic: ['000 Commander', 'Warhammer 40']`, mientras que `sol-ring-16` (id 8056,
+  `40K 251`) trae `['Warhammer 40.000 Commander']`. La tienda la cargó con coma ("40,000"),
+  WooCommerce la partió en la coma y devuelve los términos **en orden alfabético**. El
+  comprable no trae edición, así que sale de la ficha por `_edicion_de`
+  (`src/extractors/woocommerce.py:70-77`), que toma el **primer** término: "000 Commander". El
+  bucle de las líneas ~131-137 tomaría el último ("Warhammer 40"), pero solo si el comprable
+  trajera la edición. **El arreglo no puede unir en el orden de la API** (daría "000
+  Commander, Warhammer 40"). Hay que reconstruir el orden: el término que empieza con dígito
+  va después del que termina en dígito, y se unen con coma, lo que da "Warhammer 40,000
+  Commander", que normaliza igual que la de Card Kingdom. La prueba va en
+  `tests/test_woocommerce_filtro.py`, con estos dos productos reales.
 * **Sin medir todavía**: un worker de Orca.
 
 ## Archivos de este tema
