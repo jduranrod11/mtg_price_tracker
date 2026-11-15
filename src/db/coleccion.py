@@ -112,17 +112,97 @@ def mover_lista(session: Session, origen: str, dueno: str, lista: str, dueno_nue
     return resultado.rowcount
 
 
+def fisicas(copias: List[dict]) -> List[dict]:
+    """Las copias como cartas físicas: **los mazos armados comparten por impresión**.
+
+    El usuario mueve una misma carta de un mazo a otro (decisión del 2026-11-15): la misma
+    impresión, acabado, idioma y estado en dos mazos armados es **una** copia física, y
+    cuenta la mayor cantidad que pida un mazo. Impresiones distintas son copias distintas
+    (Sol Ring en 7 mazos con 6 impresiones son 6); si en realidad es la misma carta, se
+    corrige la impresión en el mazo y pasa a contar una vez. Lo que no viene de un mazo
+    (ManaBox, sueltas) se suma aparte: son cartas fuera de los mazos.
+
+    Cada fila trae `mazos`: los mazos armados que usan esa copia (vacío si no es de un mazo).
+    """
+    resultado = [{**c, "mazos": []} for c in copias if c["origen"] != ORIGEN_MAZO]
+    grupos: Dict[Tuple, dict] = {}
+    for copia in copias:
+        if copia["origen"] != ORIGEN_MAZO:
+            continue
+        clave = (copia["dueno"], *_clave(copia))
+        grupo = grupos.get(clave)
+        if grupo is None:
+            grupos[clave] = {**copia, "mazos": [copia["lista"]]}
+        else:
+            grupo["cantidad"] = max(grupo["cantidad"], copia["cantidad"])
+            grupo["mazos"].append(copia["lista"])
+    for grupo in grupos.values():
+        grupo["mazos"].sort()
+        grupo["lista"] = grupo["mazos"][0] if len(grupo["mazos"]) == 1 else None
+    resultado.extend(grupos.values())
+    return sorted(resultado, key=lambda c: (c["carta_nombre"], c["set_code"], c["origen"]))
+
+
 def resumen_por_dueno(session: Session) -> Dict[str, Dict[str, int]]:
-    """`{dueño: {copias, cartas distintas, listas}}`, sin contar los proxies como copias."""
-    filas = session.execute(
-        select(
-            Copia.dueno,
-            func.sum(Copia.cantidad).filter(Copia.proxy.is_(False)),
-            func.count(func.distinct(Copia.carta_nombre)),
-            func.count(func.distinct(Copia.lista)),
-        ).group_by(Copia.dueno)
-    ).all()
-    return {d: {"copias": int(c or 0), "cartas": int(n), "listas": int(l)} for d, c, n, l in filas}
+    """`{dueño: {copias, cartas distintas, listas}}`, en copias físicas (`fisicas`) y sin
+    contar los proxies como copias."""
+    columnas = [c.key for c in Copia.__table__.columns]
+    todas = [{c: getattr(f, c) for c in columnas} for f in session.scalars(select(Copia))]
+    resumen: Dict[str, Dict[str, int]] = {}
+    for dueno in sorted({c["dueno"] for c in todas}):
+        suyas = [c for c in todas if c["dueno"] == dueno]
+        resumen[dueno] = {
+            "copias": sum(c["cantidad"] for c in fisicas(suyas) if not c["proxy"]),
+            "cartas": len({c["carta_nombre"] for c in suyas}),
+            "listas": len({(c["origen"], c["lista"]) for c in suyas}),
+        }
+    return resumen
+
+
+def mover_copia(session: Session, dueno: str, origen: str, lista: str, antes: dict, despues: dict, cantidad: int) -> None:
+    """Pasa `cantidad` copias de una impresión a otra dentro de una lista (una entrada de un
+    mazo armado que se corrigió). `antes` identifica la copia (`carta_nombre`, `acabado`,
+    `idioma`, `proxy` y, si se sabe, `scryfall_id`); `despues` es la copia nueva completa.
+    No hace commit: va con la edición de la entrada.
+    """
+    filtro = [Copia.dueno == dueno, Copia.origen == origen, Copia.lista == lista,
+              Copia.carta_nombre == antes["carta_nombre"], Copia.acabado == antes["acabado"],
+              Copia.idioma == antes["idioma"], Copia.proxy.is_(bool(antes["proxy"]))]
+    if antes.get("scryfall_id"):
+        filtro.append(Copia.scryfall_id == antes["scryfall_id"])
+    vieja = session.scalars(select(Copia).where(*filtro)).first()
+    if vieja is not None:
+        vieja.cantidad -= cantidad
+        if vieja.cantidad <= 0:
+            session.delete(vieja)
+        session.flush()
+    else:
+        logger.warning(f"Lista '{lista}' de {dueno}: no estaba la copia de '{antes['carta_nombre']}' que se corrigió.")
+    clave = {c: despues[c] for c in CAMPOS_CLAVE}
+    nueva = session.scalars(select(Copia).filter_by(dueno=dueno, origen=origen, lista=lista, **clave)).first()
+    if nueva is None:
+        session.add(Copia(dueno=dueno, origen=origen, lista=lista, **{**despues, "cantidad": cantidad}))
+    else:
+        nueva.cantidad += cantidad
+    session.flush()
+
+
+def quitar_copia_suelta(session: Session, copia_id: int, cantidad: int = 1) -> int:
+    """Saca `cantidad` de una carta suelta (la lista «Sueltas»). Devuelve cuántas quedaron.
+
+    Solo las sueltas: una copia de ManaBox se corrige volviendo a importar su lista, y una
+    de un mazo armado, editando el mazo. Hace commit (Reglas #6).
+    """
+    copia = session.get(Copia, copia_id)
+    if copia is None or copia.origen != ORIGEN_MANUAL:
+        raise ValueError("Solo se puede sacar una carta suelta: las de un mazo se editan en el mazo.")
+    copia.cantidad -= cantidad
+    quedan = max(copia.cantidad, 0)
+    if quedan == 0:
+        session.delete(copia)
+    session.commit()
+    logger.info(f"Carta suelta: sale {cantidad} de {copia.carta_nombre} de {copia.dueno}; quedan {quedan}.")
+    return quedan
 
 
 ORIGEN_MANUAL = "manual"
@@ -147,3 +227,15 @@ def agregar_copia(session: Session, dueno: str, copia: dict) -> int:
     logger.info(f"Carta suelta: {copia['carta_nombre']} ({copia['set_code']} #{copia['numero']}, {copia['acabado']}) "
                 f"x{copia['cantidad']} para {dueno}; quedan {fila.cantidad}.")
     return fila.cantidad
+
+
+def mazos_por_carta(session: Session, dueno: str) -> Dict[str, List[str]]:
+    """`{carta: [mazos armados de esa persona que la usan]}`, para ver qué se comparte."""
+    resultado: Dict[str, List[str]] = {}
+    for nombre, lista in session.execute(
+        select(Copia.carta_nombre, Copia.lista).where(Copia.dueno == dueno, Copia.origen == ORIGEN_MAZO)
+        .distinct().order_by(Copia.carta_nombre, Copia.lista)
+    ):
+        resultado.setdefault(nombre, []).append(lista)
+    return resultado
+

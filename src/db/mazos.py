@@ -5,6 +5,7 @@ nombre). Esto guarda lo que la wishlist no necesita: las cantidades, las básica
 impresión de cada carta, y la marca de armado. Pasar sus cartas a la colección es
 `armar_mazo` (`src/coleccion.py`).
 """
+from collections import Counter
 from datetime import datetime
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
@@ -17,6 +18,8 @@ from src.db.models import Mazo, MazoCarta, MazoEntrada
 # Lo que distingue a dos entradas de un mismo mazo: una lista pegada puede repetir una
 # línea, y se suman.
 _CLAVE = ("seccion", "carta_nombre", "scryfall_id", "set_code", "numero", "acabado", "idioma", "proxy")
+# Lo que el usuario puede corregir de una entrada.
+CAMPOS_IMPRESION = ("scryfall_id", "set_code", "numero", "acabado", "idioma", "proxy")
 
 
 def reemplazar_entradas(session: Session, mazo_id: int, filas: Iterable[dict]) -> int:
@@ -24,6 +27,18 @@ def reemplazar_entradas(session: Session, mazo_id: int, filas: Iterable[dict]) -
 
     No hace commit: va dentro de la importación del mazo (`src/mazos.py`).
     """
+    # Lo corregido a mano se respeta (la fuente sigue diciendo la impresión equivocada):
+    # si la carta vuelve en una sola fila, lleva la impresión editada.
+    editadas = {e.carta_nombre: e for e in session.scalars(
+        select(MazoEntrada).where(MazoEntrada.mazo_id == mazo_id, MazoEntrada.editada.is_(True)))}
+    filas = list(filas)
+    veces = Counter(f["carta_nombre"] for f in filas)
+    if editadas:
+        filas = [
+            {**f, **{c: getattr(editadas[f["carta_nombre"]], c) for c in CAMPOS_IMPRESION}, "editada": True}
+            if f["carta_nombre"] in editadas and veces[f["carta_nombre"]] == 1 else f
+            for f in filas
+        ]
     juntas: Dict[Tuple, dict] = {}
     for fila in filas:
         clave = tuple(fila.get(c) for c in _CLAVE)
@@ -65,3 +80,19 @@ def seguir_copias_armadas(session: Session, mazo: Mazo, dueno_antes: str, nombre
     if mazo.armado_utc is None:
         return 0
     return db_coleccion.mover_lista(session, db_coleccion.ORIGEN_MAZO, dueno_antes, nombre_antes, mazo.dueno, mazo.nombre)
+
+
+def obtener_entrada(session: Session, mazo_id: int, entrada_id: int) -> MazoEntrada:
+    entrada = session.get(MazoEntrada, entrada_id)
+    if entrada is None or entrada.mazo_id != mazo_id:
+        raise ValueError(f"El mazo {mazo_id} no tiene la entrada {entrada_id}.")
+    return entrada
+
+
+def editar_entrada(session: Session, entrada: MazoEntrada, cambios: dict) -> None:
+    """Corrige la impresión de una entrada y la marca como editada. No hace commit."""
+    for campo in CAMPOS_IMPRESION:
+        if campo in cambios:
+            setattr(entrada, campo, cambios[campo])
+    entrada.editada = True
+    session.flush()

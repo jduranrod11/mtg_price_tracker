@@ -509,3 +509,29 @@ export function useAgregarCarta() {
     onSuccess: invalidar,
   })
 }
+
+export interface PedidoCorreccion {
+  entrada: number
+  scryfall_id: string
+  acabado: string
+  idioma: string
+  proxy: boolean
+}
+
+/** Corrige la impresión de una carta del mazo (y su copia, si el mazo está armado). */
+export function useCorregirEntrada(mazoId: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: ({ entrada, ...cuerpo }: PedidoCorreccion) =>
+      api.post<{ carta_nombre: string }>(`/api/mazos/${mazoId}/entradas/${entrada}`, cuerpo),
+    onSuccess: invalidar,
+  })
+}
+
+export function useQuitarSuelta() {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (pedido: { id: number; cantidad: number }) => api.post<{ quedan: number }>('/api/coleccion/carta/quitar', pedido),
+    onSuccess: invalidar,
+  })
+}

@@ -560,6 +560,8 @@ export interface Whatsapp {
 // --- Colección (F2b de `coleccion-mazos.md`) ---------------------------------------
 
 export interface CopiaColeccion {
+  /** Los mazos armados que usan esta copia física (comparten por impresión); vacío si no es de un mazo. */
+  mazos: string[]
   id: number
   dueno: string
   origen: string
@@ -637,6 +639,11 @@ export interface ResumenMazo {
 }
 
 export interface EntradaMazo {
+  id: number
+  /** Corregida a mano: volver a importar el mazo respeta su impresión. */
+  editada: boolean
+  /** Los otros mazos armados del dueño que usan esta carta (la va moviendo). */
+  otros_mazos: string[]
   seccion: string
   carta_nombre: string
   cantidad: number

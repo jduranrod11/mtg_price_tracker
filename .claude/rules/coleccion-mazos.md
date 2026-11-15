@@ -24,6 +24,8 @@ paths:
   - "tests/test_mazo_armado.py"
   - "tests/test_costo_mazo.py"
   - "tests/test_api_mazos.py"
+  - "tests/test_mazos_compartidos.py"
+  - "web/src/componentes/Mana.tsx"
 ---
 
 # Colección, mazos y constructor de Commander: el plan
@@ -295,7 +297,30 @@ CSV; el archivo al PC; importar.
 * **Las impresiones solo digitales no entran al catálogo** (`digital` de Scryfall: Arena,
   MTGO) y una carga las borra si quedaron de antes: la carta suelta ofrecía Damn de *Arena
   Anthology 2* y *Magic Online Promos*, y "la más reciente" de `resolver_impresion` podía
-  ser una de ellas.
+  ser una de ellas. La recarga de producción sacó 9.172 (de 120.135 a 110.963).
+
+## Ajustes después de la F3 (2026-11-15)
+
+El usuario armó sus 7 mazos reales ("atraxa irl", "jin irl"...) y pidió tres cosas:
+
+* **Una carta en varios mazos armados no son varias copias: la va moviendo.** Decisión del
+  usuario: **se comparte por impresión**. La misma impresión, acabado, idioma y estado en
+  dos mazos es una copia física y cuenta la mayor cantidad que pida un mazo
+  (`fisicas` en `src/db/coleccion.py`); impresiones distintas son copias distintas, y lo que
+  no viene de un mazo (ManaBox, sueltas) se suma aparte. Medido en sus mazos: 77 cartas están
+  en más de uno, pero solo 27 con la misma impresión en todos (Sol Ring está en 7 mazos con
+  6 impresiones: son copias de los precon); 36 impresiones se comparten, y la colección
+  baja de 700 a 662 copias. *Colección* muestra "se mueve entre N mazos" y el mazo, "también
+  en". Si en realidad es la misma carta física, se corrige la impresión y pasa a contar una.
+* **Corregir una carta del mazo** (otra edición cargada sin querer): impresión, acabado,
+  idioma y proxy (`corregir_entrada`, `POST /api/mazos/{id}/entradas/{entrada}`). Valida que
+  la impresión sea de esa carta y exista en ese acabado; si el mazo está armado, mueve su copia
+  (`mover_copia`). La entrada queda `editada` (migración `e5b2c8a1d904`) y **volver a
+  importar la respeta** si la carta vuelve en una sola fila. Las sueltas se pueden sacar desde
+  *Colección*; las de ManaBox se corrigen reimportando su lista.
+* **Los símbolos de maná reales** (`web/src/componentes/Mana.tsx`): los SVG de Scryfall de
+  W, U, B, R, G y C, guardados en `web/src/assets/mana/` (sin red al mostrarlos). Una
+  identidad vacía es el símbolo incoloro.
 
 ## Fuentes de datos y cómo se usan
 
@@ -354,4 +379,6 @@ acá y se pasan a `agentes.md` cuando se hacen.
 | `src/analytics/costo_mazo.py` | F3: cuánto cuesta completar un mazo (local + referencia de Card Kingdom) |
 | `src/api/rutas/mazos.py` | F3: la API de los mazos (lista, detalle, armar, volver a importar) |
 | `web/src/paginas/Mazos.tsx` | F3: la página *Mazos* y la vista de un mazo |
+| `web/src/componentes/Mana.tsx`, `web/src/assets/mana/` | Los símbolos de maná y la identidad de color |
+| `tests/test_mazos_compartidos.py` | Copias compartidas entre mazos y corregir una carta, con las copias reales del usuario |
 | `tests/test_mazo_armado.py`, `tests/fixtures/moxfield/`, `tests/test_costo_mazo.py`, `tests/test_api_mazos.py`, `web/src/paginas/Mazos.test.tsx` | F3: con el mazo real de Moxfield y sus líneas de Scryfall |

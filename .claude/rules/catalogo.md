@@ -36,7 +36,7 @@ también las necesitaba. El modelo separa tres cosas:
 |---|---|
 | `dim_mazo` | El mazo: nombre (único), **dueño** (una etiqueta, "Pepe" por defecto; la app no tiene cuentas), `fuente_url` de Moxfield/Archidekt, interruptor y `armado_utc` (F3: null es "en diseño") |
 | `dim_mazo_carta` | Qué cartas trae cada mazo, con su sección; `en_mazo` falso es "salió del mazo" |
-| `dim_mazo_entrada` | El mazo entero como lo trae la fuente: cantidades, básicas e impresión (F3, `coleccion-mazos.md`) |
+| `dim_mazo_entrada` | El mazo entero como lo trae la fuente: cantidades, básicas e impresión, y `editada` si se corrigió a mano (F3, `coleccion-mazos.md`) |
 | `dim_coleccion` | Qué cartas ya tiene cada persona, marcado a mano: el "ya la compré" |
 | `dim_copia` | Lo que cada persona tiene de verdad: de ManaBox, de un mazo armado o carta suelta (`coleccion-mazos.md`) |
 

@@ -264,7 +264,8 @@ class MazoEntrada(Base):
     cantidades ni básicas, y no se toca. Esto es el mazo como objeto de juego: cada carta
     con su sección, su cantidad (las básicas incluidas) y, cuando la fuente la da, su
     impresión y acabado, que es lo que pasa a la colección al marcarlo como armado.
-    Se reemplaza entera cada vez que se importa el mazo.
+    Se reemplaza entera cada vez que se importa el mazo, salvo la impresión de lo que el
+    usuario corrigió a mano (`editada`), que se respeta.
     """
     __tablename__ = 'dim_mazo_entrada'
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -278,6 +279,8 @@ class MazoEntrada(Base):
     acabado = Column(String, nullable=False, default="nonfoil")  # nonfoil | foil | etched
     idioma = Column(String, nullable=True)
     proxy = Column(Boolean, nullable=False, default=False)
+    # Corregida a mano (otra impresión, acabado o idioma): volver a importar no la pisa.
+    editada = Column(Boolean, nullable=False, default=False, server_default=text("0"))
 
 
 class MazoCarta(Base):

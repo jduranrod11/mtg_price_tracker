@@ -14,7 +14,7 @@ function datos(extra: Partial<DatosColeccion> = {}): DatosColeccion {
 const DAMN = {
   id: 1, dueno: 'Mari', origen: 'manabox', lista: 'Todo', scryfall_id: '23b95b26', carta_nombre: 'Damn',
   set_code: 'mh2', set_nombre: 'Modern Horizons 2', numero: '407', acabado: 'etched', idioma: 'en', estado: 'NM',
-  cantidad: 1, proxy: false, precio_usd: 3.99, origen_precio: 'impresion' as const, valor_clp: 3791,
+  cantidad: 1, proxy: false, precio_usd: 3.99, origen_precio: 'impresion' as const, valor_clp: 3791, mazos: [] as string[],
 }
 
 function resultado(guardado: boolean): ResultadoImportacion {
@@ -127,5 +127,16 @@ describe('Colección', () => {
     expect(await screen.findByText('Damn: 2 en la lista «Sueltas» de Pepe.')).toBeInTheDocument()
     const [post] = fetchFalso.mock.calls.filter(([, o]) => o?.method === 'POST').map(([, o]) => JSON.parse(String(o?.body)))
     expect(post).toEqual({ dueno: 'Pepe', scryfall_id: impresiones[1].scryfall_id, acabado: 'etched', idioma: 'es', estado: 'NM', cantidad: 2 })
+  })
+
+  it('una copia que se mueve entre mazos armados aparece una vez, con sus mazos', async () => {
+    // Ancient Tomb UMA #236 en tres de los mazos reales del usuario: es la misma carta.
+    const tomb = { ...DAMN, id: 9, dueno: 'Pepe', origen: 'mazo', lista: '', carta_nombre: 'Ancient Tomb', set_code: 'uma',
+                   set_nombre: 'Ultimate Masters', numero: '236', acabado: 'nonfoil', mazos: ['jin irl', "k'rrik irl", 'zhulodok irl'] }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(datos({ copias: [tomb] })), { status: 200 })))
+    renderizar(<Coleccion />)
+    const donde = await screen.findByText('se mueve entre 3 mazos')
+    expect(donde).toHaveAttribute('title', "jin irl, k'rrik irl, zhulodok irl")
+    expect(screen.getAllByText('Ancient Tomb')).toHaveLength(1)
   })
 })

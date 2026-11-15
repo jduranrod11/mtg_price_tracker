@@ -16,9 +16,11 @@ const VIEJO: ResumenMazo = {
   faltan: 0, sin_lista: true,
 }
 
+let siguiente = 0
 function entrada(extra: Partial<EntradaMazo>): EntradaMazo {
+  siguiente += 1
   return {
-    seccion: 'mainboard', carta_nombre: '', cantidad: 1, scryfall_id: null, set_code: null, numero: null,
+    id: siguiente, editada: false, otros_mazos: [], seccion: 'mainboard', carta_nombre: '', cantidad: 1, scryfall_id: null, set_code: null, numero: null,
     acabado: 'nonfoil', idioma: 'en', proxy: false, basica: false, la_tiene: false, precio_clp: null,
     origen_precio: null, tienda: null, ...extra,
   }
@@ -32,7 +34,10 @@ const DETALLE: DetalleMazo = {
   },
   entradas: [
     entrada({ seccion: 'comandante', carta_nombre: 'Ghost of Ramirez DePietro', set_code: 'clb', numero: '71', la_tiene: true }),
-    entrada({ carta_nombre: 'Sol Ring', set_code: '40k', numero: '250', origen_precio: 'local', precio_clp: 2490, tienda: 'La Comarca' }),
+    entrada({ carta_nombre: 'Sol Ring', set_code: '40k', numero: '250', origen_precio: 'local', precio_clp: 2490, tienda: 'La Comarca',
+              otros_mazos: ['atraxa irl', 'jin irl'] }),
+    entrada({ id: 50, carta_nombre: 'Darksteel Citadel', set_code: 'plst', numero: 'C14-290', scryfall_id: '0b9605b7-5146-4bdc-890a-c23fa1bfebc2',
+              la_tiene: true }),
     entrada({ carta_nombre: 'Damn', acabado: 'etched', origen_precio: 'card_kingdom', precio_clp: 3316 }),
     entrada({ carta_nombre: 'Plains', cantidad: 30, basica: true }),
   ],
@@ -41,6 +46,15 @@ const DETALLE: DetalleMazo = {
 function servidor(detalle: DetalleMazo = DETALLE) {
   const fetchFalso = vi.fn(async (url: string, opciones?: RequestInit) => {
     const responder = (cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status: 200 })
+    if (url.includes('/impresiones')) {
+      return responder({ impresiones: [
+        { scryfall_id: '0b9605b7-5146-4bdc-890a-c23fa1bfebc2', set_code: 'plst', set_nombre: 'The List', numero: 'C14-290',
+          acabados: ['nonfoil'], idioma: 'en', lanzada: '2024-12-02' },
+        { scryfall_id: 'b379ba64-adf5-4a64-9f28-ace36f1b887b', set_code: 'fdc', set_nombre: 'Foundations Commander', numero: '300',
+          acabados: ['nonfoil'], idioma: 'en', lanzada: '2024-11-15' },
+      ] })
+    }
+    if (opciones?.method === 'POST' && url.includes('/entradas/')) return responder({ carta_nombre: 'Darksteel Citadel' })
     if (opciones?.method === 'POST') {
       const pedido = JSON.parse(String(opciones.body))
       return responder({
@@ -78,7 +92,8 @@ describe('Mazos', () => {
     expect(screen.getByText('CK')).toBeInTheDocument()
     expect(screen.getByText('40K #250')).toBeInTheDocument()
     expect(screen.getByText('básica')).toBeInTheDocument()
-    expect(screen.getByText('Mazo principal · 32')).toBeInTheDocument()
+    expect(screen.getByText('Mazo principal · 33')).toBeInTheDocument()
+    expect(screen.getByText('también en 2 mazos')).toHaveAttribute('title', 'También en: atraxa irl, jin irl')
   })
 
   it('armar es en dos pasos: la vista previa no guarda', async () => {
@@ -109,5 +124,21 @@ describe('Mazos', () => {
     enMazo()
     expect(await screen.findByText('sin tasa de cambio registrada')).toBeInTheDocument()
     expect(screen.queryByText('$0')).not.toBeInTheDocument()
+  })
+
+  it('corrige la impresión de una carta del mazo', async () => {
+    const fetchFalso = servidor()
+    enMazo()
+    fireEvent.click(await screen.findByRole('button', { name: 'Corregir la impresión de Darksteel Citadel' }))
+    const impresion = await screen.findByLabelText('Impresión de Darksteel Citadel')
+    await vi.waitFor(() => expect(impresion).toHaveValue('0b9605b7-5146-4bdc-890a-c23fa1bfebc2'))
+    fireEvent.change(impresion, { target: { value: 'b379ba64-adf5-4a64-9f28-ace36f1b887b' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await vi.waitFor(() => expect(screen.queryByLabelText('Impresión de Darksteel Citadel')).not.toBeInTheDocument())
+    const [url, opciones] = fetchFalso.mock.calls.find(([u, o]) => o?.method === 'POST' && String(u).includes('/entradas/'))!
+    expect(String(url)).toContain('/api/mazos/7/entradas/50')
+    expect(JSON.parse(String(opciones?.body))).toEqual(
+      { scryfall_id: 'b379ba64-adf5-4a64-9f28-ace36f1b887b', acabado: 'nonfoil', idioma: 'en', proxy: false })
   })
 })

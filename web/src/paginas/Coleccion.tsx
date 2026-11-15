@@ -8,6 +8,7 @@ import { useDeferredValue, useMemo, useState } from 'react'
 
 import {
   type PedidoImportacion, useAgregarCarta, useBorrarLista, useBuscarCartas, useColeccion, useImpresiones, useImportarColeccion,
+  useQuitarSuelta,
 } from '../api/consultas'
 import type { CopiaColeccion, ListaColeccion, ResultadoImportacion } from '../api/tipos'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
@@ -281,6 +282,26 @@ function Listas({ dueno, listas }: { dueno: string; listas: ListaColeccion[] }) 
   )
 }
 
+// Una copia de un mazo armado puede estar en varios: es la misma carta que se mueve.
+function Donde({ copia }: { copia: CopiaColeccion }) {
+  const quitar = useQuitarSuelta()
+  if (copia.mazos.length > 1) {
+    return <span title={copia.mazos.join(', ')}>se mueve entre {copia.mazos.length} mazos</span>
+  }
+  if (copia.mazos.length === 1) return <span>mazo {copia.mazos[0]}</span>
+  return (
+    <span className="inline-flex items-center gap-1">
+      {copia.lista}
+      {copia.origen === 'manual' && (
+        <button type="button" aria-label={`Sacar una ${copia.carta_nombre}`} className="text-tenue hover:text-malo"
+                onClick={() => { if (window.confirm(`¿Sacar una ${copia.carta_nombre} de las sueltas?`)) quitar.mutate({ id: copia.id, cantidad: 1 }) }}>
+          <Trash2 className="size-3.5" />
+        </button>
+      )}
+    </span>
+  )
+}
+
 function TablaCopias({ copias }: { copias: CopiaColeccion[] }) {
   const [busqueda, setBusqueda] = useState('')
   const [visibles, setVisibles] = useState(POR_PAGINA)
@@ -303,7 +324,7 @@ function TablaCopias({ copias }: { copias: CopiaColeccion[] }) {
           <thead className="bg-superficie-2 text-left text-xs text-tenue">
             <tr>
               <th className="px-3 py-2">Carta</th><th className="px-3 py-2">Edición</th><th className="px-3 py-2">Acabado</th>
-              <th className="px-3 py-2">Idioma</th><th className="px-3 py-2">Estado</th>
+              <th className="px-3 py-2">Idioma</th><th className="px-3 py-2">Estado</th><th className="px-3 py-2">Dónde</th>
               <th className="px-3 py-2 text-right">Cant.</th><th className="px-3 py-2 text-right">Valor</th>
             </tr>
           </thead>
@@ -318,6 +339,7 @@ function TablaCopias({ copias }: { copias: CopiaColeccion[] }) {
                 <td className="px-3 py-1.5">{ACABADOS[c.acabado] ?? c.acabado}</td>
                 <td className="px-3 py-1.5 uppercase">{c.idioma}</td>
                 <td className="px-3 py-1.5">{c.estado}</td>
+                <td className="px-3 py-1.5 text-suave"><Donde copia={c} /></td>
                 <td className="cifra px-3 py-1.5 text-right">{c.cantidad}</td>
                 <td className="cifra px-3 py-1.5 text-right"
                     title={c.proxy ? 'Un proxy no tiene valor de mercado' : c.precio_usd === null ? 'Sin precio en Card Kingdom' : `${usd(c.precio_usd)} c/u en Card Kingdom`}>

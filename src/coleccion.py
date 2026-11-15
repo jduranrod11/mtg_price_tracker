@@ -20,7 +20,7 @@ import csv
 import io
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -252,6 +252,18 @@ ORIGEN_MAZO = db_coleccion.ORIGEN_MAZO
 SECCIONES_ARMADAS = (COMANDANTE, MAINBOARD)
 
 
+def _copia_de_mazo(impresion: Any, nombre: str, acabado: str, idioma: Optional[str], cantidad: int,
+                   proxy: bool) -> dict:
+    """Una copia de un mazo armado: la impresión del catálogo, en NM (el mazo no dice el estado)."""
+    return {
+        "scryfall_id": impresion.scryfall_id, "oracle_id": impresion.oracle_id, "carta_nombre": nombre,
+        "set_code": impresion.set_code, "set_nombre": impresion.set_nombre, "numero": impresion.numero,
+        "acabado": acabado, "idioma": idioma or "en", "estado": "NM", "cantidad": cantidad, "proxy": proxy,
+        "firmada": False, "alterada": False, "mal_impresa": False,
+        "precio_compra": None, "moneda_compra": None, "agregada_utc": None,
+    }
+
+
 def armar_mazo(
     session: Session,
     mazo_id: int,
@@ -282,25 +294,8 @@ def armar_mazo(
             continue
         if como == "carta":
             sin_impresion += 1
-        copias.append({
-            "scryfall_id": impresion.scryfall_id,
-            "oracle_id": impresion.oracle_id,
-            "carta_nombre": carta.nombre if carta is not None else entrada.carta_nombre,
-            "set_code": impresion.set_code,
-            "set_nombre": impresion.set_nombre,
-            "numero": impresion.numero,
-            "acabado": entrada.acabado,
-            "idioma": entrada.idioma or "en",
-            "estado": "NM",
-            "cantidad": entrada.cantidad,
-            "proxy": entrada.proxy,
-            "firmada": False,
-            "alterada": False,
-            "mal_impresa": False,
-            "precio_compra": None,
-            "moneda_compra": None,
-            "agregada_utc": None,
-        })
+        copias.append(_copia_de_mazo(impresion, carta.nombre if carta is not None else entrada.carta_nombre,
+                                     entrada.acabado, entrada.idioma, entrada.cantidad, entrada.proxy))
     # Dos entradas que resuelven a la misma copia (el comandante también en el principal) se suman.
     juntas: Dict[Tuple, dict] = {}
     for copia in copias:
@@ -323,3 +318,45 @@ def desarmar_mazo(session: Session, mazo_id: int) -> int:
     sacadas = db_coleccion.borrar_lista(session, mazo.dueno, ORIGEN_MAZO, mazo.nombre)
     logger.info(f"Mazo '{mazo.nombre}' vuelve a en diseño: {sacadas} fila(s) salen de la colección de {mazo.dueno}.")
     return sacadas
+
+
+def corregir_entrada(
+    session: Session,
+    mazo_id: int,
+    entrada_id: int,
+    sesion_catalogo: Session,
+    scryfall_id: str,
+    acabado: str,
+    idioma: str,
+    proxy: bool,
+) -> dict:
+    """Corrige la impresión de una carta del mazo (se cargó otra edición sin querer).
+
+    La impresión tiene que ser de la misma carta y existir en ese acabado. Si el mazo está
+    armado, su copia en la colección cambia con ella (si no, la colección seguiría con la
+    edición equivocada). La entrada queda `editada`: volver a importar el mazo la respeta.
+    """
+    mazo = db_mazos.obtener_mazo(session, mazo_id)
+    entrada = db_mazos.obtener_entrada(session, mazo_id, entrada_id)
+    impresion = db_catalogo.impresion_por_id(sesion_catalogo, scryfall_id)
+    carta = db_catalogo.carta_por_nombre(sesion_catalogo, entrada.carta_nombre)
+    if impresion is None or carta is None or impresion.oracle_id != carta.oracle_id:
+        raise ValueError(f"Esa impresión no es de '{entrada.carta_nombre}'.")
+    acabados = [a for a in impresion.acabados.split(",") if a]
+    if acabados and acabado not in acabados:
+        raise ValueError(f"{impresion.set_code.upper()} #{impresion.numero} no existe en {acabado}: solo en {', '.join(acabados)}.")
+    antes = {"carta_nombre": entrada.carta_nombre, "acabado": entrada.acabado, "idioma": entrada.idioma or "en",
+             "proxy": entrada.proxy, "scryfall_id": entrada.scryfall_id}
+    db_mazos.editar_entrada(session, entrada, {
+        "scryfall_id": impresion.scryfall_id, "set_code": impresion.set_code, "numero": impresion.numero,
+        "acabado": acabado, "idioma": idioma.lower(), "proxy": proxy,
+    })
+    if mazo.armado_utc is not None and entrada.seccion in SECCIONES_ARMADAS:
+        despues = _copia_de_mazo(impresion, carta.nombre, acabado, idioma.lower(), entrada.cantidad, proxy)
+        db_coleccion.mover_copia(session, mazo.dueno, ORIGEN_MAZO, mazo.nombre, antes, despues, entrada.cantidad)
+    session.commit()
+    logger.info(f"Mazo '{mazo.nombre}': {entrada.carta_nombre} pasa a {impresion.set_code.upper()} #{impresion.numero} "
+                f"({acabado}, {idioma}{', proxy' if proxy else ''}).")
+    return {"carta_nombre": entrada.carta_nombre, "set_code": impresion.set_code, "numero": impresion.numero,
+            "acabado": acabado, "idioma": idioma.lower(), "proxy": proxy, "armado": mazo.armado_utc is not None}
+

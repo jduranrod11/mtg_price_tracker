@@ -4,43 +4,23 @@
 // columna para el bracket según varias fuentes, que llega con la F4.
 // Marcar un mazo como armado pasa sus cartas a la colección del dueño, en dos pasos.
 
-import { ArrowLeft, Check, Download, ExternalLink, Layers, RefreshCw, Shield, X } from 'lucide-react'
+import { ArrowLeft, Check, Download, ExternalLink, Layers, Pencil, RefreshCw, Shield, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
-import { useArmarMazo, useMazo, useMazos, useReimportarMazo } from '../api/consultas'
+import { useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo } from '../api/consultas'
 import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../api/tipos'
+import { Identidad } from '../componentes/Mana'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { clp, entero, hace } from '../lib/formato'
 import { Kpi } from './Comprar'
 
-const COLORES: Record<string, { nombre: string; clase: string }> = {
-  W: { nombre: 'Blanco', clase: 'bg-amber-50 text-amber-900 border-amber-300' },
-  U: { nombre: 'Azul', clase: 'bg-sky-200 text-sky-900 border-sky-400' },
-  B: { nombre: 'Negro', clase: 'bg-zinc-700 text-zinc-50 border-zinc-500' },
-  R: { nombre: 'Rojo', clase: 'bg-red-300 text-red-950 border-red-500' },
-  G: { nombre: 'Verde', clase: 'bg-emerald-300 text-emerald-950 border-emerald-500' },
-}
 const SECCIONES: Record<string, string> = {
   comandante: 'Comandante', mainboard: 'Mazo principal', sideboard: 'Sideboard', considerando: 'Considerando',
 }
 const ACABADOS: Record<string, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' }
-
-function Identidad({ colores }: { colores: string | null }) {
-  if (colores === null) return null
-  if (!colores) return <span className="text-sm text-tenue">Incoloro</span>
-  return (
-    <span className="inline-flex gap-1">
-      {colores.split('').map((c) => (
-        <span key={c} title={COLORES[c]?.nombre ?? c}
-              className={`inline-flex size-6 items-center justify-center rounded-full border text-xs font-bold ${COLORES[c]?.clase ?? ''}`}>
-          {c}
-        </span>
-      ))}
-    </span>
-  )
-}
+const IDIOMAS = ['en', 'es', 'ja', 'pt', 'de', 'fr', 'it', 'ko', 'ru', 'zhs', 'zht', 'ph']
 
 function EstadoMazo({ mazo }: { mazo: ResumenMazo }) {
   if (mazo.sin_lista) return <Insignia tono="medio">sin lista completa</Insignia>
@@ -93,7 +73,9 @@ export function Mazos() {
   if (!data) return null
 
   const duenos = ['Todos', ...Array.from(new Set(data.mazos.map((m) => m.dueno)))]
+  // Los mazos con su lista completa primero: los viejos sin lista tapaban a los reales.
   const visibles = data.mazos.filter((m) => dueno === 'Todos' || m.dueno === dueno)
+    .sort((a, b) => Number(a.sin_lista) - Number(b.sin_lista))
   const sinLista = data.mazos.filter((m) => m.sin_lista).length
 
   return (
@@ -199,15 +181,73 @@ function Armado({ mazo }: { mazo: DetalleMazo }) {
   )
 }
 
-function FilaEntrada({ e }: { e: EntradaMazo }) {
+// Corregir la impresión de una carta (se cargó otra edición sin querer). Si el mazo está
+// armado, su copia en la colección cambia con ella; volver a importar lo respeta.
+function EditarEntrada({ mazoId, e, alCerrar }: { mazoId: number; e: EntradaMazo; alCerrar: () => void }) {
+  const { data } = useImpresiones(e.carta_nombre)
+  const corregir = useCorregirEntrada(mazoId)
+  const [scryfallId, setScryfallId] = useState(e.scryfall_id ?? '')
+  const [acabado, setAcabado] = useState(e.acabado)
+  const [idioma, setIdioma] = useState(e.idioma ?? 'en')
+  const [proxy, setProxy] = useState(e.proxy)
+  const impresion = data?.impresiones.find((i) => i.scryfall_id === scryfallId) ?? data?.impresiones[0]
+  const acabados = impresion?.acabados.length ? impresion.acabados : ['nonfoil']
+  const acabadoValido = acabados.includes(acabado) ? acabado : acabados[0]
+  const clase = 'h-8 rounded-lg border border-borde bg-superficie px-2'
+  return (
+    <div className="flex flex-wrap items-center gap-2 py-1">
+      <select aria-label={`Impresión de ${e.carta_nombre}`} value={impresion?.scryfall_id ?? ''} onChange={(ev) => setScryfallId(ev.target.value)}
+              className={`${clase} max-w-72`}>
+        {data?.impresiones.map((i) => (
+          <option key={i.scryfall_id} value={i.scryfall_id}>{i.set_nombre} ({i.set_code.toUpperCase()} #{i.numero})</option>
+        ))}
+      </select>
+      <select aria-label="Acabado" value={acabadoValido} onChange={(ev) => setAcabado(ev.target.value)} className={clase}>
+        {acabados.map((a) => <option key={a} value={a}>{ACABADOS[a] ?? a}</option>)}
+      </select>
+      <select aria-label="Idioma" value={idioma} onChange={(ev) => setIdioma(ev.target.value)} className={clase}>
+        {IDIOMAS.map((i) => <option key={i}>{i}</option>)}
+      </select>
+      <label className="inline-flex items-center gap-1"><input type="checkbox" checked={proxy} onChange={(ev) => setProxy(ev.target.checked)} /> proxy</label>
+      <Boton tamano="sm" variante="primario" disabled={!impresion} cargando={corregir.isPending}
+             onClick={() => impresion && corregir.mutate(
+               { entrada: e.id, scryfall_id: impresion.scryfall_id, acabado: acabadoValido, idioma, proxy },
+               { onSuccess: alCerrar })}>
+        Guardar
+      </Boton>
+      <Boton tamano="sm" variante="fantasma" onClick={alCerrar}>Cancelar</Boton>
+      {corregir.error && <span className="text-malo">{corregir.error.message}</span>}
+    </div>
+  )
+}
+
+function FilaEntrada({ mazoId, e }: { mazoId: number; e: EntradaMazo }) {
+  const [editando, setEditando] = useState(false)
   return (
     <tr className="border-t border-borde">
       <td className="cifra px-3 py-1.5 text-right">{e.cantidad}</td>
       <td className="px-3 py-1.5">
         {e.carta_nombre}
         {e.proxy && <Insignia className="ml-2">proxy</Insignia>}
+        {e.otros_mazos.length > 0 && (
+          <span className="ml-2 text-xs text-tenue" title={`También en: ${e.otros_mazos.join(', ')}`}>
+            también en {e.otros_mazos.length === 1 ? e.otros_mazos[0] : `${e.otros_mazos.length} mazos`}
+          </span>
+        )}
+        {editando && <EditarEntrada mazoId={mazoId} e={e} alCerrar={() => setEditando(false)} />}
       </td>
-      <td className="px-3 py-1.5 text-suave">{e.set_code ? `${e.set_code.toUpperCase()} #${e.numero ?? ''}` : '—'}</td>
+      <td className="px-3 py-1.5 text-suave">
+        <span className="inline-flex items-center gap-1">
+          {e.set_code ? `${e.set_code.toUpperCase()} #${e.numero ?? ''}` : '—'}
+          {e.editada && <Insignia title="Corregida a mano: volver a importar la respeta">editada</Insignia>}
+          {!editando && (
+            <button type="button" aria-label={`Corregir la impresión de ${e.carta_nombre}`} className="text-tenue hover:text-texto"
+                    onClick={() => setEditando(true)}>
+              <Pencil className="size-3.5" />
+            </button>
+          )}
+        </span>
+      </td>
       <td className="px-3 py-1.5">{ACABADOS[e.acabado] ?? e.acabado}</td>
       <td className="px-3 py-1.5">
         {e.basica ? <span className="text-tenue">básica</span>
@@ -226,7 +266,7 @@ function FilaEntrada({ e }: { e: EntradaMazo }) {
   )
 }
 
-function ListaDelMazo({ entradas }: { entradas: EntradaMazo[] }) {
+function ListaDelMazo({ mazoId, entradas }: { mazoId: number; entradas: EntradaMazo[] }) {
   const grupos = useMemo(() => {
     const porSeccion = new Map<string, EntradaMazo[]>()
     for (const e of entradas) porSeccion.set(e.seccion, [...(porSeccion.get(e.seccion) ?? []), e])
@@ -246,7 +286,7 @@ function ListaDelMazo({ entradas }: { entradas: EntradaMazo[] }) {
             <tr><td colSpan={6} className="bg-superficie px-3 py-1.5 text-xs font-medium text-suave">
               {SECCIONES[seccion]} · {entero(filas.reduce((s, e) => s + e.cantidad, 0))}
             </td></tr>
-            {filas.map((e) => <FilaEntrada key={`${e.carta_nombre}/${e.scryfall_id}/${e.acabado}`} e={e} />)}
+            {filas.map((e) => <FilaEntrada key={e.id} mazoId={mazoId} e={e} />)}
           </tbody>
         ))}
       </table>
@@ -322,7 +362,7 @@ export function Mazo() {
         </Tarjeta>
       </div>
 
-      {!mazo.sin_lista && <ListaDelMazo entradas={mazo.entradas} />}
+      {!mazo.sin_lista && <ListaDelMazo mazoId={mazo.id} entradas={mazo.entradas} />}
     </div>
   )
 }

@@ -36,7 +36,8 @@ def coleccion(dueno: Optional[str] = None, cache: CacheDatos = Depends(obtener_c
         resumen = db_coleccion.resumen_por_dueno(sesion)
         duenos = list(dict.fromkeys([*DUENOS_COLECCION, *listar_duenos(sesion), *resumen]))
         elegido = dueno or duenos[0]
-        copias = db_coleccion.copias_de(sesion, elegido)
+        # Copias físicas: una carta que el usuario mueve entre mazos armados cuenta una vez.
+        copias = db_coleccion.fisicas(db_coleccion.copias_de(sesion, elegido))
         listas = db_coleccion.listas_de(sesion, elegido)
     tasa = cache.tasa()
     indice = cargar_indice()
@@ -175,3 +176,21 @@ def agregar_carta(pedido: CartaSuelta, cache: CacheDatos = Depends(obtener_cache
         cantidad = db_coleccion.agregar_copia(sesion, dueno, copia)
     cache.invalidar()
     return {"carta": copia["carta_nombre"], "lista": db_coleccion.LISTA_SUELTAS, "cantidad": cantidad}
+
+
+class CartaAQuitar(BaseModel):
+    id: int
+    cantidad: int = Field(1, ge=1, le=999)
+
+
+@router.post("/carta/quitar")
+def quitar_carta(pedido: CartaAQuitar, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Saca una carta suelta (se agregó por error, o ya no se tiene)."""
+    with cache.sesiones() as sesion:
+        try:
+            quedan = db_coleccion.quitar_copia_suelta(sesion, pedido.id, pedido.cantidad)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+    cache.invalidar()
+    return {"quedan": quedan}
+

@@ -174,3 +174,20 @@ def test_la_carta_suelta_no_acepta_un_acabado_que_esa_impresion_no_tiene(base, e
         respuesta = cliente.post("/api/coleccion/carta", json={"dueno": "Pepe", "scryfall_id": sin_etched["scryfall_id"],
                                                                "acabado": "etched", "cantidad": 1})
     assert respuesta.status_code == 422 and "no existe en etched" in respuesta.json()["detail"]
+
+
+def test_corregir_una_carta_del_mazo_desde_la_api(base, entorno, catalogo) -> None:
+    with _cliente(base, entorno) as cliente:
+        _con_lista(base)
+        mazo_id = _id(cliente)
+        sol = next(e for e in cliente.get(f"/api/mazos/{mazo_id}").json()["entradas"] if e["carta_nombre"] == "Sol Ring")
+        # La Sol Ring 40K 250 era en realidad la 250★, que solo existe en foil.
+        mal = cliente.post(f"/api/mazos/{mazo_id}/entradas/{sol['id']}",
+                           json={"scryfall_id": "6714ffab-5950-4cb7-9b25-d7423dda9ccc", "acabado": "nonfoil"})
+        bien = cliente.post(f"/api/mazos/{mazo_id}/entradas/{sol['id']}",
+                            json={"scryfall_id": "6714ffab-5950-4cb7-9b25-d7423dda9ccc", "acabado": "foil"})
+        despues = next(e for e in cliente.get(f"/api/mazos/{mazo_id}").json()["entradas"] if e["carta_nombre"] == "Sol Ring")
+
+    assert mal.status_code == 422 and "no existe en nonfoil" in mal.json()["detail"]
+    assert bien.status_code == 200 and bien.json()["armado"] is False
+    assert (despues["numero"], despues["acabado"], despues["editada"]) == ("250★", "foil", True)

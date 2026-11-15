@@ -10,14 +10,15 @@ from dataclasses import asdict
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.analytics.costo_mazo import costo_de_completar
 from src.analytics.valor_coleccion import cargar_indice
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import valor_json
-from src.coleccion import SECCIONES_ARMADAS, armar_mazo, desarmar_mazo
+from src.coleccion import SECCIONES_ARMADAS, armar_mazo, corregir_entrada, desarmar_mazo
+from src.db import coleccion as db_coleccion
 from src.db import catalogo as db_catalogo
 from src.db import mazos as db_mazos
 from src.db.models import Mazo
@@ -97,7 +98,11 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
         entradas = db_mazos.entradas_de(sesion, mazo_id)
         tiene = quien_la_tiene(sesion)
         resumen = _resumen(mazo, entradas, tiene)
+        usadas = db_coleccion.mazos_por_carta(sesion, mazo.dueno)
         lista = [{
+            "id": e.id, "editada": bool(e.editada),
+            # Los otros mazos armados que usan esta carta: el usuario la va moviendo.
+            "otros_mazos": [m for m in usadas.get(e.carta_nombre, []) if m != mazo.nombre],
             "seccion": e.seccion, "carta_nombre": e.carta_nombre, "cantidad": e.cantidad,
             "scryfall_id": e.scryfall_id, "set_code": e.set_code, "numero": e.numero,
             "acabado": e.acabado, "idioma": e.idioma, "proxy": e.proxy,
@@ -186,3 +191,30 @@ def reimportar(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict
             raise HTTPException(status_code=409, detail=str(e))
     cache.invalidar()
     return asdict(resultado)
+
+
+class Correccion(BaseModel):
+    scryfall_id: str
+    acabado: str = Field(pattern="^(nonfoil|foil|etched)$")
+    idioma: str = Field("en", min_length=2, max_length=3)
+    proxy: bool = False
+
+
+@router.post("/{mazo_id}/entradas/{entrada_id}")
+def corregir(mazo_id: int, entrada_id: int, pedido: Correccion, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Corrige la impresión de una carta del mazo; si está armado, también su copia."""
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
+    if sesion_catalogo is None:
+        raise HTTPException(status_code=409,
+                            detail="El catálogo de Scryfall no está cargado: uv run scripts/actualizar_catalogo.py")
+    try:
+        with cache.sesiones() as sesion:
+            resultado = corregir_entrada(sesion, mazo_id, entrada_id, sesion_catalogo, pedido.scryfall_id,
+                                         pedido.acabado, pedido.idioma, pedido.proxy)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    finally:
+        sesion_catalogo.close()
+    cache.invalidar()
+    return valor_json(resultado)
+
