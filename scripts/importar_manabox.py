@@ -37,7 +37,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
 
     sesion = SessionLocal()
-    sesion_catalogo = db_catalogo.SesionCatalogo() if db_catalogo.esquema_vigente() else None
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
     try:
         if args.resumen:
             resumen = db_coleccion.resumen_por_dueno(sesion)

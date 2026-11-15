@@ -27,6 +27,8 @@ import type {
   Tienda,
   Whatsapp,
   AlcanceWhatsapp,
+  Coleccion,
+  ResultadoImportacion,
 } from './tipos'
 
 export const claves = {
@@ -386,5 +388,41 @@ export function useComparacion(antes: string | null, ahora: string | null, canas
     queryFn: () =>
       api.get<Comparacion>(`/api/busquedas/${antes}/comparar/${ahora}${construirConsulta({ canasta, tolerancia })}`),
     enabled: antes !== null && ahora !== null,
+  })
+}
+
+// --- Colección (F2b de `coleccion-mazos.md`) ---------------------------------------
+
+export function useColeccion(dueno: string | null) {
+  return useQuery({
+    queryKey: ['coleccion', dueno],
+    queryFn: () => api.get<Coleccion>(`/api/coleccion${construirConsulta({ dueno })}`),
+  })
+}
+
+export interface PedidoImportacion {
+  texto: string
+  dueno: string
+  lista: string
+  guardar: boolean
+}
+
+/** Sin `guardar` es la vista previa: el servidor no escribe nada. */
+export function useImportarColeccion() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (pedido: PedidoImportacion) => api.post<ResultadoImportacion>('/api/coleccion/importar', pedido),
+    onSuccess: (resultado) => {
+      if (resultado.guardado) cliente.invalidateQueries({ queryKey: ['coleccion'] })
+    },
+  })
+}
+
+export function useBorrarLista() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (pedido: { dueno: string; lista: string }) =>
+      api.post<{ borradas: number }>('/api/coleccion/borrar-lista', pedido),
+    onSuccess: () => cliente.invalidateQueries({ queryKey: ['coleccion'] }),
   })
 }

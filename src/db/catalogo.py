@@ -41,6 +41,17 @@ motor_catalogo = create_engine(url_catalogo())
 SesionCatalogo = sessionmaker(autocommit=False, autoflush=False, bind=motor_catalogo)
 
 
+def sesion_si_hay_catalogo() -> Optional[Session]:
+    """Una sesión del catálogo si está cargado y al día; None si no.
+
+    Mira el archivo antes de conectar: SQLite crea uno vacío al abrir una ruta que no
+    existe, y una consulta de solo lectura (la app, una importación) no debe dejarlo.
+    """
+    if not os.environ.get(VARIABLE_URL_CATALOGO) and not ARCHIVO_CATALOGO.is_file():
+        return None
+    return SesionCatalogo() if esquema_vigente() else None
+
+
 def _tablas(conexion) -> List[str]:
     return list(conexion.execute(text(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"

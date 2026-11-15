@@ -6,6 +6,7 @@ import { ProveedorParametros } from './lib/parametros'
 import { Actualizar } from './paginas/Actualizar'
 import { Ajustes } from './paginas/ajustes/Ajustes'
 import { Buscar } from './paginas/Buscar'
+import { Coleccion } from './paginas/Coleccion'
 import { Comprar } from './paginas/Comprar'
 import { Evolucion } from './paginas/Evolucion'
 import { Sondeos } from './paginas/Sondeos'
@@ -37,6 +38,7 @@ export function Rutas() {
         <Route path="sondeos" element={<Sondeos />} />
         <Route path="evolucion" element={<Evolucion />} />
         <Route path="whatsapp" element={<WhatsApp />} />
+        <Route path="coleccion" element={<Coleccion />} />
         <Route path="ajustes/*" element={<Ajustes />} />
       </Route>
     </Routes>

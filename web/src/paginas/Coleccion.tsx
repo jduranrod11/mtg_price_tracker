@@ -1,0 +1,245 @@
+// Colección: lo que tiene cada persona (Pepe, Mari), cuánto vale a precio de Card Kingdom
+// y cómo se importa lo que se escaneó con ManaBox (F2b de `.claude/rules/coleccion-mazos.md`).
+// Importar es en dos pasos: la vista previa no escribe nada, y recién "Guardar" la pasa a la
+// colección. Volver a importar la misma lista la reemplaza entera.
+
+import { FileUp, Info, Library, Search, Trash2 } from 'lucide-react'
+import { useDeferredValue, useMemo, useState } from 'react'
+
+import { useBorrarLista, useColeccion, useImportarColeccion } from '../api/consultas'
+import type { CopiaColeccion, ResultadoImportacion } from '../api/tipos'
+import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
+import { clp, entero, hace, usd } from '../lib/formato'
+import { Kpi } from './Comprar'
+
+const ACABADOS: Record<string, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' }
+// Con cientos de filas, se dibujan de a tanto.
+const POR_PAGINA = 100
+
+function ComoExportar() {
+  return (
+    <details className="rounded-xl border border-borde bg-superficie px-4 py-3 text-sm">
+      <summary className="flex cursor-pointer items-center gap-2 font-medium">
+        <Info className="size-4 text-acento" /> Cómo pasar lo escaneado en ManaBox
+      </summary>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-suave">
+        <li>En ManaBox, escanea las cartas: quedan en la colección o en una carpeta.</li>
+        <li>
+          Pestaña <strong>Collection</strong> (o la carpeta, para exportar solo esa) → menú de arriba a la derecha →{' '}
+          <strong>Export</strong> → <strong>CSV</strong>.
+        </li>
+        <li>Pasa el archivo al PC (correo, Drive o WhatsApp a ti mismo) y elígelo acá.</li>
+      </ol>
+      <p className="mt-2 text-tenue">
+        La lista se llama como el archivo. Volver a importar la misma lista la reemplaza entera: lo que vendiste o
+        sacaste desaparece solo. Lo que tus mazos piden y ya tienes deja de buscarse en las tiendas.
+      </p>
+    </details>
+  )
+}
+
+function ResumenImportacion({ resultado }: { resultado: ResultadoImportacion }) {
+  const { cambios } = resultado
+  const listas: [string, string[]][] = [
+    [`Ya no le faltan a ${resultado.dueno}`, resultado.ya_no_le_faltan],
+    ['Dejan de buscarse en las tiendas', resultado.dejan_de_buscarse],
+    ['Se siguen buscando porque otra persona las pide', resultado.siguen_buscandose],
+    [`Le vuelven a faltar a ${resultado.dueno}`, resultado.le_vuelven_a_faltar],
+    ['Vuelven a buscarse en las tiendas', resultado.vuelven_a_buscarse],
+  ]
+  return (
+    <div className="space-y-2 text-sm">
+      <p>
+        <strong>{entero(cambios.copias)}</strong> copias en {entero(cambios.filas)} filas ({entero(cambios.nuevas)} nuevas,{' '}
+        {entero(cambios.quitadas)} quitadas) para la lista «{resultado.lista}» de {resultado.dueno}.
+      </p>
+      {resultado.sin_catalogo > 0 && (
+        <p className="text-suave">
+          {resultado.sin_catalogo} filas sin su impresión en el catálogo de Scryfall: quedan con el nombre del archivo.
+        </p>
+      )}
+      {resultado.errores.length > 0 && (
+        <ul className="list-disc pl-5 text-malo">
+          {resultado.errores.map((e) => <li key={e.linea}>Línea {e.linea}: {e.motivo}</li>)}
+        </ul>
+      )}
+      {listas.filter(([, cartas]) => cartas.length > 0).map(([titulo, cartas]) => (
+        <p key={titulo}>
+          <span className="font-medium">{titulo} ({cartas.length}):</span> <span className="text-suave">{cartas.join(', ')}</span>
+        </p>
+      ))}
+    </div>
+  )
+}
+
+function Importar({ dueno }: { dueno: string }) {
+  const [texto, setTexto] = useState<string | null>(null)
+  const [lista, setLista] = useState('')
+  const importar = useImportarColeccion()
+  const previa = importar.data && !importar.data.guardado ? importar.data : null
+
+  const elegir = async (archivo: File | undefined) => {
+    importar.reset()
+    if (!archivo) return
+    setTexto(await archivo.text())
+    setLista(archivo.name.replace(/\.csv$/i, ''))
+  }
+  const enviar = (guardar: boolean) => {
+    if (texto && lista.trim()) importar.mutate({ texto, dueno, lista: lista.trim(), guardar })
+  }
+
+  return (
+    <Tarjeta className="space-y-3 p-4">
+      <h2 className="flex items-center gap-2 font-medium"><FileUp className="size-4 text-acento" /> Importar de ManaBox</h2>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="mb-1 block text-tenue">Archivo CSV</span>
+          <input type="file" accept=".csv,text/csv" aria-label="Archivo CSV de ManaBox"
+                 onChange={(e) => elegir(e.target.files?.[0])} className="text-sm" />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-tenue">Lista</span>
+          <input value={lista} onChange={(e) => setLista(e.target.value)} aria-label="Nombre de la lista"
+                 className="h-9 w-48 rounded-lg border border-borde bg-superficie px-2" />
+        </label>
+        <Boton onClick={() => enviar(false)} disabled={!texto || !lista.trim()} cargando={importar.isPending && !previa}>
+          Vista previa
+        </Boton>
+        {previa && (
+          <Boton variante="primario" onClick={() => enviar(true)} cargando={importar.isPending}>
+            Guardar en la colección de {dueno}
+          </Boton>
+        )}
+      </div>
+      {importar.error && <Aviso tono="malo" titulo="No se pudo importar">{importar.error.message}</Aviso>}
+      {importar.data && (
+        <Aviso tono={importar.data.guardado ? 'bueno' : 'info'}
+               titulo={importar.data.guardado ? 'Importada' : 'Vista previa: todavía no se guardó nada'}>
+          <ResumenImportacion resultado={importar.data} />
+        </Aviso>
+      )}
+    </Tarjeta>
+  )
+}
+
+function Listas({ dueno, listas }: { dueno: string; listas: { lista: string; copias: number; importada: string | null }[] }) {
+  const borrar = useBorrarLista()
+  if (listas.length === 0) return null
+  return (
+    <div className="flex flex-wrap gap-2 text-sm">
+      {listas.map((l) => (
+        <span key={l.lista} className="inline-flex items-center gap-2 rounded-lg border border-borde bg-superficie px-3 py-1.5">
+          <Library className="size-3.5 text-suave" />
+          {l.lista} · {entero(l.copias)} copias · {hace(l.importada)}
+          <button type="button" aria-label={`Sacar la lista ${l.lista}`} className="text-tenue hover:text-malo"
+                  onClick={() => {
+                    if (window.confirm(`¿Sacar la lista «${l.lista}» de la colección de ${dueno}?`)) borrar.mutate({ dueno, lista: l.lista })
+                  }}>
+            <Trash2 className="size-3.5" />
+          </button>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function TablaCopias({ copias }: { copias: CopiaColeccion[] }) {
+  const [busqueda, setBusqueda] = useState('')
+  const [visibles, setVisibles] = useState(POR_PAGINA)
+  const diferida = useDeferredValue(busqueda)
+  const filtradas = useMemo(() => {
+    const texto = diferida.trim().toLowerCase()
+    return texto ? copias.filter((c) => c.carta_nombre.toLowerCase().includes(texto)) : copias
+  }, [copias, diferida])
+
+  return (
+    <div className="space-y-2">
+      <label className="relative block max-w-sm">
+        <Search className="absolute top-2.5 left-2.5 size-4 text-tenue" />
+        <input value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setVisibles(POR_PAGINA) }}
+               placeholder="Buscar una carta" aria-label="Buscar una carta"
+               className="h-9 w-full rounded-lg border border-borde bg-superficie pr-2 pl-8 text-sm" />
+      </label>
+      <div className="overflow-x-auto rounded-xl border border-borde">
+        <table className="w-full text-sm">
+          <thead className="bg-superficie-2 text-left text-xs text-tenue">
+            <tr>
+              <th className="px-3 py-2">Carta</th><th className="px-3 py-2">Edición</th><th className="px-3 py-2">Acabado</th>
+              <th className="px-3 py-2">Idioma</th><th className="px-3 py-2">Estado</th>
+              <th className="px-3 py-2 text-right">Cant.</th><th className="px-3 py-2 text-right">Valor</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtradas.slice(0, visibles).map((c) => (
+              <tr key={c.id} className="border-t border-borde">
+                <td className="px-3 py-1.5">
+                  {c.carta_nombre}
+                  {c.proxy && <Insignia className="ml-2">proxy</Insignia>}
+                </td>
+                <td className="px-3 py-1.5 text-suave" title={c.set_nombre}>{c.set_code.toUpperCase()} #{c.numero}</td>
+                <td className="px-3 py-1.5">{ACABADOS[c.acabado] ?? c.acabado}</td>
+                <td className="px-3 py-1.5 uppercase">{c.idioma}</td>
+                <td className="px-3 py-1.5">{c.estado}</td>
+                <td className="cifra px-3 py-1.5 text-right">{c.cantidad}</td>
+                <td className="cifra px-3 py-1.5 text-right"
+                    title={c.precio_usd === null ? 'Sin precio en Card Kingdom' : `${usd(c.precio_usd)} c/u en Card Kingdom`}>
+                  {clp(c.valor_clp)}
+                  {c.origen_precio === 'nombre' && (
+                    <Insignia tono="medio" className="ml-1" title="Card Kingdom no tiene esta impresión: es la más barata con ese nombre">
+                      otra impresión
+                    </Insignia>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {filtradas.length > visibles && (
+        <Boton tamano="sm" onClick={() => setVisibles((v) => v + POR_PAGINA)}>
+          Ver {entero(Math.min(POR_PAGINA, filtradas.length - visibles))} más de {entero(filtradas.length)}
+        </Boton>
+      )}
+    </div>
+  )
+}
+
+export function Coleccion() {
+  const [dueno, setDueno] = useState<string | null>(null)
+  const { data, isLoading, error } = useColeccion(dueno)
+
+  if (isLoading) return <Cargando texto="Cargando la colección…" />
+  if (error) return <Aviso tono="malo" titulo="No se pudo cargar la colección">{error.message}</Aviso>
+  if (!data) return null
+
+  const resumen = data.resumen[data.dueno] ?? { copias: 0, cartas: 0, listas: 0 }
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmentado etiqueta="De quién" valor={data.dueno} alCambiar={setDueno}
+                    opciones={data.duenos.map((d) => ({ valor: d, etiqueta: d }))} />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi etiqueta="Copias" valor={entero(resumen.copias)} detalle={`${entero(resumen.listas)} lista(s)`} />
+        <Kpi etiqueta="Cartas distintas" valor={entero(resumen.cartas)} />
+        <Kpi etiqueta="Valor (Card Kingdom × tasa)" valor={clp(data.valor_clp)}
+             detalle={data.tasa ? `a $${entero(data.tasa)} por dólar` : 'sin tasa registrada'} />
+        <Kpi etiqueta="Copias sin precio" valor={entero(data.copias_sin_precio)}
+             detalle={data.pricelist ? `pricelist del ${data.pricelist.slice(0, 10)}` : 'sin pricelist de Card Kingdom'} />
+      </div>
+
+      <Importar key={data.dueno} dueno={data.dueno} />
+      <ComoExportar />
+      <Listas dueno={data.dueno} listas={data.listas} />
+
+      {data.copias.length === 0 ? (
+        <Aviso tono="info" icono={<Library className="size-5" />} titulo={`La colección de ${data.dueno} está vacía`}>
+          Importa una exportación de ManaBox para empezar.
+        </Aviso>
+      ) : (
+        <TablaCopias copias={data.copias} />
+      )}
+    </div>
+  )
+}

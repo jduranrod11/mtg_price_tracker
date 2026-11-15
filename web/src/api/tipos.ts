@@ -556,3 +556,62 @@ export interface Whatsapp {
   dias_aviso: number
   dias_mensajes: number
 }
+
+// --- Colección (F2b de `coleccion-mazos.md`) ---------------------------------------
+
+export interface CopiaColeccion {
+  id: number
+  dueno: string
+  origen: string
+  lista: string
+  scryfall_id: string
+  carta_nombre: string
+  set_code: string
+  set_nombre: string
+  numero: string
+  /** nonfoil | foil | etched, como Scryfall. */
+  acabado: string
+  idioma: string
+  /** NM | LP | MP | HP | DM */
+  estado: string
+  cantidad: number
+  proxy: boolean
+  precio_usd: number | null
+  /** impresion: la misma impresión y acabado; nombre: la más barata con ese nombre; null: sin precio. */
+  origen_precio: 'impresion' | 'nombre' | null
+  valor_clp: number | null
+}
+
+export interface ListaColeccion {
+  origen: string
+  lista: string
+  copias: number
+  importada: string | null
+}
+
+export interface Coleccion {
+  duenos: string[]
+  dueno: string
+  resumen: Record<string, { copias: number; cartas: number; listas: number }>
+  tasa: number | null
+  pricelist: string | null
+  valor_clp: number
+  copias_sin_precio: number
+  listas: ListaColeccion[]
+  copias: CopiaColeccion[]
+}
+
+export interface ResultadoImportacion {
+  guardado: boolean
+  catalogo: boolean
+  dueno: string
+  lista: string
+  cambios: { copias: number; filas: number; nuevas: number; quitadas: number }
+  errores: { linea: number; motivo: string }[]
+  sin_catalogo: number
+  ya_no_le_faltan: string[]
+  le_vuelven_a_faltar: string[]
+  dejan_de_buscarse: string[]
+  vuelven_a_buscarse: string[]
+  siguen_buscandose: string[]
+}

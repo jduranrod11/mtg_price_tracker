@@ -189,3 +189,11 @@ def test_una_carta_apagada_a_mano_ya_no_se_buscaba(sesion: Session) -> None:
     resultado = importar_manabox(sesion, CSV, "Pepe", "Todo")
     assert resultado.ya_no_le_faltan == ["Damn"]
     assert resultado.dejan_de_buscarse == [] and resultado.siguen_buscandose == []
+
+
+def test_las_listas_y_copias_vuelven_con_su_zona_utc(sesion: Session) -> None:
+    importar_manabox(sesion, CSV, "Pepe", "Todo")
+    [lista] = db_coleccion.listas_de(sesion, "Pepe")
+    assert lista["importada"].tzinfo is not None
+    assert all(c["importada_utc"].tzinfo is not None and c["agregada_utc"].tzinfo is not None
+               for c in db_coleccion.copias_de(sesion, "Pepe"))

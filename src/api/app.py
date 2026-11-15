@@ -24,7 +24,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
 from src.api.cache import CacheDatos
-from src.api.rutas import ajustes, busqueda, evolucion, imagenes, mercado, operacion, sondeos, whatsapp
+from src.api.rutas import ajustes, busqueda, coleccion, evolucion, imagenes, mercado, operacion, sondeos, whatsapp
 
 RAIZ = Path(__file__).resolve().parent.parent.parent
 WEB_DIST = RAIZ / "web" / "dist"
@@ -63,6 +63,7 @@ def crear_app(
     app.include_router(imagenes.router)
     app.include_router(whatsapp.router)
     app.include_router(sondeos.router)
+    app.include_router(coleccion.router)
 
     if web_dist is not None and (web_dist / "index.html").exists():
         _servir_front(app, web_dist)

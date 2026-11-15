@@ -5,7 +5,8 @@ foto, no un cambio, así que volver a importar la misma lista deja exactamente l
 trae el archivo (lo que se vendió o se cambió de carpeta desaparece solo).
 """
 from collections import Counter
-from typing import Dict, Iterable, List, Tuple
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -46,6 +47,42 @@ def reemplazar_lista(session: Session, dueno: str, origen: str, lista: str, fila
         "nuevas": sum((ahora - antes).values()),
         "quitadas": sum((antes - ahora).values()),
     }
+
+
+def _utc(valor: Any) -> Any:
+    """SQLite devuelve las marcas sin zona aunque se guarden en UTC: se la devuelve."""
+    if isinstance(valor, datetime) and valor.tzinfo is None:
+        return valor.replace(tzinfo=timezone.utc)
+    return valor
+
+
+def copias_de(session: Session, dueno: str) -> List[dict]:
+    """Las copias de una persona, como diccionarios, ordenadas por carta."""
+    columnas = [c.key for c in Copia.__table__.columns]
+    filas = session.scalars(select(Copia).where(Copia.dueno == dueno).order_by(Copia.carta_nombre, Copia.set_code))
+    return [{c: _utc(getattr(f, c)) for c in columnas} for f in filas]
+
+
+def listas_de(session: Session, dueno: str) -> List[Dict]:
+    """Las listas importadas de una persona: origen, nombre, copias y cuándo se importó."""
+    filas = session.execute(
+        select(Copia.origen, Copia.lista, func.sum(Copia.cantidad), func.max(Copia.importada_utc))
+        .where(Copia.dueno == dueno).group_by(Copia.origen, Copia.lista).order_by(Copia.lista)
+    ).all()
+    return [{"origen": o, "lista": l, "copias": int(c or 0), "importada": _utc(i)} for o, l, c, i in filas]
+
+
+def borrar_lista(session: Session, dueno: str, origen: str, lista: str) -> int:
+    """Saca de la colección una lista importada entera. Devuelve cuántas filas borró.
+
+    Para corregir una importación equivocada (otro dueño, otro archivo). Hace commit:
+    es una escritura puntual de la app (Reglas #6).
+    """
+    resultado = session.execute(
+        delete(Copia).where(Copia.dueno == dueno, Copia.origen == origen, Copia.lista == lista)
+    )
+    session.commit()
+    return resultado.rowcount
 
 
 def resumen_por_dueno(session: Session) -> Dict[str, Dict[str, int]]:

@@ -68,7 +68,7 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 | Fase | Qué | Estado |
 |---|---|---|
 | F1 | Catálogo local de Scryfall | **Hecha** (2026-11-15, ver *F1 hecha*) |
-| F2 | Colección de verdad + importar ManaBox | **F2a hecha** (2026-11-15: copias, importador, Pepe y Mari); F2b pendiente (página *Colección*, subir el archivo, valorización en CLP) |
+| F2 | Colección de verdad + importar ManaBox | **F2a hecha** (2026-11-15: copias, importador, Pepe y Mari); F2b en el worktree `coleccion-f2`, sin integrar (falta `revisor-reglas`) |
 | F3 | Mazos completos (100 cartas, comandante, costo de completar) | Pendiente |
 | F4 | Análisis de mazo y bracket con varias fuentes | Pendiente |
 | F5 | Constructor (optimización con restricciones) | Pendiente |
@@ -199,6 +199,24 @@ CSV; el archivo al PC; importar.
   `PRAGMA data_version` (`src/api/cache.py`).
 * `dim_copia.scryfall_id` no es clave foránea (el catálogo vive en otro archivo): la copia
   guarda nombre, set y número para mostrarse sola.
+
+## F2b: página *Colección* y valor en CLP (2026-11-15, sin integrar)
+
+* `/coleccion` en la app (`web/src/paginas/Coleccion.tsx`) y `src/api/rutas/coleccion.py`.
+  Muestra a Pepe y a Mari, el valor, las listas (cada una se puede sacar) y las copias, y deja
+  importar en dos pasos: primero la vista previa, después guardar. El CSV viaja como texto en
+  un JSON, así que no hace falta una dependencia multipart.
+* **El valor sale del `ck_pricelist_cache.json`, que trae el `scryfall_id` de cada impresión**
+  (`src/analytics/valor_coleccion.py`; Reglas #1, no sale a la red). Se toma la misma impresión,
+  el mismo acabado y el precio de su estado, por la tasa vigente. El foil y el etched de una
+  misma impresión se distinguen por la variación "Foil Etched": Damn MH2 cuesta US$4,99 en foil
+  y US$3,99 en etched. Si no está esa impresión, se usa la más barata con el mismo nombre (y
+  con la primera cara, porque Card Kingdom nombra así las de dos caras), y se marca.
+* **Medido con el CSV real sobre una copia de la base** (el usuario prefirió no cargarlo en
+  producción y partir vacío): 588 de 589 filas con precio exacto y una por nombre; 653 copias
+  valen $3.725.928 a la tasa 800; la API responde en 0,09 s.
+* **El usuario quiere ir llenando la colección desde los mazos que cargue**: la F3 debería
+  dejar marcar un mazo como "armado" para pasar sus cartas a la colección de su dueño.
 
 ## Fuentes de datos y cómo se usan
 
