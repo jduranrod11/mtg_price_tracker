@@ -7,6 +7,7 @@ import { Actualizar } from './paginas/Actualizar'
 import { Ajustes } from './paginas/ajustes/Ajustes'
 import { Buscar } from './paginas/Buscar'
 import { Coleccion } from './paginas/Coleccion'
+import { Mazo, Mazos } from './paginas/Mazos'
 import { Comprar } from './paginas/Comprar'
 import { Evolucion } from './paginas/Evolucion'
 import { Sondeos } from './paginas/Sondeos'
@@ -38,6 +39,8 @@ export function Rutas() {
         <Route path="sondeos" element={<Sondeos />} />
         <Route path="evolucion" element={<Evolucion />} />
         <Route path="whatsapp" element={<WhatsApp />} />
+        <Route path="mazos" element={<Mazos />} />
+        <Route path="mazos/:id" element={<Mazo />} />
         <Route path="coleccion" element={<Coleccion />} />
         <Route path="ajustes/*" element={<Ajustes />} />
       </Route>

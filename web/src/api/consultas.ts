@@ -29,6 +29,10 @@ import type {
   AlcanceWhatsapp,
   Coleccion,
   ResultadoImportacion,
+  ResumenMazo,
+  DetalleMazo,
+  ResultadoArmado,
+  ImpresionCatalogo,
 } from './tipos'
 
 export const claves = {
@@ -424,5 +428,80 @@ export function useBorrarLista() {
     mutationFn: (pedido: { dueno: string; lista: string; origen: string }) =>
       api.post<{ borradas: number }>('/api/coleccion/borrar-lista', pedido),
     onSuccess: () => cliente.invalidateQueries({ queryKey: ['coleccion'] }),
+  })
+}
+
+// --- Mazos y carta suelta (F3 de `coleccion-mazos.md`) -------------------------------
+
+export function useMazos() {
+  return useQuery({ queryKey: ['mazos'], queryFn: () => api.get<{ mazos: ResumenMazo[] }>('/api/mazos') })
+}
+
+export function useMazo(id: number | null) {
+  return useQuery({
+    queryKey: ['mazo', id],
+    queryFn: () => api.get<DetalleMazo>(`/api/mazos/${id}`),
+    enabled: id !== null,
+  })
+}
+
+function useInvalidarMazos() {
+  const cliente = useQueryClient()
+  return () => {
+    for (const clave of ['mazos', 'mazo', 'coleccion', 'carrito']) cliente.invalidateQueries({ queryKey: [clave] })
+  }
+}
+
+/** Con `armado` y sin `guardar` es la vista previa: no escribe nada. */
+export function useArmarMazo(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (pedido: { armado: boolean; guardar: boolean }) =>
+      api.post<ResultadoArmado>(`/api/mazos/${id}/armado`, pedido),
+    onSuccess: (_r, pedido) => {
+      if (pedido.guardar || !pedido.armado) invalidar()
+    },
+  })
+}
+
+export function useReimportarMazo(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: () => api.post<{ mazo: string; entradas: number }>(`/api/mazos/${id}/reimportar`),
+    onSuccess: invalidar,
+  })
+}
+
+export function useBuscarCartas(texto: string) {
+  return useQuery({
+    queryKey: ['buscar-cartas', texto],
+    queryFn: () => api.get<{ cartas: string[] }>(`/api/coleccion/buscar${construirConsulta({ q: texto })}`),
+    enabled: texto.trim().length >= 2,
+  })
+}
+
+export function useImpresiones(nombre: string | null) {
+  return useQuery({
+    queryKey: ['impresiones', nombre],
+    queryFn: () => api.get<{ impresiones: ImpresionCatalogo[] }>(`/api/coleccion/impresiones${construirConsulta({ nombre })}`),
+    enabled: !!nombre,
+  })
+}
+
+export interface PedidoCartaSuelta {
+  dueno: string
+  scryfall_id: string
+  acabado: string
+  idioma: string
+  estado: string
+  cantidad: number
+}
+
+export function useAgregarCarta() {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (pedido: PedidoCartaSuelta) =>
+      api.post<{ carta: string; lista: string; cantidad: number }>('/api/coleccion/carta', pedido),
+    onSuccess: invalidar,
   })
 }

@@ -17,6 +17,13 @@ paths:
   - "web/src/paginas/Coleccion*"
   - "tests/test_valor_coleccion.py"
   - "tests/test_api_coleccion.py"
+  - "src/db/mazos.py"
+  - "src/analytics/costo_mazo.py"
+  - "src/api/rutas/mazos.py"
+  - "web/src/paginas/Mazos*"
+  - "tests/test_mazo_armado.py"
+  - "tests/test_costo_mazo.py"
+  - "tests/test_api_mazos.py"
 ---
 
 # Colección, mazos y constructor de Commander: el plan
@@ -243,6 +250,37 @@ CSV; el archivo al PC; importar.
 * **El usuario quiere ir llenando la colección desde los mazos que cargue**: la F3 debería
   dejar marcar un mazo como "armado" para pasar sus cartas a la colección de su dueño.
 
+## F3 hecha: mazos completos, armado y carta suelta (2026-11-15)
+
+* **El mazo entero se guarda** en `dim_mazo_entrada` (migración `d8a1e5c3f027`): sección,
+  cantidad, básicas incluidas, y la impresión de la fuente (`scryfall_id`, set, número,
+  acabado, idioma, proxy). `dim_mazo_carta` sigue siendo el vínculo con la wishlist, por
+  nombre. Moxfield trae la impresión por carta; el texto pegado la trae si viene como
+  `1 Sol Ring (40K) 250 *F*`. **Archidekt todavía no la captura** (entra solo con el nombre).
+* **Los mazos de antes de la F3 no tienen lista** (`sin_lista`): en producción, 14 de 15. Se
+  traen con *Traer su lista completa* (`POST /api/mazos/{id}/reimportar`), que vuelve a bajar
+  la URL con las secciones por defecto (comandante y principal) y conserva nombre y dueño.
+* **Armar** (`armar_mazo` en `src/coleccion.py`) pasa las cartas de comandante y principal a la
+  colección del dueño como la lista del mazo (`origen="mazo"`), en dos pasos como ManaBox: la
+  vista previa no escribe. La impresión se resuelve contra el catálogo (`resolver_impresion`:
+  id → set y número → la impresión más reciente con ese nombre, y lo cuenta). Volver a armar
+  reemplaza la lista entera (es una foto); *Volver a en diseño* la saca. **Medido con el mazo
+  real de Moxfield** (`J66hAYatT3yGS_koIQXXEw`): las 34 entradas resuelven por id, 62 copias,
+  31 cartas dejan de faltarle a Pepe.
+* **El costo de completar** (`src/analytics/costo_mazo.py`) no recalcula nada: las que faltan
+  pasan por `calcular_benchmark_dolar_efectivo` y `resumen_carrito` (Reglas #4 y #7: pedidos
+  reales con su entrega); lo que no tiene oferta local, Card Kingdom × tasa de esa impresión
+  (`precio_usd` de la F2b), marcado *CK*. Las cartas que entran a la wishlist con la
+  importación no tienen precio local hasta la próxima corrida: mientras, todo es referencia.
+* **Página *Mazos*** (`/mazos` y `/mazos/:id`): el comandante grande arriba a la izquierda, los
+  indicadores a su derecha (para completarlo, separado en tiendas y referencia; le faltan;
+  cartas), la columna del bracket reservada para la F4 y la lista por sección con quién la
+  tiene y de dónde sale cada precio. Sin lista no se muestra la identidad (no se sabe el
+  comandante). El detalle tarda 5,7 s en frío (el índice del pricelist) y 0,04 s después.
+* **Carta suelta** en *Colección*: nombre (`/api/coleccion/buscar`) → impresión
+  (`/impresiones`) → acabado que exista en esa impresión, estado, cantidad; entra a la lista
+  «Sueltas» (`agregar_copia`, `origen="manual"`) y repetirla suma.
+
 ## Fuentes de datos y cómo se usan
 
 | Fuente | Para qué | Cómo |
@@ -268,7 +306,7 @@ acá y se pasan a `agentes.md` cuando se hacen.
 
 | Ruta | Rol |
 |---|---|
-| `src/mazos.py` | Importar un mazo de Moxfield o Archidekt (hoy, a la wishlist) |
+| `src/mazos.py` | Importar un mazo de Moxfield o Archidekt: a la wishlist y, desde la F3, entero con su impresión |
 | `src/db/wishlist.py` | `dim_mazo`, `dim_mazo_carta`, `dim_coleccion` y `quien_la_tiene` (que también lee `dim_copia`) |
 | `src/catalogo_scryfall.py` | F1: bajar los archivos masivos de Scryfall y convertirlos en filas |
 | `src/db/modelos_catalogo.py` | F1: las tablas del catálogo, con su propia `Base` y `VERSION_ESQUEMA` |
@@ -283,3 +321,8 @@ acá y se pasan a `agentes.md` cuando se hacen.
 | `src/api/rutas/coleccion.py` | F2b: la API de la colección (ver, importar con vista previa, sacar una lista) |
 | `web/src/paginas/Coleccion.tsx` | F2b: la página *Colección* |
 | `tests/test_valor_coleccion.py`, `tests/test_api_coleccion.py`, `web/src/paginas/Coleccion.test.tsx` | F2b: el valor, la API y la página |
+| `src/db/mazos.py` | F3: `dim_mazo_entrada` (la lista completa) y leer un mazo |
+| `src/analytics/costo_mazo.py` | F3: cuánto cuesta completar un mazo (local + referencia de Card Kingdom) |
+| `src/api/rutas/mazos.py` | F3: la API de los mazos (lista, detalle, armar, volver a importar) |
+| `web/src/paginas/Mazos.tsx` | F3: la página *Mazos* y la vista de un mazo |
+| `tests/test_mazo_armado.py`, `tests/fixtures/moxfield/`, `tests/test_costo_mazo.py`, `tests/test_api_mazos.py`, `web/src/paginas/Mazos.test.tsx` | F3: con el mazo real de Moxfield y sus líneas de Scryfall |

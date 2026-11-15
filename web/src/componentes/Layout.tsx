@@ -15,6 +15,7 @@ const SECCIONES = [
   { ruta: '/sondeos', etiqueta: 'Sondear set' },
   { ruta: '/evolucion', etiqueta: 'Evolución' },
   { ruta: '/whatsapp', etiqueta: 'WhatsApp' },
+  { ruta: '/mazos', etiqueta: 'Mazos' },
   { ruta: '/coleccion', etiqueta: 'Colección' },
   { ruta: '/ajustes', etiqueta: 'Ajustes' },
 ]

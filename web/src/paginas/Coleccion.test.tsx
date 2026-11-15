@@ -93,4 +93,38 @@ describe('Colección', () => {
     const guardados = fetchFalso.mock.calls.filter(([, o]) => o?.method === 'POST' && JSON.parse(String(o?.body)).guardar)
     expect(guardados).toEqual([])
   })
+
+  it('agrega una carta suelta eligiendo la impresión y un acabado que exista', async () => {
+    // Dos impresiones reales de Damn en el catálogo de Scryfall: la de DSC existe solo en foil.
+    const impresiones = [
+      { scryfall_id: '2624fbf2-3a81-40f7-b3a0-9483cd4bf782', set_code: 'dsc', set_nombre: 'Duskmourn: House of Horror Commander',
+        numero: '369', acabados: ['foil'], idioma: 'en', lanzada: '2024-09-27' },
+      { scryfall_id: '23b95b26-0bbf-4fa1-80c1-f621f1a1b947', set_code: 'mh2', set_nombre: 'Modern Horizons 2', numero: '396',
+        acabados: ['nonfoil', 'foil', 'etched'], idioma: 'en', lanzada: '2021-06-18' },
+    ]
+    const fetchFalso = vi.fn(async (url: string, opciones?: RequestInit) => {
+      const responder = (cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status: 200 })
+      if (opciones?.method === 'POST') return responder({ carta: 'Damn', lista: 'Sueltas', cantidad: 2 })
+      if (url.includes('/buscar')) return responder({ cartas: ['Damn', 'Damnation'] })
+      if (url.includes('/impresiones')) return responder({ impresiones })
+      return responder(datos())
+    })
+    vi.stubGlobal('fetch', fetchFalso)
+    renderizar(<Coleccion />)
+    await screen.findByText('La colección de Pepe está vacía')
+
+    fireEvent.change(screen.getByLabelText('Nombre de la carta a agregar'), { target: { value: 'dam' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Damn' }))
+    await waitFor(() => expect(screen.getByLabelText('Impresión')).toHaveValue(impresiones[0].scryfall_id))
+    // La de DSC no existe en normal: el acabado parte en el primero que sí tiene.
+    expect(screen.getByLabelText('Acabado')).toHaveValue('foil')
+    fireEvent.change(screen.getByLabelText('Impresión'), { target: { value: impresiones[1].scryfall_id } })
+    fireEvent.change(screen.getByLabelText('Acabado'), { target: { value: 'etched' } })
+    fireEvent.change(screen.getByLabelText('Cantidad'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar a la colección de Pepe' }))
+
+    expect(await screen.findByText('Damn: 2 en la lista «Sueltas» de Pepe.')).toBeInTheDocument()
+    const [post] = fetchFalso.mock.calls.filter(([, o]) => o?.method === 'POST').map(([, o]) => JSON.parse(String(o?.body)))
+    expect(post).toEqual({ dueno: 'Pepe', scryfall_id: impresiones[1].scryfall_id, acabado: 'etched', idioma: 'en', estado: 'NM', cantidad: 2 })
+  })
 })

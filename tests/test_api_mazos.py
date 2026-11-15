@@ -116,3 +116,27 @@ def test_sin_catalogo_la_carta_suelta_lo_dice(base, entorno, monkeypatch: pytest
     with _cliente(base, entorno) as cliente:
         respuesta = cliente.get("/api/coleccion/buscar", params={"q": "sol"})
     assert respuesta.status_code == 409 and "actualizar_catalogo" in respuesta.json()["detail"]
+
+
+def test_volver_a_importar_un_mazo_de_antes_de_la_f3(base, entorno, catalogo, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from src.api.rutas import mazos as ruta_mazos
+    from src.db.models import Mazo
+    from src.mazos import parsear_moxfield
+
+    datos = json.loads((MOXFIELD / "mazo_priest.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(ruta_mazos, "descargar_mazo", lambda url: parsear_moxfield(datos))
+    _, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        mazo_id = _id(cliente)
+        sin_url = cliente.post(f"/api/mazos/{mazo_id}/reimportar")
+        with Sesion() as sesion:
+            sesion.get(Mazo, mazo_id).fuente_url = "https://moxfield.com/decks/J66hAYatT3yGS_koIQXXEw"
+            sesion.commit()
+        hecho = cliente.post(f"/api/mazos/{mazo_id}/reimportar").json()
+        detalle = cliente.get(f"/api/mazos/{mazo_id}").json()
+
+    assert sin_url.status_code == 422
+    assert hecho["mazo"] == SHEOLDRED and hecho["entradas"] == 7  # el nombre y el dueño se conservan
+    assert detalle["sin_lista"] is False and detalle["cartas"] == 35 and detalle["identidad"] == "W"

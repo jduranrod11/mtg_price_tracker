@@ -33,9 +33,9 @@ paths:
 * **Qué base se abre** también lo decide `src/db/session.py`: `MTG_DB_URL` manda sobre la URL
   por defecto, y desde un worktree la por defecto no se abre (crearía una vacía). Ver `agentes.md`.
 * Tablas de **configuración**, fuera de la estrella: `dim_wishlist` (qué cartas se siguen),
-  `dim_mazo` (los mazos: dueño, origen e interruptor), `dim_mazo_carta` (qué cartas trae cada
-  mazo; una carta puede estar en varios), `dim_coleccion` (qué cartas ya tiene cada persona,
-  marcado a mano) y `dim_copia` (sus copias importadas de ManaBox), ver `catalogo.md`,
+  `dim_mazo` (los mazos: dueño, origen, interruptor y cuándo se armó), `dim_mazo_carta` (qué cartas trae cada
+  mazo; una carta puede estar en varios), `dim_mazo_entrada` (la lista completa con su impresión), `dim_coleccion` (qué cartas ya tiene cada persona,
+  marcado a mano) y `dim_copia` (sus copias: de ManaBox, de un mazo armado o sueltas), ver `catalogo.md`,
   `dim_tasa_cambio` (historial de la tasa CLP/USD por fecha de vigencia),
   `dim_tienda_entrega` (cómo llega la carta y cuánto cuesta, una fila por modalidad),
   `dim_token_impresion` (qué impresiones son el token buscado), `dim_oferta_excluida`

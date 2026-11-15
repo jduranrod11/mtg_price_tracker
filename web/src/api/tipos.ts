@@ -615,3 +615,67 @@ export interface ResultadoImportacion {
   vuelven_a_buscarse: string[]
   siguen_buscandose: string[]
 }
+
+// --- Mazos (F3 de `coleccion-mazos.md`) ---------------------------------------------
+
+export interface ResumenMazo {
+  id: number
+  nombre: string
+  dueno: string
+  activo: boolean
+  fuente_url: string | null
+  /** Cuándo se marcó como armado; null es "en diseño". */
+  armado: string | null
+  comandantes: string[]
+  /** WUBRG de los comandantes, según el catálogo. */
+  identidad: string
+  cartas: number
+  distintas: number
+  faltan: number
+  /** Un mazo de antes de la F3: hay que volver a importarlo para tener su lista. */
+  sin_lista: boolean
+}
+
+export interface EntradaMazo {
+  seccion: string
+  carta_nombre: string
+  cantidad: number
+  scryfall_id: string | null
+  set_code: string | null
+  numero: string | null
+  acabado: string
+  idioma: string | null
+  proxy: boolean
+  basica: boolean
+  la_tiene: boolean
+  precio_clp: number | null
+  /** local: oferta de una tienda chilena; card_kingdom: referencia CK × tasa. */
+  origen_precio: 'local' | 'card_kingdom' | 'sin_precio' | null
+  tienda: string | null
+}
+
+export interface DetalleMazo extends ResumenMazo {
+  tasa: number | null
+  costo: {
+    local_clp: number
+    referencia_clp: number
+    total_clp: number
+    pedidos: { Tienda: string; Cartas: number; Subtotal_CLP: number; Entrega_CLP: number; Total_CLP: number }[]
+  }
+  entradas: EntradaMazo[]
+}
+
+export interface ResultadoArmado extends Partial<ResultadoImportacion> {
+  armado: boolean
+  sacadas?: number
+}
+
+export interface ImpresionCatalogo {
+  scryfall_id: string
+  set_code: string
+  set_nombre: string
+  numero: string
+  acabados: string[]
+  idioma: string
+  lanzada: string | null
+}

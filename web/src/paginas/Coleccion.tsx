@@ -3,10 +3,12 @@
 // Importar es en dos pasos: la vista previa no escribe nada, y recién "Guardar" la pasa a la
 // colección. Volver a importar la misma lista la reemplaza entera.
 
-import { FileUp, Info, Library, Search, Trash2 } from 'lucide-react'
+import { FileUp, Info, Library, Plus, Search, Trash2, X } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 
-import { type PedidoImportacion, useBorrarLista, useColeccion, useImportarColeccion } from '../api/consultas'
+import {
+  type PedidoImportacion, useAgregarCarta, useBorrarLista, useBuscarCartas, useColeccion, useImpresiones, useImportarColeccion,
+} from '../api/consultas'
 import type { CopiaColeccion, ListaColeccion, ResultadoImportacion } from '../api/tipos'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { clp, entero, hace, usd } from '../lib/formato'
@@ -139,6 +141,110 @@ function Importar({ dueno }: { dueno: string }) {
   )
 }
 
+// Una carta suelta (F3): se busca por nombre en el catálogo de Scryfall, se elige la
+// impresión y entra a la lista «Sueltas» de la persona. Repetirla suma cantidad.
+function AgregarCarta({ dueno }: { dueno: string }) {
+  const [texto, setTexto] = useState('')
+  const [nombre, setNombre] = useState<string | null>(null)
+  const [scryfallId, setScryfallId] = useState('')
+  const [acabado, setAcabado] = useState('nonfoil')
+  const [estado, setEstado] = useState('NM')
+  const [cantidad, setCantidad] = useState(1)
+  const diferido = useDeferredValue(texto)
+  const busqueda = useBuscarCartas(nombre ? '' : diferido)
+  const { data: impresiones } = useImpresiones(nombre)
+  const agregar = useAgregarCarta()
+
+  const impresion = impresiones?.impresiones.find((i) => i.scryfall_id === scryfallId) ?? impresiones?.impresiones[0]
+  const acabados = impresion?.acabados.length ? impresion.acabados : ['nonfoil']
+  const acabadoValido = acabados.includes(acabado) ? acabado : acabados[0]
+  const elegir = (carta: string | null) => {
+    setNombre(carta)
+    setScryfallId('')
+    agregar.reset()
+  }
+
+  return (
+    <Tarjeta className="space-y-3 p-4">
+      <h2 className="flex items-center gap-2 font-medium"><Plus className="size-4 text-acento" /> Agregar una carta</h2>
+      {!nombre ? (
+        <div className="space-y-2">
+          <label className="relative block max-w-sm">
+            <Search className="absolute top-2.5 left-2.5 size-4 text-tenue" />
+            <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nombre de la carta"
+                   aria-label="Nombre de la carta a agregar"
+                   className="h-9 w-full rounded-lg border border-borde bg-superficie pr-2 pl-8 text-sm" />
+          </label>
+          {busqueda.error && <p className="text-sm text-malo">{busqueda.error.message}</p>}
+          {(busqueda.data?.cartas.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {busqueda.data!.cartas.map((c) => (
+                <Boton key={c} tamano="sm" variante="fantasma" onClick={() => elegir(c)}>{c}</Boton>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-end gap-3 text-sm">
+          <div>
+            <span className="mb-1 block text-tenue">Carta</span>
+            <span className="inline-flex h-9 items-center gap-2 font-medium">
+              {nombre}
+              <button type="button" aria-label="Elegir otra carta" className="text-tenue hover:text-texto" onClick={() => elegir(null)}>
+                <X className="size-4" />
+              </button>
+            </span>
+          </div>
+          <label>
+            <span className="mb-1 block text-tenue">Impresión</span>
+            <select value={impresion?.scryfall_id ?? ''} onChange={(e) => setScryfallId(e.target.value)} aria-label="Impresión"
+                    className="h-9 max-w-72 rounded-lg border border-borde bg-superficie px-2">
+              {impresiones?.impresiones.map((i) => (
+                <option key={i.scryfall_id} value={i.scryfall_id}>
+                  {i.set_nombre} ({i.set_code.toUpperCase()} #{i.numero}){i.idioma !== 'en' ? ` · ${i.idioma}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span className="mb-1 block text-tenue">Acabado</span>
+            <select value={acabadoValido} onChange={(e) => setAcabado(e.target.value)} aria-label="Acabado"
+                    className="h-9 rounded-lg border border-borde bg-superficie px-2">
+              {acabados.map((a) => <option key={a} value={a}>{ACABADOS[a] ?? a}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className="mb-1 block text-tenue">Estado</span>
+            <select value={estado} onChange={(e) => setEstado(e.target.value)} aria-label="Estado"
+                    className="h-9 rounded-lg border border-borde bg-superficie px-2">
+              {['NM', 'LP', 'MP', 'HP', 'DM'].map((e) => <option key={e}>{e}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className="mb-1 block text-tenue">Cantidad</span>
+            <input type="number" min={1} max={999} value={cantidad} aria-label="Cantidad"
+                   onChange={(e) => setCantidad(Math.max(1, Number(e.target.value) || 1))}
+                   className="h-9 w-20 rounded-lg border border-borde bg-superficie px-2" />
+          </label>
+          <Boton variante="primario" disabled={!impresion} cargando={agregar.isPending}
+                 onClick={() => impresion && agregar.mutate({
+                   dueno, scryfall_id: impresion.scryfall_id, acabado: acabadoValido,
+                   idioma: impresion.idioma, estado, cantidad,
+                 })}>
+            Agregar a la colección de {dueno}
+          </Boton>
+        </div>
+      )}
+      {agregar.error && <Aviso tono="malo" titulo="No se pudo agregar">{agregar.error.message}</Aviso>}
+      {agregar.data && (
+        <p className="text-sm text-bueno">
+          {agregar.data.carta}: {entero(agregar.data.cantidad)} en la lista «{agregar.data.lista}» de {dueno}.
+        </p>
+      )}
+    </Tarjeta>
+  )
+}
+
 function Listas({ dueno, listas }: { dueno: string; listas: ListaColeccion[] }) {
   const borrar = useBorrarLista()
   if (listas.length === 0) return null
@@ -249,6 +355,7 @@ export function Coleccion() {
       </div>
 
       <Importar key={data.dueno} dueno={data.dueno} />
+      <AgregarCarta key={`suelta-${data.dueno}`} dueno={data.dueno} />
       <ComoExportar />
       <Listas dueno={data.dueno} listas={data.listas} />
 

@@ -6,6 +6,7 @@ La lógica vive en `src/coleccion.py` (armar), `src/analytics/costo_mazo.py` (el
 `src/db/` (lo que se lee y escribe); acá se compone. El vínculo de los mazos con la
 wishlist (encender, apagar, dueño, borrar) sigue en *Ajustes* (`ajustes.py`).
 """
+from dataclasses import asdict
 from typing import Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,7 +22,7 @@ from src.db import catalogo as db_catalogo
 from src.db import mazos as db_mazos
 from src.db.models import Mazo
 from src.db.wishlist import quien_la_tiene
-from src.mazos import es_tierra_basica
+from src.mazos import MazoEnConflicto, MazoNoDisponible, descargar_mazo, es_tierra_basica, importar_a_wishlist
 
 router = APIRouter(prefix="/api/mazos", tags=["mazos"])
 
@@ -138,3 +139,33 @@ def cambiar_armado(mazo_id: int, pedido: Armado, cache: CacheDatos = Depends(obt
     if pedido.guardar or not pedido.armado:
         cache.invalidar()
     return valor_json({"armado": pedido.armado, "guardado": pedido.guardar, **respuesta})
+
+
+@router.post("/{mazo_id}/reimportar")
+def reimportar(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Vuelve a bajar el mazo de su URL (Moxfield, Archidekt) y lo sincroniza.
+
+    Para los mazos de antes de la F3, que no tienen su lista completa, y para traer los
+    cambios de Moxfield. Usa las secciones por defecto (comandante y principal), las mismas
+    que propone el importador de *Ajustes*. Un mazo armado no cambia su colección: es una
+    foto hasta que se vuelva a armar.
+    """
+    with cache.sesiones() as sesion:
+        try:
+            mazo = db_mazos.obtener_mazo(sesion, mazo_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        nombre, dueno, url = mazo.nombre, mazo.dueno, mazo.fuente_url
+    if not url:
+        raise HTTPException(status_code=422, detail="Este mazo no tiene URL de origen: impórtalo de nuevo desde Ajustes.")
+    try:
+        descargado = descargar_mazo(url)
+    except MazoNoDisponible as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    with cache.sesiones() as sesion:
+        try:
+            resultado = importar_a_wishlist(sesion, descargado, nombre_mazo=nombre, dueno=dueno)
+        except MazoEnConflicto as e:
+            raise HTTPException(status_code=409, detail=str(e))
+    cache.invalidar()
+    return asdict(resultado)
