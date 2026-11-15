@@ -22,7 +22,30 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[4]
-BASE_POR_DEFECTO = RAIZ / "mtg_tracker.db"
+
+
+def _raiz_produccion(raiz: Path) -> Path:
+    """La carpeta principal del repositorio, aunque el script corra en un worktree.
+
+    Es `raiz_produccion` de `src/db/session.py`, repetida a propósito: este
+    script no importa el proyecto. En un worktree `.git` es un archivo
+    (`gitdir: ...`) y la base de verdad está junto al `.git` común.
+    """
+    archivo_git = raiz / ".git"
+    if not archivo_git.is_file():
+        return raiz
+    contenido = archivo_git.read_text(encoding="utf-8").strip()
+    if not contenido.startswith("gitdir:"):
+        return raiz
+    gitdir = Path(contenido.split(":", 1)[1].strip())
+    if not gitdir.is_absolute():
+        gitdir = (raiz / gitdir).resolve()
+    commondir = gitdir / "commondir"
+    comun = (gitdir / commondir.read_text(encoding="utf-8").strip()).resolve() if commondir.is_file() else gitdir
+    return comun.parent
+
+
+BASE_POR_DEFECTO = _raiz_produccion(RAIZ) / "mtg_tracker.db"
 ANCHO_CELDA = 70
 
 CONSULTAS = {

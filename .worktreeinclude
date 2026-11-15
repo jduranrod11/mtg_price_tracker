@@ -1,0 +1,8 @@
+# Archivos ignorados por git que Orca y Claude Code copian a cada worktree nuevo.
+#
+# Vacío a propósito (ver .claude/rules/agentes.md): un worktree no lleva la base
+# (mtg_tracker.db), ni el pase de Card Kingdom (ck_clearance.txt), ni los secretos
+# (telegram.env, gmail.env, cloudflare.env, respaldo.env), ni chats_whatsapp/.
+# Las pruebas no usan red ni la base real, y las skills de solo lectura van a la
+# carpeta principal por su cuenta. Para trabajar sobre una copia de la base:
+# MTG_DB_URL=sqlite:///ruta/a/copia.db (un respaldo de respaldos/ sirve).

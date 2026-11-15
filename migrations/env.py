@@ -10,11 +10,18 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 # Importar la Base de nuestros modelos
 from src.db.models import Base
+from src.db.session import VARIABLE_URL, verificar_checkout
 
 # Configuración del logger de Alembic
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
+
+# La misma regla que el motor del proyecto (src/db/session.py): MTG_DB_URL manda
+# y, en un worktree, la URL por defecto de alembic.ini no crea una base vacía.
+if os.environ.get(VARIABLE_URL):
+    config.set_main_option("sqlalchemy.url", os.environ[VARIABLE_URL])
+verificar_checkout(config.get_main_option("sqlalchemy.url"))
 
 # Indicarle a Alembic dónde leer la estructura de las tablas
 target_metadata = Base.metadata

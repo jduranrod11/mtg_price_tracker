@@ -24,14 +24,18 @@ sys.path.insert(0, str(RAIZ))
 
 from src.analytics.salud import cargar_cobertura, evaluar_salud  # noqa: E402
 from src.db.ejecuciones import HORAS_CORRIDA_VIVA, _sigue_viva  # noqa: E402
+from src.db.session import raiz_produccion  # noqa: E402
 
-BASE = RAIZ / "mtg_tracker.db"
-LOG = RAIZ / "tracker.log"
-LOG_PROGRAMADA = RAIZ / "ultima_corrida_programada.log"
+# Desde un worktree se diagnostica la producción: la base y los logs de verdad
+# viven en la carpeta principal del repositorio, no en el worktree.
+PRODUCCION = raiz_produccion(RAIZ)
+BASE = PRODUCCION / "mtg_tracker.db"
+LOG = PRODUCCION / "tracker.log"
+LOG_PROGRAMADA = PRODUCCION / "ultima_corrida_programada.log"
 # La salida propia de cada proceso: la tarea programada y lo que lanza la app web.
 # A diferencia de tracker.log, que comparten todos (pruebas incluidas), no se
 # mezclan, pero se sobrescriben con la corrida siguiente.
-LOGS_PROPIOS = [LOG_PROGRAMADA, RAIZ / "ultima_ejecucion.log"]
+LOGS_PROPIOS = [LOG_PROGRAMADA, PRODUCCION / "ultima_ejecucion.log"]
 # Tras la última señal de vida de una corrida que no cerró, cuánto más se lee.
 MARGEN_ULTIMA_SENAL = timedelta(minutes=2)
 

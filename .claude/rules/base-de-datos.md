@@ -30,6 +30,8 @@ paths:
   la app web lee mientras el pipeline escribe desde otro proceso, que es el patrón exacto para
   el que existe WAL— y un `busy_timeout` de 30 s, porque el default de 5 s es corto para el
   INSERT masivo del final de la corrida.
+* **Qué base se abre** también lo decide `src/db/session.py`: `MTG_DB_URL` manda sobre la URL
+  por defecto, y desde un worktree la por defecto no se abre (crearía una vacía). Ver `agentes.md`.
 * Tablas de **configuración**, fuera de la estrella: `dim_wishlist` (qué cartas se siguen),
   `dim_mazo` (los mazos: dueño, origen e interruptor), `dim_mazo_carta` (qué cartas trae cada
   mazo; una carta puede estar en varios) y `dim_coleccion` (qué cartas ya tiene cada persona),

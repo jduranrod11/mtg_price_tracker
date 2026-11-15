@@ -10,7 +10,8 @@ Flujo completo: `dim_wishlist` + `dim_tasa_cambio` (configuración en la base) �
 (extracción → carga) → `fact_precios` → `src/analytics/dolar_efectivo.py` (única fuente de la
 lógica de negocio) → la **app web** (`src/api/` + `web/`), `reporte_oportunidades.py` y la
 **foto para el móvil** (`src/movil.py`, publicada en un Worker de Cloudflare al cerrar cada corrida).
-`main.py` solo dispara el pipeline: ya no contiene configuración.
+`main.py` solo dispara el pipeline: ya no contiene configuración. **La carpeta principal es
+producción y está siempre en `master`**; se desarrolla en worktrees de Orca, sin base (`agentes.md`).
 
 ## Comandos
 Todo se ejecuta con `uv` (nunca `python` ni `pip` directo):
@@ -61,13 +62,11 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 | `src/api/`, `web/` | App web: FastAPI (`rutas/` por área) y front React (`src/paginas/`, `src/componentes/`) |
 | `src/movil.py`, `web/movil/`, `web/src/movil/` | Foto y PWA de solo lectura para el móvil |
 | `src/alertas.py`, `src/imagenes_telegram.py`, `src/bot_telegram.py` | Telegram: alertas, imágenes y bot |
-| `src/busqueda.py`, `src/sondeo_set.py` | Búsqueda puntual y sondeo de un set, sin escribir precios |
+| `src/busqueda.py`, `src/sondeo_set.py`, `src/mazos.py`, `src/identidad_tokens.py` | Búsqueda puntual y sondeo de un set (sin escribir precios), mazos y tokens |
 | `src/whatsapp.py`, `src/listas_venta.py`, `src/importar_whatsapp.py`, `src/correo_whatsapp.py` | Ofertas de WhatsApp |
-| `src/mazos.py`, `src/identidad_tokens.py` | Importar mazos e identificar tokens |
 | `src/runner.py`, `src/progreso.py`, `src/programacion.py`, `src/consola_corrida.py` | Subprocesos, avance del tablero, tarea diaria y su ventana |
 | `src/utils/` | `parsers.py` (atributos del título), `tokens.py`, `logger.py`, `energia.py` (no suspender en corrida) |
-| `scripts/` | Las consolas de la sección *Comandos* |
-| `migrations/`, `tests/` | Alembic (dueño del esquema) y pruebas |
+| `scripts/`, `migrations/`, `tests/` | Las consolas de *Comandos*, Alembic (dueño del esquema) y pruebas |
 | `.claude/rules/`, `.claude/skills/` | Reglas: el detalle de cada tema (decisiones, mediciones, deuda; índice abajo). Skills: `consultar-base`, `diagnosticar-corrida` (con script, solo lectura), `systematic-debugging`, `verification-before-completion`. Plugins y reglas de hookify: `stack.md` |
 | Fuera de git, por máquina | `ck_clearance.txt`, `telegram.env`, `gmail.env`, `cloudflare.env`, `respaldo.env`, `chats_whatsapp/`, `respaldos/` |
 
@@ -96,6 +95,7 @@ regla**: ahí está por qué las cosas son como son, y casi todo está medido.
 | `bot-telegram.md` | *Bot de Telegram* |
 | `base-de-datos.md` | *Base de datos y migraciones*, respaldo y revisión de índices |
 | `stack.md` | *Stack Tecnológico* completo: por qué está cada dependencia |
+| `agentes.md` | Claude Code en Orca: producción y worktrees, guardias (hooks), subagentes, automatizaciones |
 
 **Lo nuevo va a la regla del tema, no aquí**, y la deuda al final de su regla (`## Deuda conocida`;
 se actualiza al resolverla). Este archivo se mantiene bajo 200 líneas y cada regla bajo 40.000

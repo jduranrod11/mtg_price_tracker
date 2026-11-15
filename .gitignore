@@ -70,3 +70,11 @@ sondeo_en_curso.json
 # Respaldos de la base (src/db/respaldo.py) y la carpeta donde van (por máquina)
 respaldos/
 respaldo.env
+
+# Claude Code y Orca (ver .claude/rules/agentes.md)
+# Worktrees que crea Claude Code (--worktree, subagentes con isolation: worktree)
+.claude/worktrees/
+# Permisos aprobados en esta máquina; los compartidos van en .claude/settings.json
+.claude/settings.local.json
+# Memoria local de subagentes (memory: local)
+.claude/agent-memory-local/

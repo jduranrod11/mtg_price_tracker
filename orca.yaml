@@ -1,0 +1,13 @@
+# Cómo prepara Orca cada worktree de este repositorio (ver .claude/rules/agentes.md).
+#
+# Un worktree es para desarrollar: código y pruebas, sin la base de producción ni
+# secretos. La base, los pases y los .env viven solo en la carpeta principal (master).
+scripts:
+  setup: |
+    uv sync --frozen
+worktree:
+  # Se enlaza en vez de instalarse en cada worktree: ~300 MB que solo cambian con
+  # web/package-lock.json. Si un worktree cambia dependencias del front, que corra
+  # `npm ci` en la carpeta principal después de integrar, no en el worktree.
+  sharedDirectories:
+    - web/node_modules
