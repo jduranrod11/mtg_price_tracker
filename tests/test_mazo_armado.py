@@ -164,3 +164,11 @@ def test_sacar_la_lista_de_un_mazo_desde_la_coleccion_lo_desarma(sesion: Session
     armar_mazo(sesion, mazo_id, catalogo)
     db_coleccion.borrar_lista(sesion, "Pepe", ORIGEN_MAZO, NOMBRE)
     assert sesion.get(Mazo, mazo_id).armado_utc is None
+
+
+def test_moxfield_trae_su_bracket_y_queda_en_el_mazo(sesion: Session) -> None:
+    # F4: `autoBracket` y `bracket` del mazo real (2 y 2 el 2026-11-15).
+    importado = parsear_moxfield(DATOS)
+    assert (importado.bracket_moxfield, importado.bracket_declarado) == (2, 2)
+    mazo = sesion.get(Mazo, _importar(sesion))
+    assert (mazo.bracket_moxfield, mazo.bracket_declarado) == (2, 2)

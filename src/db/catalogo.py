@@ -6,6 +6,7 @@ principal (ver `modelos_catalogo.py` por qué). Las cartas y las impresiones se
 perder su referencia porque Scryfall deje de listar una. Las etiquetas funcionales,
 en cambio, se reemplazan enteras: una etiqueta que Scryfall retiró tiene que irse.
 """
+import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -299,3 +300,30 @@ def impresiones_de(session: Session, nombre: str) -> List[Impresion]:
         select(Impresion).where(Impresion.oracle_id == carta.oracle_id)
         .order_by(Impresion.lanzada.desc().nulls_last(), Impresion.set_code, Impresion.numero)
     ))
+
+
+def etiquetas_con_ancestros(session: Session, oracle_ids: Iterable[str]) -> Dict[str, Set[str]]:
+    """`{oracle_id: slugs}` de las etiquetas funcionales de cada carta **y de sus ancestros**
+    (F4): `mana-rock` es hija de `ramp`, así que una Sol Ring también es `ramp`. Las
+    etiquetas son jerárquicas (`padres`) y la carta solo lleva las hojas."""
+    arbol = {sid: (slug, json.loads(padres or "[]")) for sid, slug, padres in
+             session.execute(select(EtiquetaOracle.scryfall_id, EtiquetaOracle.slug, EtiquetaOracle.padres))}
+    por_id = {eid: sid for eid, sid in session.execute(select(EtiquetaOracle.id, EtiquetaOracle.scryfall_id))}
+    ancestros: Dict[str, Set[str]] = {}
+
+    def subir(sid: str) -> Set[str]:
+        if sid not in ancestros:
+            ancestros[sid] = set()  # corta un ciclo, si Scryfall trajera uno
+            slug, padres = arbol.get(sid, ("", []))
+            ancestros[sid] = {slug} | set().union(*(subir(p) for p in padres if p in arbol))
+        return ancestros[sid]
+
+    ids = list(oracle_ids)
+    resultado: Dict[str, Set[str]] = {o: set() for o in ids}
+    for i in range(0, len(ids), 500):
+        for oracle_id, etiqueta_id in session.execute(
+            select(CartaEtiqueta.oracle_id, CartaEtiqueta.etiqueta_id).where(CartaEtiqueta.oracle_id.in_(ids[i:i + 500]))
+        ):
+            if etiqueta_id in por_id:
+                resultado[oracle_id] |= subir(por_id[etiqueta_id])
+    return resultado

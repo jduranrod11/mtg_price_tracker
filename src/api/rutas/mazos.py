@@ -12,6 +12,8 @@ from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from src import spellbook
+from src.analytics import analisis_mazo
 from src.analytics.costo_mazo import costo_de_completar
 from src.analytics.valor_coleccion import cargar_indice
 from src.api.cache import CacheDatos
@@ -225,3 +227,59 @@ def corregir(mazo_id: int, entrada_id: int, pedido: Correccion, cache: CacheDato
     cache.invalidar()
     return valor_json(resultado)
 
+
+
+@router.get("/{mazo_id}/analisis")
+def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """El análisis del mazo (F4): roles contra la plantilla, curva, colores y el bracket según
+    cada fuente, cada una con sus razones. Aparte del detalle porque consulta Commander
+    Spellbook (unos segundos la primera vez; después, de su caché)."""
+    with cache.sesiones() as sesion:
+        try:
+            mazo = db_mazos.obtener_mazo(sesion, mazo_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        jugadas = [(e.carta_nombre, e.cantidad, e.seccion) for e in db_mazos.entradas_de(sesion, mazo_id)
+                   if e.seccion in SECCIONES_ARMADAS]
+        moxfield = {"estimado": mazo.bracket_moxfield, "declarado": mazo.bracket_declarado,
+                    "url": mazo.fuente_url if mazo.fuente_url and "moxfield" in mazo.fuente_url else None}
+    if not jugadas:
+        raise HTTPException(status_code=422, detail="El mazo no tiene su lista completa: tráela desde su fuente.")
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
+    if sesion_catalogo is None:
+        raise HTTPException(status_code=409,
+                            detail="El catálogo de Scryfall no está cargado: uv run scripts/actualizar_catalogo.py")
+    try:
+        cartas = {}
+        for nombre, _, _ in jugadas:
+            carta = db_catalogo.carta_por_nombre(sesion_catalogo, nombre)
+            if carta is None and " // " in nombre:
+                carta = db_catalogo.carta_por_nombre(sesion_catalogo, nombre.split(" // ")[0])
+            cartas[nombre] = carta
+        etiquetas = db_catalogo.etiquetas_con_ancestros(sesion_catalogo, {c.oracle_id for c in cartas.values() if c})
+        fichas = [analisis_mazo.ficha(n, q, s, cartas[n], etiquetas.get(cartas[n].oracle_id, set()))
+                  for n, q, s in jugadas if cartas[n] is not None]
+        identidad = "".join(c for c in _ORDEN_COLORES
+                            if any(c in (cartas[n].identidad_color or "") for n, _, s in jugadas
+                                   if s == "comandante" and cartas[n] is not None))
+    finally:
+        sesion_catalogo.close()
+    resumen_spellbook = spellbook.consultar([(n, q) for n, q, s in jugadas if s == "comandante"],
+                                            [(n, q) for n, q, s in jugadas if s != "comandante"])
+    combos = spellbook.combos_de(resumen_spellbook) if resumen_spellbook is not None else None
+    propio = analisis_mazo.analizar(fichas, identidad, combos)
+    return valor_json({
+        **propio,
+        "identidad": identidad,
+        "sin_catalogo": sorted(n for n, c in cartas.items() if c is None),
+        "fuentes": {
+            "spellbook": None if resumen_spellbook is None else {
+                k: resumen_spellbook[k] for k in ("etiqueta", "nombre", "game_changers", "tierras_masivas", "turnos_extra")
+            } | {"combos": len(resumen_spellbook["combos"])},
+            "moxfield": moxfield,
+            # Commander Salt no tiene una API pública (revisado el 2026-11-15): solo el enlace.
+            "commander_salt": {"url": "https://commandersalt.com"},
+        },
+        "combos": [{"cartas": c.cartas, "produce": c.produce, "dos_cartas": c.dos_cartas, "relevante": c.relevante,
+                    "enlace": c.enlace} for c in (combos or [])],
+    })

@@ -319,3 +319,11 @@ def test_las_impresiones_solo_digitales_no_entran_y_las_viejas_se_borran(sesion:
 
     assert resumen == {"impresiones": 0, "impresiones_sin_carta": 0, "digitales": 1}
     assert db_catalogo.impresion_por_id(sesion, digital["id"]) is None
+
+
+def test_las_etiquetas_de_una_carta_traen_sus_ancestros(sesion: Session) -> None:
+    # Farewell lleva `sweeper` en el archivo; `removal` (su padre) no etiqueta cartas directamente.
+    _cargar_todo(sesion)
+    farewell = db_catalogo.carta_por_nombre(sesion, "Farewell")
+    etiquetas = db_catalogo.etiquetas_con_ancestros(sesion, [farewell.oracle_id])[farewell.oracle_id]
+    assert {"sweeper", "removal"} <= etiquetas

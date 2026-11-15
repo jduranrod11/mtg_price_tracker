@@ -59,6 +59,7 @@ reportes/
 
 # URLs de imágenes resueltas en Scryfall por la app web (se regenera sola)
 cache_imagenes.json
+cache_spellbook.json
 
 # Front del móvil compilado y la carpeta que se sube a Cloudflare (se regeneran)
 web/dist-movil/

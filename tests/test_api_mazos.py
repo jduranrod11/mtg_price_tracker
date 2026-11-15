@@ -191,3 +191,26 @@ def test_corregir_una_carta_del_mazo_desde_la_api(base, entorno, catalogo) -> No
     assert mal.status_code == 422 and "no existe en nonfoil" in mal.json()["detail"]
     assert bien.status_code == 200 and bien.json()["armado"] is False
     assert (despues["numero"], despues["acabado"], despues["editada"]) == ("250★", "foil", True)
+
+
+def test_el_analisis_del_mazo_con_sus_fuentes(base, entorno, catalogo, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src import spellbook
+
+    llamadas = []
+    monkeypatch.setattr(spellbook, "consultar", lambda comandantes, principal: llamadas.append(principal) or None)
+    with _cliente(base, entorno) as cliente:
+        _con_lista(base)
+        mazo_id = _id(cliente)
+        analisis = cliente.get(f"/api/mazos/{mazo_id}/analisis").json()
+
+    # Sol Ring está en el catálogo de la prueba (valor de maná 1); Defile y Swamp no.
+    assert analisis["curva"]["barras"][1]["cartas"] == 1 and analisis["sin_catalogo"] == ["Defile", "Swamp"]
+    # Spellbook no respondió: el estimado lo dice y la fuente queda vacía.
+    assert analisis["fuentes"]["spellbook"] is None and analisis["bracket"]["combos_revisados"] is False
+    assert analisis["fuentes"]["moxfield"]["estimado"] is None and llamadas
+
+
+def test_sin_lista_no_hay_analisis(base, entorno, catalogo) -> None:
+    with _cliente(base, entorno) as cliente:
+        respuesta = cliente.get(f"/api/mazos/{_id(cliente)}/analisis")
+    assert respuesta.status_code == 422

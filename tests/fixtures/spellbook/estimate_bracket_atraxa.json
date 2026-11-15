@@ -1,0 +1,296 @@
+{
+ "bracketTag": "S",
+ "cards": [
+  {
+   "quantity": 1,
+   "banned": false,
+   "gameChanger": false,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "card": {
+    "name": "Island"
+   }
+  },
+  {
+   "quantity": 1,
+   "banned": false,
+   "gameChanger": false,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "card": {
+    "name": "Sol Ring"
+   }
+  },
+  {
+   "quantity": 1,
+   "banned": false,
+   "gameChanger": false,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "card": {
+    "name": "Dramatic Reversal"
+   }
+  },
+  {
+   "quantity": 1,
+   "banned": false,
+   "gameChanger": false,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "card": {
+    "name": "Isochron Scepter"
+   }
+  },
+  {
+   "quantity": 1,
+   "banned": false,
+   "gameChanger": true,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "card": {
+    "name": "Narset, Parter of Veils"
+   }
+  },
+  {
+   "quantity": 1,
+   "banned": false,
+   "gameChanger": true,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "card": {
+    "name": "Fierce Guardianship"
+   }
+  },
+  {
+   "quantity": 1,
+   "banned": false,
+   "gameChanger": true,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "card": {
+    "name": "The One Ring"
+   }
+  }
+ ],
+ "combos": [
+  {
+   "relevant": false,
+   "borderlineRelevant": false,
+   "arguablyTwoCard": false,
+   "definitelyTwoCard": false,
+   "speed": 5,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "lock": true,
+   "skipTurns": false,
+   "controlAllOpponents": false,
+   "controlSomeOpponents": false,
+   "combo": {
+    "id": "1170-3363-4761",
+    "bracketTag": "S",
+    "uses": [
+     {
+      "card": {
+       "name": "The One Ring"
+      },
+      "quantity": 1
+     },
+     {
+      "card": {
+       "name": "Displacer Kitten"
+      },
+      "quantity": 1
+     },
+     {
+      "card": {
+       "name": "Teferi, Time Raveler"
+      },
+      "quantity": 1
+     }
+    ],
+    "produces": [
+     {
+      "feature": {
+       "name": "Prevent all damage that would be dealt to you"
+      }
+     },
+     {
+      "feature": {
+       "name": "You have protection from everything"
+      }
+     },
+     {
+      "feature": {
+       "name": "Lock"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "relevant": true,
+   "borderlineRelevant": true,
+   "arguablyTwoCard": false,
+   "definitelyTwoCard": false,
+   "speed": 5,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "lock": false,
+   "skipTurns": false,
+   "controlAllOpponents": false,
+   "controlSomeOpponents": false,
+   "combo": {
+    "id": "1170-4761-5034",
+    "bracketTag": "E",
+    "uses": [
+     {
+      "card": {
+       "name": "Teferi, Time Raveler"
+      },
+      "quantity": 1
+     },
+     {
+      "card": {
+       "name": "Displacer Kitten"
+      },
+      "quantity": 1
+     },
+     {
+      "card": {
+       "name": "Sol Ring"
+      },
+      "quantity": 1
+     }
+    ],
+    "produces": [
+     {
+      "feature": {
+       "name": "Infinite card draw"
+      }
+     },
+     {
+      "feature": {
+       "name": "Infinite draw triggers"
+      }
+     },
+     {
+      "feature": {
+       "name": "Near-infinite colorless mana"
+      }
+     },
+     {
+      "feature": {
+       "name": "Near-infinite storm count"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "relevant": true,
+   "borderlineRelevant": true,
+   "arguablyTwoCard": true,
+   "definitelyTwoCard": false,
+   "speed": 5,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "lock": false,
+   "skipTurns": false,
+   "controlAllOpponents": false,
+   "controlSomeOpponents": false,
+   "combo": {
+    "id": "1124-2696",
+    "bracketTag": "S",
+    "uses": [
+     {
+      "card": {
+       "name": "Teferi, Who Slows the Sunset"
+      },
+      "quantity": 1
+     },
+     {
+      "card": {
+       "name": "The Chain Veil"
+      },
+      "quantity": 1
+     }
+    ],
+    "produces": [
+     {
+      "feature": {
+       "name": "Infinite activations of most planeswalkers"
+      }
+     },
+     {
+      "feature": {
+       "name": "Infinite lifegain"
+      }
+     },
+     {
+      "feature": {
+       "name": "Infinite lifegain triggers"
+      }
+     },
+     {
+      "feature": {
+       "name": "Infinite mana permanents you control can produce"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "relevant": true,
+   "borderlineRelevant": true,
+   "arguablyTwoCard": true,
+   "definitelyTwoCard": false,
+   "speed": 5,
+   "massLandDenial": false,
+   "extraTurn": false,
+   "lock": false,
+   "skipTurns": false,
+   "controlAllOpponents": false,
+   "controlSomeOpponents": false,
+   "combo": {
+    "id": "4821-5261",
+    "bracketTag": "S",
+    "uses": [
+     {
+      "card": {
+       "name": "Dramatic Reversal"
+      },
+      "quantity": 1
+     },
+     {
+      "card": {
+       "name": "Isochron Scepter"
+      },
+      "quantity": 1
+     }
+    ],
+    "produces": [
+     {
+      "feature": {
+       "name": "Infinite magecraft triggers"
+      }
+     },
+     {
+      "feature": {
+       "name": "Infinite mana nonland permanents you control can produce"
+      }
+     },
+     {
+      "feature": {
+       "name": "Infinite storm count"
+      }
+     },
+     {
+      "feature": {
+       "name": "Infinite untap of nonland permanents you control"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

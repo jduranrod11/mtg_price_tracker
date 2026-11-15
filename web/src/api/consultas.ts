@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react'
 import { api, construirConsulta } from './cliente'
 import type {
   AlcanceWhatsapp,
+  AnalisisMazo,
   AvanceCorrida,
   AvanceSondeo,
   Busqueda,
@@ -533,5 +534,15 @@ export function useQuitarSuelta() {
   return useMutation({
     mutationFn: (pedido: { id: number; cantidad: number }) => api.post<{ quedan: number }>('/api/coleccion/carta/quitar', pedido),
     onSuccess: invalidar,
+  })
+}
+
+/** El análisis de un mazo (F4). Bajo la clave del mazo: armarlo o corregirlo lo refresca. */
+export function useAnalisisMazo(id: number, habilitado: boolean) {
+  return useQuery({
+    queryKey: ['mazo', id, 'analisis'],
+    queryFn: () => api.get<AnalisisMazo>(`/api/mazos/${id}/analisis`),
+    enabled: habilitado,
+    staleTime: 5 * 60 * 1000,
   })
 }

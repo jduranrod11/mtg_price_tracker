@@ -255,6 +255,10 @@ class Mazo(Base):
     # cartas pasan a la colección del dueño como una lista de origen `mazo`, y quedan como
     # una foto: si el mazo cambia después, no se tocan hasta volver a marcarlo.
     armado_utc = Column(DateTime(timezone=True), nullable=True)
+    # F4: el bracket según Moxfield (`autoBracket`) y el que declaró el dueño allá (`bracket`).
+    # Nulos si el mazo no viene de Moxfield o no se ha vuelto a importar desde la F4.
+    bracket_moxfield = Column(Integer, nullable=True)
+    bracket_declarado = Column(Integer, nullable=True)
 
 
 class MazoEntrada(Base):

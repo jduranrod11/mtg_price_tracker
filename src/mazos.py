@@ -125,6 +125,9 @@ class MazoImportado:
     fuente: str          # moxfield | archidekt | texto
     cartas: List[CartaImportada] = field(default_factory=list)
     url: Optional[str] = None
+    # F4: lo que Moxfield dice del bracket (su estimado y el que puso el dueño).
+    bracket_moxfield: Optional[int] = None
+    bracket_declarado: Optional[int] = None
 
     def por_seccion(self) -> Dict[str, List[CartaImportada]]:
         grupos: Dict[str, List[CartaImportada]] = {s: [] for s in SECCIONES}
@@ -250,7 +253,14 @@ def parsear_moxfield(datos: dict) -> MazoImportado:
                      **_impresion_moxfield(entrada))
     if not cartas:
         raise MazoNoDisponible("El mazo de Moxfield no trae cartas (¿es privado?).")
-    return MazoImportado(nombre=datos.get("name") or "Mazo de Moxfield", fuente="moxfield", cartas=cartas)
+    return MazoImportado(nombre=datos.get("name") or "Mazo de Moxfield", fuente="moxfield", cartas=cartas,
+                         bracket_moxfield=_bracket(datos.get("autoBracket")),
+                         bracket_declarado=_bracket(datos.get("bracket")))
+
+
+def _bracket(valor: object) -> Optional[int]:
+    """Un bracket de Moxfield, del 1 al 5; cualquier otra cosa (0, nulo) es "no dice"."""
+    return valor if isinstance(valor, int) and 1 <= valor <= 5 else None
 
 
 def parsear_archidekt(datos: dict) -> MazoImportado:
@@ -381,6 +391,8 @@ def importar_a_wishlist(
         if dueno and dueno.strip():
             destino.dueno = validar_dueno(dueno)
         seguir_copias_armadas(session, destino, dueno_antes, nombre_antes)
+    if mazo.fuente == "moxfield":
+        destino.bracket_moxfield, destino.bracket_declarado = mazo.bracket_moxfield, mazo.bracket_declarado
     session.flush()
 
     previas = {

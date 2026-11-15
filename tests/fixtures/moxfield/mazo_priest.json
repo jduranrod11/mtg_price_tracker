@@ -147,5 +147,7 @@
     }
    }
   }
- }
+ },
+ "autoBracket": 2,
+ "bracket": 2
 }

@@ -700,3 +700,47 @@ export interface ResultadoReimportacion {
   compartidas: string[]
   entradas: number
 }
+
+// --- Análisis de un mazo (F4) ---------------------------------------------------------
+
+export interface RolMazo {
+  clave: string
+  nombre: string
+  cuenta: number
+  objetivo: number | null
+  rango: string | null
+  estado: 'bajo' | 'ok' | 'alto' | null
+  cartas: string[]
+}
+
+export interface AnalisisMazo {
+  roles: RolMazo[]
+  tierras: { cuenta: number; rango: string }
+  curva: { barras: { valor: number; cartas: number }[]; promedio: number; tierras: number }
+  colores: { color: string; simbolos: number; porcentaje: number; fuentes: number }[]
+  bracket: {
+    bracket: number
+    nombre: string
+    version: string
+    combos_revisados: boolean
+    razones: { bracket: number; motivo: string }[]
+    nota: string | null
+    game_changers: string[]
+  }
+  identidad: string
+  sin_catalogo: string[]
+  fuentes: {
+    /** null: Commander Spellbook no respondió. */
+    spellbook: null | {
+      etiqueta: string
+      nombre: string
+      game_changers: string[]
+      tierras_masivas: string[]
+      turnos_extra: string[]
+      combos: number
+    }
+    moxfield: { estimado: number | null; declarado: number | null; url: string | null }
+    commander_salt: { url: string }
+  }
+  combos: { cartas: string[]; produce: string[]; dos_cartas: boolean; relevante: boolean; enlace: string | null }[]
+}

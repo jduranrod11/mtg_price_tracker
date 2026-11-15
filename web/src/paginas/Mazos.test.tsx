@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 
-import type { DetalleMazo, EntradaMazo, ResumenMazo } from '../api/tipos'
+import type { AnalisisMazo, DetalleMazo, EntradaMazo, ResumenMazo } from '../api/tipos'
 import { renderizar } from '../pruebas/render'
 import { Mazo, Mazos } from './Mazos'
 
@@ -43,6 +43,35 @@ const DETALLE: DetalleMazo = {
   ],
 }
 
+// Lo que dio el análisis del mazo real "atraxa irl" el 2026-11-15 (recortado).
+const ANALISIS: AnalisisMazo = {
+  roles: [
+    { clave: 'ramp', nombre: 'Ramp', cuenta: 17, objetivo: 10, rango: '8–12', estado: 'alto', cartas: ['Arcane Signet', 'Sol Ring'] },
+    { clave: 'barridas', nombre: 'Barridas', cuenta: 4, objetivo: 6, rango: '3–9', estado: 'ok', cartas: ['Farewell'] },
+  ],
+  tierras: { cuenta: 38, rango: '36–38' },
+  curva: { barras: [0, 9, 18, 16, 15, 1, 1, 1].map((cartas, valor) => ({ valor, cartas })), promedio: 2.76, tierras: 38 },
+  colores: [{ color: 'W', simbolos: 20, porcentaje: 22, fuentes: 32 }, { color: 'U', simbolos: 36, porcentaje: 40, fuentes: 34 }],
+  bracket: {
+    bracket: 4, nombre: 'Optimized', version: '2026-02-09', combos_revisados: true, nota: 'El 1 y el 5 dependen de la intención.',
+    razones: [
+      { bracket: 3, motivo: '3 Game Changers (Fierce Guardianship, Narset, Parter of Veils, The One Ring): el 3 admite hasta 3.' },
+      { bracket: 4, motivo: 'Combo de dos cartas temprano (Dramatic Reversal + Isochron Scepter): las piezas suman 5 de maná o menos.' },
+    ],
+    game_changers: ['Fierce Guardianship', 'Narset, Parter of Veils', 'The One Ring'],
+  },
+  identidad: 'WUBG',
+  sin_catalogo: [],
+  fuentes: {
+    spellbook: { etiqueta: 'S', nombre: 'Spicy', game_changers: ['Fierce Guardianship', 'Narset, Parter of Veils', 'The One Ring'],
+                 tierras_masivas: [], turnos_extra: [], combos: 4 },
+    moxfield: { estimado: 3, declarado: 3, url: 'https://moxfield.com/decks/nqahAZ-ED3KYHIZEf_azhQ' },
+    commander_salt: { url: 'https://commandersalt.com' },
+  },
+  combos: [{ cartas: ['Dramatic Reversal', 'Isochron Scepter'], produce: ['Infinite storm count'], dos_cartas: true, relevante: true,
+             enlace: 'https://commanderspellbook.com/combo/4821-5261/' }],
+}
+
 function servidor(detalle: DetalleMazo = DETALLE) {
   const fetchFalso = vi.fn(async (url: string, opciones?: RequestInit) => {
     const responder = (cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status: 200 })
@@ -63,6 +92,7 @@ function servidor(detalle: DetalleMazo = DETALLE) {
         ya_no_le_faltan: ['Sol Ring', 'Damn'],
       })
     }
+    if (url.includes('/api/mazos/7/analisis')) return responder(ANALISIS)
     if (url.includes('/api/mazos/7')) return responder(detalle)
     return responder({ mazos: [RESUMEN, VIEJO] })
   })
@@ -140,5 +170,20 @@ describe('Mazos', () => {
     expect(String(url)).toContain('/api/mazos/7/entradas/50')
     expect(JSON.parse(String(opciones?.body))).toEqual(
       { scryfall_id: 'b379ba64-adf5-4a64-9f28-ace36f1b887b', acabado: 'nonfoil', idioma: 'en', proxy: false })
+  })
+
+  it('el bracket muestra cada fuente con sus razones, aunque no coincidan', async () => {
+    servidor()
+    enMazo()
+    expect(await screen.findByText('Optimized')).toBeInTheDocument()
+    expect(screen.getByText(/Dramatic Reversal \+ Isochron Scepter\): las piezas suman/)).toBeInTheDocument()
+    expect(screen.getByText('Spicy')).toBeInTheDocument()
+    expect(screen.getByText('El dueño lo declaró 3.')).toBeInTheDocument()
+    expect(screen.getByText('Sin API pública: ábrelo en su sitio.')).toBeInTheDocument()
+    // Y el análisis: roles contra la plantilla y los combos con su enlace.
+    expect(screen.getByText('alto')).toBeInTheDocument()
+    expect(screen.getByText('Dramatic Reversal + Isochron Scepter')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ramp' }))
+    expect(screen.getByText('Arcane Signet, Sol Ring')).toBeInTheDocument()
   })
 })

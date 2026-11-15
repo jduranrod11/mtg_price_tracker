@@ -9,7 +9,10 @@ import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
-import { useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo } from '../api/consultas'
+import {
+  useAnalisisMazo, useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo,
+} from '../api/consultas'
+import { AnalisisDelMazo, ColumnaBracket } from '../componentes/AnalisisMazo'
 import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../api/tipos'
 import { Identidad } from '../componentes/Mana'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
@@ -311,6 +314,7 @@ function ListaDelMazo({ mazoId, entradas }: { mazoId: number; entradas: EntradaM
 export function Mazo() {
   const { id } = useParams()
   const { data: mazo, isLoading, error } = useMazo(id ? Number(id) : null)
+  const analisis = useAnalisisMazo(Number(id), !!mazo && !mazo.sin_lista)
 
   if (isLoading) return <Cargando texto="Cargando el mazo…" />
   if (error) return <Aviso tono="malo" titulo="No se pudo cargar el mazo">{error.message}</Aviso>
@@ -368,14 +372,17 @@ export function Mazo() {
           )}
         </div>
 
-        <Tarjeta className="space-y-2 p-4">
-          <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> Bracket</h2>
-          <p className="text-sm text-suave">
-            Llega con la F4: el estimado propio con sus razones, al lado de Commander Spellbook y otras fuentes.
-          </p>
-        </Tarjeta>
+        {mazo.sin_lista ? (
+          <Tarjeta className="space-y-2 p-4">
+            <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> Bracket</h2>
+            <p className="text-sm text-suave">Trae la lista completa del mazo para analizarlo.</p>
+          </Tarjeta>
+        ) : (
+          <ColumnaBracket analisis={analisis.data} cargando={analisis.isLoading} error={analisis.error} />
+        )}
       </div>
 
+      {analisis.data && <AnalisisDelMazo analisis={analisis.data} />}
       {!mazo.sin_lista && <ListaDelMazo mazoId={mazo.id} entradas={mazo.entradas} />}
     </div>
   )
