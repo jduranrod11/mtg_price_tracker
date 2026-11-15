@@ -12,6 +12,11 @@ paths:
   - "src/db/coleccion.py"
   - "scripts/importar_manabox.py"
   - "tests/test_coleccion.py"
+  - "src/analytics/valor_coleccion.py"
+  - "src/api/rutas/coleccion.py"
+  - "web/src/paginas/Coleccion*"
+  - "tests/test_valor_coleccion.py"
+  - "tests/test_api_coleccion.py"
 ---
 
 # Colección, mazos y constructor de Commander: el plan
@@ -68,7 +73,7 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 | Fase | Qué | Estado |
 |---|---|---|
 | F1 | Catálogo local de Scryfall | **Hecha** (2026-11-15, ver *F1 hecha*) |
-| F2 | Colección de verdad + importar ManaBox | **F2a hecha** (2026-11-15: copias, importador, Pepe y Mari); F2b en el worktree `coleccion-f2`, sin integrar (falta `revisor-reglas`) |
+| F2 | Colección de verdad + importar ManaBox | **F2a hecha** (2026-11-15: copias, importador, Pepe y Mari); **F2b hecha** (2026-11-15: página *Colección*, valor en CLP) |
 | F3 | Mazos completos (100 cartas, comandante, costo de completar) | Pendiente |
 | F4 | Análisis de mazo y bracket con varias fuentes | Pendiente |
 | F5 | Constructor (optimización con restricciones) | Pendiente |
@@ -200,7 +205,7 @@ CSV; el archivo al PC; importar.
 * `dim_copia.scryfall_id` no es clave foránea (el catálogo vive en otro archivo): la copia
   guarda nombre, set y número para mostrarse sola.
 
-## F2b: página *Colección* y valor en CLP (2026-11-15, sin integrar)
+## F2b hecha: página *Colección* y valor en CLP (2026-11-15)
 
 * `/coleccion` en la app (`web/src/paginas/Coleccion.tsx`) y `src/api/rutas/coleccion.py`.
   Muestra a Pepe y a Mari, el valor, las listas (cada una se puede sacar) y las copias, y deja
@@ -215,6 +220,13 @@ CSV; el archivo al PC; importar.
 * **Medido con el CSV real sobre una copia de la base** (el usuario prefirió no cargarlo en
   producción y partir vacío): 588 de 589 filas con precio exacto y una por nombre; 653 copias
   valen $3.725.928 a la tasa 800; la API responde en 0,09 s.
+* **Lo que corrigió `revisor-reglas`**: "Guardar" mandaba la lista que dijera el formulario y
+  no la de la vista previa (previsualizar "Todo" y guardar "Todo 2" duplicaba la colección):
+  ahora guarda el pedido exacto de la vista previa, y cambiar el archivo o la lista la
+  descarta. Los proxies no cuentan ni como valor ni como "sin precio" (`resumir`), un
+  pricelist ilegible es "sin pricelist" y no un error 500, y el precio por estado sale de
+  `CardKingdomExtractor._precio`, la misma función del pipeline. Los dueños con nombre
+  (`DUENOS_COLECCION`) viven en `src/coleccion.py`.
 * **El usuario quiere ir llenando la colección desde los mazos que cargue**: la F3 debería
   dejar marcar un mazo como "armado" para pasar sus cartas a la colección de su dueño.
 
@@ -253,4 +265,8 @@ acá y se pasan a `agentes.md` cuando se hacen.
 | `src/coleccion.py` | F2: leer el CSV de ManaBox, resolverlo contra el catálogo e importarlo |
 | `src/db/coleccion.py` | F2: `dim_copia`, reemplazar una lista y el resumen por dueño |
 | `scripts/importar_manabox.py` | F2: la consola para importar (con vista previa) o ver las colecciones |
-| `tests/test_coleccion.py`, `tests/fixtures/manabox/` | F2: 9 filas reales del CSV del usuario y sus líneas de Scryfall |
+| `tests/test_coleccion.py`, `tests/fixtures/manabox/` | F2: 9 filas reales del CSV del usuario, sus líneas de Scryfall y del pricelist de Card Kingdom |
+| `src/analytics/valor_coleccion.py` | F2b: el valor de cada copia a precio de Card Kingdom por impresión, acabado y estado |
+| `src/api/rutas/coleccion.py` | F2b: la API de la colección (ver, importar con vista previa, sacar una lista) |
+| `web/src/paginas/Coleccion.tsx` | F2b: la página *Colección* |
+| `tests/test_valor_coleccion.py`, `tests/test_api_coleccion.py`, `web/src/paginas/Coleccion.test.tsx` | F2b: el valor, la API y la página |

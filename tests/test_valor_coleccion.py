@@ -63,3 +63,16 @@ def test_sin_pricelist_no_hay_indice(tmp_path: Path) -> None:
     ruta = tmp_path / "pricelist.json"
     ruta.write_text((FIXTURES / "ck_pricelist.json").read_text(encoding="utf-8"), encoding="utf-8")
     assert vc.cargar_indice(ruta).fecha == "2026-11-15 07:06:07"
+
+
+def test_un_proxy_no_cuenta_ni_como_valor_ni_como_sin_precio() -> None:
+    amalgam = _copia("Drownyard Amalgam", "foil")
+    valorizadas = vc.valorizar([amalgam, {**amalgam, "proxy": True}], INDICE, 950.0)
+    assert vc.resumir(valorizadas) == {"valor_clp": round(0.49 * 3 * 950), "copias_sin_precio": 0}
+
+
+def test_un_pricelist_ilegible_es_sin_pricelist(tmp_path: Path) -> None:
+    # Como el extractor: un caché a medio escribir no tumba la página de la colección.
+    ruta = tmp_path / "pricelist.json"
+    ruta.write_text('{"meta": {}, "data": [', encoding="utf-8")
+    assert vc.cargar_indice(ruta) is None

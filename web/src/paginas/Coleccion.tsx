@@ -6,8 +6,8 @@
 import { FileUp, Info, Library, Search, Trash2 } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 
-import { useBorrarLista, useColeccion, useImportarColeccion } from '../api/consultas'
-import type { CopiaColeccion, ResultadoImportacion } from '../api/tipos'
+import { type PedidoImportacion, useBorrarLista, useColeccion, useImportarColeccion } from '../api/consultas'
+import type { CopiaColeccion, ListaColeccion, ResultadoImportacion } from '../api/tipos'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { clp, entero, hace, usd } from '../lib/formato'
 import { Kpi } from './Comprar'
@@ -75,17 +75,30 @@ function ResumenImportacion({ resultado }: { resultado: ResultadoImportacion }) 
 function Importar({ dueno }: { dueno: string }) {
   const [texto, setTexto] = useState<string | null>(null)
   const [lista, setLista] = useState('')
+  // La vista previa y el pedido exacto que la produjo: "Guardar" manda ese mismo pedido,
+  // no lo que diga el formulario después. Cambiar el archivo o la lista la descarta (si no,
+  // se podía previsualizar "Todo" y guardar "Todo 2": la colección quedaba contada dos veces).
+  const [previa, setPrevia] = useState<{ pedido: PedidoImportacion; resultado: ResultadoImportacion } | null>(null)
   const importar = useImportarColeccion()
-  const previa = importar.data && !importar.data.guardado ? importar.data : null
+  const guardado = importar.data?.guardado ? importar.data : null
 
-  const elegir = async (archivo: File | undefined) => {
+  const descartar = () => {
+    setPrevia(null)
     importar.reset()
+  }
+  const elegir = async (archivo: File | undefined) => {
+    descartar()
     if (!archivo) return
     setTexto(await archivo.text())
     setLista(archivo.name.replace(/\.csv$/i, ''))
   }
-  const enviar = (guardar: boolean) => {
-    if (texto && lista.trim()) importar.mutate({ texto, dueno, lista: lista.trim(), guardar })
+  const verPrevia = () => {
+    if (!texto || !lista.trim()) return
+    const pedido = { texto, dueno, lista: lista.trim(), guardar: false }
+    importar.mutate(pedido, { onSuccess: (resultado) => setPrevia({ pedido, resultado }) })
+  }
+  const guardar = () => {
+    if (previa) importar.mutate({ ...previa.pedido, guardar: true }, { onSuccess: () => setPrevia(null) })
   }
 
   return (
@@ -99,41 +112,47 @@ function Importar({ dueno }: { dueno: string }) {
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-tenue">Lista</span>
-          <input value={lista} onChange={(e) => setLista(e.target.value)} aria-label="Nombre de la lista"
+          <input value={lista} onChange={(e) => { setLista(e.target.value); descartar() }} aria-label="Nombre de la lista"
                  className="h-9 w-48 rounded-lg border border-borde bg-superficie px-2" />
         </label>
-        <Boton onClick={() => enviar(false)} disabled={!texto || !lista.trim()} cargando={importar.isPending && !previa}>
+        <Boton onClick={verPrevia} disabled={!texto || !lista.trim()} cargando={importar.isPending && !previa}>
           Vista previa
         </Boton>
         {previa && (
-          <Boton variante="primario" onClick={() => enviar(true)} cargando={importar.isPending}>
+          <Boton variante="primario" onClick={guardar} cargando={importar.isPending}>
             Guardar en la colección de {dueno}
           </Boton>
         )}
       </div>
       {importar.error && <Aviso tono="malo" titulo="No se pudo importar">{importar.error.message}</Aviso>}
-      {importar.data && (
-        <Aviso tono={importar.data.guardado ? 'bueno' : 'info'}
-               titulo={importar.data.guardado ? 'Importada' : 'Vista previa: todavía no se guardó nada'}>
-          <ResumenImportacion resultado={importar.data} />
+      {previa && (
+        <Aviso tono="info" titulo="Vista previa: todavía no se guardó nada">
+          <ResumenImportacion resultado={previa.resultado} />
+        </Aviso>
+      )}
+      {guardado && (
+        <Aviso tono="bueno" titulo="Importada">
+          <ResumenImportacion resultado={guardado} />
         </Aviso>
       )}
     </Tarjeta>
   )
 }
 
-function Listas({ dueno, listas }: { dueno: string; listas: { lista: string; copias: number; importada: string | null }[] }) {
+function Listas({ dueno, listas }: { dueno: string; listas: ListaColeccion[] }) {
   const borrar = useBorrarLista()
   if (listas.length === 0) return null
   return (
     <div className="flex flex-wrap gap-2 text-sm">
       {listas.map((l) => (
-        <span key={l.lista} className="inline-flex items-center gap-2 rounded-lg border border-borde bg-superficie px-3 py-1.5">
+        <span key={`${l.origen}/${l.lista}`} className="inline-flex items-center gap-2 rounded-lg border border-borde bg-superficie px-3 py-1.5">
           <Library className="size-3.5 text-suave" />
           {l.lista} · {entero(l.copias)} copias · {hace(l.importada)}
           <button type="button" aria-label={`Sacar la lista ${l.lista}`} className="text-tenue hover:text-malo"
                   onClick={() => {
-                    if (window.confirm(`¿Sacar la lista «${l.lista}» de la colección de ${dueno}?`)) borrar.mutate({ dueno, lista: l.lista })
+                    if (window.confirm(`¿Sacar la lista «${l.lista}» de la colección de ${dueno}?`)) {
+                      borrar.mutate({ dueno, lista: l.lista, origen: l.origen })
+                    }
                   }}>
             <Trash2 className="size-3.5" />
           </button>
@@ -182,7 +201,7 @@ function TablaCopias({ copias }: { copias: CopiaColeccion[] }) {
                 <td className="px-3 py-1.5">{c.estado}</td>
                 <td className="cifra px-3 py-1.5 text-right">{c.cantidad}</td>
                 <td className="cifra px-3 py-1.5 text-right"
-                    title={c.precio_usd === null ? 'Sin precio en Card Kingdom' : `${usd(c.precio_usd)} c/u en Card Kingdom`}>
+                    title={c.proxy ? 'Un proxy no tiene valor de mercado' : c.precio_usd === null ? 'Sin precio en Card Kingdom' : `${usd(c.precio_usd)} c/u en Card Kingdom`}>
                   {clp(c.valor_clp)}
                   {c.origen_precio === 'nombre' && (
                     <Insignia tono="medio" className="ml-1" title="Card Kingdom no tiene esta impresión: es la más barata con ese nombre">

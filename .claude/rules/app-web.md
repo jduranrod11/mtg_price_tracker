@@ -131,10 +131,10 @@ historial tarda ~2 s.
 |---|---|
 | `src/api/app.py` | App web (FastAPI): arma la API y sirve el front compilado (`web/dist`) |
 | `src/api/cache.py` | Caché de lo que la API lee, invalidado por `PRAGMA data_version` y precalentado |
-| `src/api/rutas/*.py` | Una ruta por área: `operacion` (estado, corrida, pase), `mercado` (carrito, ofertas, optimizador), `evolucion`, `busqueda`, `sondeos`, `ajustes`, `imagenes`, `whatsapp` |
+| `src/api/rutas/*.py` | Una ruta por área: `operacion` (estado, corrida, pase), `mercado` (carrito, ofertas, optimizador), `evolucion`, `busqueda`, `sondeos`, `ajustes`, `imagenes`, `whatsapp`, `coleccion` |
 | `src/api/serializar.py` | De DataFrame a JSON (NaN, numpy, marcas de tiempo) |
 | `scripts/servidor.py` | Levanta la app web en 127.0.0.1 (`--abrir`, `--compilar`, `--puerto`) |
-| `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Sondeos, Evolución, WhatsApp, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
+| `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Sondeos, Evolución, WhatsApp, Colección, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
 | `marca/` | Logo: el medallón (`medallon.svg`, y `medallon-1024.png` para la foto del bot). El sello chico es `web/public/sello.svg` |
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |

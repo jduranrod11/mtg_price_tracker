@@ -15,22 +15,16 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from src.analytics.valor_coleccion import cargar_indice, valorizar
+from src.analytics.valor_coleccion import cargar_indice, resumir, valorizar
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import valor_json
-from src.coleccion import ORIGEN_MANABOX, importar_manabox
+from src.coleccion import DUENOS_COLECCION, ORIGEN_MANABOX, importar_manabox
 from src.db import catalogo as db_catalogo
 from src.db import coleccion as db_coleccion
-from src.db.tasas import TasaCambioNoDisponible, obtener_tasa_vigente
-from src.db.wishlist import DUENO_POR_DEFECTO, listar_duenos
+from src.db.wishlist import listar_duenos
 
 router = APIRouter(prefix="/api/coleccion", tags=["coleccion"])
-
-# Los dueños con nombre de la colección (decisión del usuario, 2026-11-15): aparecen
-# aunque todavía no tengan nada, para poder importarles la primera lista.
-DUENOS_COLECCION = (DUENO_POR_DEFECTO, "Mari")
-
 
 @router.get("")
 def coleccion(dueno: Optional[str] = None, cache: CacheDatos = Depends(obtener_cache)) -> dict:
@@ -41,21 +35,16 @@ def coleccion(dueno: Optional[str] = None, cache: CacheDatos = Depends(obtener_c
         elegido = dueno or duenos[0]
         copias = db_coleccion.copias_de(sesion, elegido)
         listas = db_coleccion.listas_de(sesion, elegido)
-        try:
-            tasa: Optional[float] = obtener_tasa_vigente(sesion)
-        except TasaCambioNoDisponible:
-            tasa = None
+    tasa = cache.tasa()
     indice = cargar_indice()
     valorizadas = valorizar(copias, indice if tasa else None, tasa or 0.0)
-    con_valor = [c for c in valorizadas if c["valor_clp"] is not None]
     return valor_json({
         "duenos": duenos,
         "dueno": elegido,
         "resumen": resumen,
         "tasa": tasa,
         "pricelist": indice.fecha if indice else None,
-        "valor_clp": sum(c["valor_clp"] for c in con_valor),
-        "copias_sin_precio": sum(c["cantidad"] for c in valorizadas if c["valor_clp"] is None),
+        **resumir(valorizadas),
         "listas": listas,
         "copias": valorizadas,
     })

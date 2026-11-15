@@ -75,4 +75,22 @@ describe('Colección', () => {
     expect(posts.map((p) => p.guardar)).toEqual([false, true])
     expect(posts[1]).toMatchObject({ dueno: 'Pepe', lista: 'Todo' })
   })
+
+  it('cambiar la lista después de la vista previa la descarta: no se guarda con otro nombre', async () => {
+    const fetchFalso = servidor()
+    renderizar(<Coleccion />)
+    await screen.findByText('La colección de Pepe está vacía')
+    const archivo = new File(['Name,Set code\nDamn,MH2\n'], 'Todo.csv', { type: 'text/csv' })
+    fireEvent.change(screen.getByLabelText('Archivo CSV de ManaBox'), { target: { files: [archivo] } })
+    await waitFor(() => expect(screen.getByLabelText('Nombre de la lista')).toHaveValue('Todo'))
+    fireEvent.click(screen.getByRole('button', { name: 'Vista previa' }))
+    await screen.findByText('Vista previa: todavía no se guardó nada')
+
+    fireEvent.change(screen.getByLabelText('Nombre de la lista'), { target: { value: 'Todo 2' } })
+
+    expect(screen.queryByText('Vista previa: todavía no se guardó nada')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Guardar en la colección de Pepe' })).not.toBeInTheDocument()
+    const guardados = fetchFalso.mock.calls.filter(([, o]) => o?.method === 'POST' && JSON.parse(String(o?.body)).guardar)
+    expect(guardados).toEqual([])
+  })
 })

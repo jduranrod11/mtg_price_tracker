@@ -27,12 +27,16 @@ from sqlalchemy.orm import Session
 from src.db import coleccion as db_coleccion
 from src.db import catalogo as db_catalogo
 from src.db.modelos_catalogo import CartaOracle
-from src.db.wishlist import WishlistVacia, membresias, obtener_wishlist_activa, validar_dueno
+from src.db.wishlist import DUENO_POR_DEFECTO, WishlistVacia, membresias, obtener_wishlist_activa, validar_dueno
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 ORIGEN_MANABOX = "manabox"
+
+# Las colecciones con nombre (decisión del usuario, 2026-11-15): aparecen en la app
+# aunque todavía no tengan nada, para poder importarles la primera lista.
+DUENOS_COLECCION = (DUENO_POR_DEFECTO, "Mari")
 
 COLUMNAS_OBLIGATORIAS = ("Name", "Set code", "Collector number", "Foil", "Quantity", "Scryfall ID",
                          "Condition", "Language")

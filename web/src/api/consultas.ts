@@ -421,7 +421,7 @@ export function useImportarColeccion() {
 export function useBorrarLista() {
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: (pedido: { dueno: string; lista: string }) =>
+    mutationFn: (pedido: { dueno: string; lista: string; origen: string }) =>
       api.post<{ borradas: number }>('/api/coleccion/borrar-lista', pedido),
     onSuccess: () => cliente.invalidateQueries({ queryKey: ['coleccion'] }),
   })

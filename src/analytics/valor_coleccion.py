@@ -22,6 +22,10 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from src.db.session import RAIZ_PROYECTO, raiz_produccion
+from src.extractors.cardkingdom import CardKingdomExtractor
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 # El caché vive en la carpeta de producción; desde un worktree se lee ese (solo lectura).
 ARCHIVO_PRICELIST = raiz_produccion(RAIZ_PROYECTO) / "ck_pricelist_cache.json"
@@ -53,18 +57,12 @@ def _acabado_ck(item: dict) -> str:
 
 
 def _precios(item: dict) -> PrecioPorEstado:
+    # El precio de una condición sale de la misma función que usa el pipeline (con su
+    # respaldo en `price_retail` para NM): una sola fuente para "el precio de CK".
     condiciones = item.get("condition_values") or {}
     precios: PrecioPorEstado = {}
     for estado, clave in CLAVE_PRECIO.items():
-        try:
-            valor = float(condiciones.get(clave) or 0)
-        except (TypeError, ValueError):
-            valor = 0.0
-        if valor <= 0 and clave == "nm_price":  # el mismo respaldo que el extractor
-            try:
-                valor = float(item.get("price_retail") or 0)
-            except (TypeError, ValueError):
-                valor = 0.0
+        valor = CardKingdomExtractor._precio(condiciones, clave, item)
         if valor > 0:
             precios[estado] = valor
     return precios
@@ -87,7 +85,7 @@ def indexar(datos: dict) -> IndiceCK:
     return IndiceCK(por_impresion, por_nombre, (datos.get("meta") or {}).get("created_at"))
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=1)  # el viejo no sirve una vez renovado el pricelist
 def _indice_de(ruta: str, _modificado: float) -> IndiceCK:
     with open(ruta, encoding="utf-8") as archivo:
         return indexar(json.load(archivo))
@@ -99,7 +97,13 @@ def cargar_indice(ruta: Optional[Path] = None) -> Optional[IndiceCK]:
     ruta = ruta or ARCHIVO_PRICELIST
     if not ruta.is_file():
         return None
-    return _indice_de(str(ruta), ruta.stat().st_mtime)
+    try:
+        return _indice_de(str(ruta), ruta.stat().st_mtime)
+    except (OSError, ValueError) as e:
+        # Como `CardKingdomExtractor._cargar_cache`: un caché ilegible (a medio escribir,
+        # bloqueado) es "sin pricelist", no una página caída.
+        logger.warning(f"No se pudo leer el pricelist de Card Kingdom ({ruta}): {e}")
+        return None
 
 
 def precio_usd(indice: IndiceCK, scryfall_id: str, carta_nombre: str, acabado: str, estado: str
@@ -134,3 +138,16 @@ def valorizar(copias: List[dict], indice: Optional[IndiceCK], tasa: float) -> Li
         valor = round(usd * copia["cantidad"] * tasa) if usd is not None else None
         resultado.append({**copia, "precio_usd": usd, "origen_precio": origen, "valor_clp": valor})
     return resultado
+
+
+def resumir(valorizadas: List[dict]) -> Dict[str, int]:
+    """El valor total y cuántas copias quedaron sin precio, sin contar los proxies.
+
+    Un proxy no tiene valor de mercado (queda en `None`), pero tampoco es una copia
+    "sin precio": no cuenta en ninguno de los dos, igual que en el resumen de copias.
+    """
+    reales = [c for c in valorizadas if not c.get("proxy")]
+    return {
+        "valor_clp": sum(c["valor_clp"] for c in reales if c["valor_clp"] is not None),
+        "copias_sin_precio": sum(c["cantidad"] for c in reales if c["valor_clp"] is None),
+    }

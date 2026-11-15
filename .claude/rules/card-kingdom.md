@@ -145,6 +145,14 @@ paths:
 
 ## Deuda conocida (actualizar al resolverla)
 
+* **El pipeline no distingue el etched del foil de Card Kingdom** (lo vio `revisor-reglas` el
+  2026-11-15, al revisar la F2b de `coleccion-mazos.md`). El pricelist marca los dos con
+  `is_foil = "true"` y los separa por la `variation` ("Foil Etched"), pero `_fetch_single_card`
+  arma el título solo con `is_foil`: Damn MH2 Retro Frame da dos ofertas con el mismo título
+  "... - EN NM Foil", una a US$4,99 (foil) y otra a US$3,99 (etched). Choca con "el benchmark
+  es del mismo acabado" (Reglas #4). El valor de la colección (`valor_coleccion._acabado_ck`)
+  ya los separa; el pipeline no se tocó. Arreglarlo cambia el benchmark: pide autorización.
+
 * **El pase de Cloudflare de Card Kingdom dura menos de un día.** Ya hay una medición: el
   pase minteado el 2026-08-29 a las 22:46 dio 403 (`cf-mitigated=challenge`) en la corrida
   del 2026-08-30 a las 12:46, o sea que no llegó a las 14 h. No alcanza para saber si el
