@@ -22,7 +22,8 @@ from src.api.serializar import valor_json
 from src.coleccion import DUENOS_COLECCION, ORIGEN_MANABOX, importar_manabox
 from src.db import catalogo as db_catalogo
 from src.db import coleccion as db_coleccion
-from src.db.wishlist import listar_duenos
+from src.db.modelos_catalogo import CartaOracle
+from src.db.wishlist import listar_duenos, validar_dueno
 
 router = APIRouter(prefix="/api/coleccion", tags=["coleccion"])
 
@@ -95,3 +96,75 @@ def borrar_lista(pedido: ListaABorrar, cache: CacheDatos = Depends(obtener_cache
         raise HTTPException(status_code=404, detail=f"{pedido.dueno} no tiene una lista '{pedido.lista}'.")
     cache.invalidar()
     return {"borradas": borradas}
+
+
+# --- Una carta suelta (F3) ------------------------------------------------------------
+
+def _catalogo_o_409():
+    sesion = db_catalogo.sesion_si_hay_catalogo()
+    if sesion is None:
+        raise HTTPException(status_code=409,
+                            detail="El catálogo de Scryfall no está cargado: uv run scripts/actualizar_catalogo.py")
+    return sesion
+
+
+@router.get("/buscar")
+def buscar_carta(q: str) -> dict:
+    """Nombres de cartas para el buscador de una carta suelta (catálogo local, sin red)."""
+    sesion = _catalogo_o_409()
+    try:
+        return {"cartas": db_catalogo.buscar_nombres(sesion, q)}
+    finally:
+        sesion.close()
+
+
+@router.get("/impresiones")
+def impresiones(nombre: str) -> dict:
+    """Las impresiones de una carta, para elegir cuál es la copia."""
+    sesion = _catalogo_o_409()
+    try:
+        filas = db_catalogo.impresiones_de(sesion, nombre)
+        return valor_json({"impresiones": [{
+            "scryfall_id": i.scryfall_id, "set_code": i.set_code, "set_nombre": i.set_nombre, "numero": i.numero,
+            "acabados": [a for a in i.acabados.split(",") if a], "idioma": i.idioma, "lanzada": i.lanzada,
+        } for i in filas]})
+    finally:
+        sesion.close()
+
+
+class CartaSuelta(BaseModel):
+    dueno: str
+    scryfall_id: str
+    acabado: str = Field("nonfoil", pattern="^(nonfoil|foil|etched)$")
+    idioma: str = Field("en", min_length=2, max_length=3)
+    estado: str = Field("NM", pattern="^(NM|LP|MP|HP|DM)$")
+    cantidad: int = Field(1, ge=1, le=999)
+
+
+@router.post("/carta")
+def agregar_carta(pedido: CartaSuelta, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Suma una carta suelta a la lista "Sueltas" de una persona."""
+    sesion_catalogo = _catalogo_o_409()
+    try:
+        impresion = db_catalogo.impresion_por_id(sesion_catalogo, pedido.scryfall_id)
+        if impresion is None:
+            raise HTTPException(status_code=404, detail="Esa impresión no está en el catálogo de Scryfall.")
+        carta = sesion_catalogo.get(CartaOracle, impresion.oracle_id)
+        copia = {
+            "scryfall_id": impresion.scryfall_id, "oracle_id": impresion.oracle_id,
+            "carta_nombre": carta.nombre if carta is not None else "", "set_code": impresion.set_code,
+            "set_nombre": impresion.set_nombre, "numero": impresion.numero, "acabado": pedido.acabado,
+            "idioma": pedido.idioma.lower(), "estado": pedido.estado, "cantidad": pedido.cantidad,
+            "proxy": False, "firmada": False, "alterada": False, "mal_impresa": False,
+            "precio_compra": None, "moneda_compra": None, "agregada_utc": None,
+        }
+    finally:
+        sesion_catalogo.close()
+    try:
+        dueno = validar_dueno(pedido.dueno)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    with cache.sesiones() as sesion:
+        cantidad = db_coleccion.agregar_copia(sesion, dueno, copia)
+    cache.invalidar()
+    return {"carta": copia["carta_nombre"], "lista": db_coleccion.LISTA_SUELTAS, "cantidad": cantidad}

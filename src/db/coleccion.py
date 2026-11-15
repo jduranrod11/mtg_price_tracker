@@ -96,3 +96,25 @@ def resumen_por_dueno(session: Session) -> Dict[str, Dict[str, int]]:
         ).group_by(Copia.dueno)
     ).all()
     return {d: {"copias": int(c or 0), "cartas": int(n), "listas": int(l)} for d, c, n, l in filas}
+
+
+ORIGEN_MANUAL = "manual"
+LISTA_SUELTAS = "Sueltas"
+
+
+def agregar_copia(session: Session, dueno: str, copia: dict) -> int:
+    """Suma una carta suelta a la lista "Sueltas" de una persona. Devuelve la cantidad que quedó.
+
+    A diferencia de una lista importada, esta no se reemplaza: cada carta que se agrega
+    se suma a la misma copia si ya estaba (misma impresión, acabado, idioma y estado).
+    Hace commit: es una escritura puntual de la app (Reglas #6).
+    """
+    clave = {c: copia[c] for c in CAMPOS_CLAVE}
+    fila = session.scalars(select(Copia).filter_by(dueno=dueno, origen=ORIGEN_MANUAL, lista=LISTA_SUELTAS, **clave)).first()
+    if fila is None:
+        fila = Copia(dueno=dueno, origen=ORIGEN_MANUAL, lista=LISTA_SUELTAS, **copia)
+        session.add(fila)
+    else:
+        fila.cantidad += copia["cantidad"]
+    session.commit()
+    return fila.cantidad

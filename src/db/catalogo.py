@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple, Type
 
-from sqlalchemy import Engine, create_engine, delete, select, text
+from sqlalchemy import Engine, create_engine, delete, func, select, text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -260,3 +260,33 @@ def resolver_impresion(
         if impresion is not None:
             return impresion, carta, "carta"
     return None, None, ""
+
+
+def buscar_nombres(session: Session, texto: str, limite: int = 20) -> List[str]:
+    """Nombres de cartas jugables que contienen `texto`, los que empiezan así primero.
+
+    Para el buscador de una carta suelta: es un catálogo local, así que buscar por
+    subcadena es barato y no hay filtro de tiendas que respetar (Arquitectura #6 es
+    sobre lo que devuelven las tiendas, no sobre esto).
+    """
+    texto = (texto or "").strip()
+    if len(texto) < 2:
+        return []
+    filas = session.scalars(
+        select(CartaOracle.nombre)
+        .where(CartaOracle.nombre.ilike(f"%{texto}%"), CartaOracle.layout.notin_(LAYOUTS_NO_CARTA))
+        .order_by(CartaOracle.nombre.ilike(f"{texto}%").desc(), func.length(CartaOracle.nombre), CartaOracle.nombre)
+        .limit(limite)
+    )
+    return list(dict.fromkeys(filas))
+
+
+def impresiones_de(session: Session, nombre: str) -> List[Impresion]:
+    """Las impresiones de una carta, la más reciente primero."""
+    carta = carta_por_nombre(session, nombre)
+    if carta is None:
+        return []
+    return list(session.scalars(
+        select(Impresion).where(Impresion.oracle_id == carta.oracle_id)
+        .order_by(Impresion.lanzada.desc().nulls_last(), Impresion.set_code, Impresion.numero)
+    ))

@@ -1,0 +1,87 @@
+"""Cuánto cuesta completar un mazo (F3 de `coleccion-mazos.md`).
+
+Decisión del usuario (2026-11-15): **el mejor precio local vigente** y, para lo que no
+tiene oferta en Chile, **Card Kingdom × tasa como referencia marcada**. Una cifra
+completa que dice cuánto es real y cuánto estimado.
+
+Lo local no se recalcula acá (Reglas #4): las cartas que faltan pasan por las mismas
+funciones que arman el carrito, `calcular_benchmark_dolar_efectivo` (la oferta que gana
+cada carta, con preferencia y tolerancia) y `resumen_carrito` (lo que cuestan los
+pedidos de verdad, con la entrega una vez por pedido). Este módulo solo filtra el
+snapshot a las cartas que faltan y suma la referencia de Card Kingdom de las demás.
+"""
+from typing import Dict, List, Optional
+
+import pandas as pd
+
+from src.analytics.dolar_efectivo import (
+    CANASTA_CARTAS,
+    TOLERANCIA_PREFERENCIA,
+    calcular_benchmark_dolar_efectivo,
+    resumen_carrito,
+    unidad_de_pedido,
+)
+from src.analytics.valor_coleccion import IndiceCK, precio_usd
+
+
+def costo_de_completar(
+    faltantes: List[dict],
+    snapshot: pd.DataFrame,
+    tasa: Optional[float],
+    indice: Optional[IndiceCK],
+    canasta: int = CANASTA_CARTAS,
+    tolerancia: float = TOLERANCIA_PREFERENCIA,
+) -> Dict:
+    """El costo de las cartas que faltan. Cada faltante: `carta_nombre`, `cantidad`,
+    `scryfall_id` y `acabado` (la impresión del mazo, para la referencia de Card Kingdom).
+
+    Devuelve `local_clp` (los pedidos reales, con entrega), `referencia_clp` (Card Kingdom
+    × tasa de lo que no tiene oferta local), `total_clp` (la suma), `pedidos` y, por carta,
+    de dónde salió su precio (`local`, `card_kingdom` o `sin_precio`).
+    """
+    nombres = {f["carta_nombre"] for f in faltantes}
+    bench = pd.DataFrame()
+    if tasa and not snapshot.empty and nombres:
+        locales = snapshot[snapshot["Carta"].isin(nombres)
+                           & ~snapshot["Tienda"].str.contains("cardkingdom", case=False)]
+        # Card Kingdom va en el snapshot como benchmark; acá cuenta solo lo que se compra en Chile.
+        con_ck = snapshot[snapshot["Carta"].isin(nombres)]
+        if not locales.empty:
+            bench = calcular_benchmark_dolar_efectivo(con_ck, tasa_ref=tasa, canasta=canasta, tolerancia=tolerancia)
+            bench = bench[~bench["Tienda"].str.contains("cardkingdom", case=False)]
+    ganadoras = {}
+    pedidos: List[dict] = []
+    local_clp = 0.0
+    if not bench.empty:
+        bench = bench.copy()
+        bench["Pedido"] = unidad_de_pedido(bench)
+        ganadoras = {fila["Carta"]: fila for fila in bench.to_dict("records")}
+        resumen = resumen_carrito(bench)
+        total = resumen[resumen["Tienda"] == "TOTAL"]
+        local_clp = float(total["Total_CLP"].iloc[0]) if not total.empty else 0.0
+        pedidos = resumen[resumen["Tienda"] != "TOTAL"].to_dict("records")
+
+    cartas = []
+    referencia_clp = 0.0
+    for faltante in faltantes:
+        nombre = faltante["carta_nombre"]
+        ganadora = ganadoras.get(nombre)
+        if ganadora is not None:
+            cartas.append({**faltante, "origen_precio": "local", "tienda": ganadora["Tienda"],
+                           "precio_clp": float(ganadora["Precio_Total_CLP"])})
+            continue
+        usd, _ = (precio_usd(indice, faltante.get("scryfall_id") or "", nombre, faltante.get("acabado") or "nonfoil", "NM")
+                  if indice is not None and tasa else (None, None))
+        if usd is not None:
+            precio = round(usd * tasa)
+            referencia_clp += precio * faltante["cantidad"]
+            cartas.append({**faltante, "origen_precio": "card_kingdom", "tienda": None, "precio_clp": precio})
+        else:
+            cartas.append({**faltante, "origen_precio": "sin_precio", "tienda": None, "precio_clp": None})
+    return {
+        "local_clp": round(local_clp),
+        "referencia_clp": round(referencia_clp),
+        "total_clp": round(local_clp + referencia_clp),
+        "pedidos": pedidos,
+        "cartas": cartas,
+    }

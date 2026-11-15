@@ -1,0 +1,118 @@
+"""Mazos y carta suelta desde la API web (F3 de `coleccion-mazos.md`).
+
+Con la base sembrada por el pipeline de `tests/test_api.py` (Sol Ring y Defile del mazo de
+Sheoldred, de Pepe, con ofertas locales), el catálogo de Scryfall de los fixtures reales
+de la F3 y el pricelist real recortado de la F2b.
+"""
+from pathlib import Path
+from typing import Callable
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from src import catalogo_scryfall as cs
+from src.analytics import valor_coleccion
+from src.db import catalogo as db_catalogo
+from src.mazos import importar_a_wishlist, parsear_texto
+from tests.test_api import _cliente, base, entorno  # noqa: F401  (fixtures)
+
+MOXFIELD = Path(__file__).parent / "fixtures" / "moxfield"
+MANABOX = Path(__file__).parent / "fixtures" / "manabox"
+SCRYFALL = Path(__file__).parent / "fixtures" / "scryfall"  # trae la Sol Ring 40K 250
+SHEOLDRED = "Sheoldred, the Apocalypse"
+
+
+@pytest.fixture
+def catalogo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], Session]:
+    motor = create_engine(f"sqlite:///{(tmp_path / 'catalogo.db').as_posix()}")
+    db_catalogo.asegurar_esquema(motor)
+    with Session(motor) as s:
+        for carpeta in (MOXFIELD, MANABOX, SCRYFALL):
+            cs.cargar_archivo(s, "oracle_cards", carpeta / "oracle_cards.jsonl", "v1")
+        for carpeta in (MOXFIELD, MANABOX, SCRYFALL):
+            cs.cargar_archivo(s, "default_cards", carpeta / "default_cards.jsonl", "v1")
+    fabrica = lambda: Session(motor)  # noqa: E731
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", fabrica)
+    monkeypatch.setattr(valor_coleccion, "ARCHIVO_PRICELIST", MANABOX / "ck_pricelist.json")
+    return fabrica
+
+
+def _con_lista(base) -> int:
+    """Le da al mazo de Sheoldred (sembrado antes de la F3) su lista completa."""
+    _, Sesion, _ = base
+    with Sesion() as sesion:
+        importar_a_wishlist(sesion, parsear_texto("1 Sol Ring (40K) 250\n1 Defile\n8 Swamp"),
+                            nombre_mazo=SHEOLDRED, dueno="Pepe")
+    return 1
+
+
+def _id(cliente) -> int:
+    return next(m["id"] for m in cliente.get("/api/mazos").json()["mazos"] if m["nombre"] == SHEOLDRED)
+
+
+def test_un_mazo_de_antes_de_la_f3_avisa_que_no_tiene_su_lista(base, entorno, catalogo) -> None:
+    with _cliente(base, entorno) as cliente:
+        mazo = next(m for m in cliente.get("/api/mazos").json()["mazos"] if m["nombre"] == SHEOLDRED)
+    assert mazo["sin_lista"] is True and mazo["cartas"] == 0
+
+
+def test_el_detalle_cuesta_lo_que_cuestan_los_pedidos_locales(base, entorno, catalogo) -> None:
+    with _cliente(base, entorno) as cliente:
+        _con_lista(base)
+        detalle = cliente.get(f"/api/mazos/{_id(cliente)}").json()
+
+    assert detalle["cartas"] == 10 and detalle["distintas"] == 2 and detalle["faltan"] == 2
+    swamp = next(e for e in detalle["entradas"] if e["carta_nombre"] == "Swamp")
+    assert swamp["basica"] is True and swamp["precio_clp"] is None
+    sol = next(e for e in detalle["entradas"] if e["carta_nombre"] == "Sol Ring")
+    assert (sol["set_code"], sol["numero"], sol["origen_precio"]) == ("40k", "250", "local")
+    assert sol["tienda"] and sol["precio_clp"] > 0
+    # Todo tiene oferta local: el total es el de los pedidos, con su entrega.
+    costo = detalle["costo"]
+    assert costo["referencia_clp"] == 0 and costo["total_clp"] == costo["local_clp"] > 0
+    assert costo["pedidos"]
+
+
+def test_armar_y_desarmar_desde_la_api(base, entorno, catalogo) -> None:
+    with _cliente(base, entorno) as cliente:
+        _con_lista(base)
+        mazo_id = _id(cliente)
+        previa = cliente.post(f"/api/mazos/{mazo_id}/armado", json={"armado": True, "guardar": False}).json()
+        sigue = cliente.get(f"/api/mazos/{mazo_id}").json()
+        armado = cliente.post(f"/api/mazos/{mazo_id}/armado", json={"armado": True}).json()
+        con_todo = cliente.get(f"/api/mazos/{mazo_id}").json()
+        carrito = cliente.get("/api/carrito").json()
+        desarmado = cliente.post(f"/api/mazos/{mazo_id}/armado", json={"armado": False}).json()
+        de_vuelta = cliente.get(f"/api/mazos/{mazo_id}").json()
+
+    # Defile y Swamp no están en el catálogo de la prueba: no se pueden armar y lo dice.
+    assert previa["guardado"] is False and previa["cambios"]["copias"] == 1 and sigue["armado"] is None
+    assert sorted(e["motivo"].split("'")[1] for e in previa["errores"]) == ["Defile", "Swamp"]
+    assert armado["ya_no_le_faltan"] == ["Sol Ring"]
+    assert con_todo["armado"] is not None and con_todo["faltan"] == 1
+    assert [c["carta"] for c in carrito["cartas"]] == ["Defile"]  # la Sol Ring del mazo armado ya no se compra
+    assert desarmado["sacadas"] == 1 and de_vuelta["faltan"] == 2
+
+
+def test_una_carta_suelta(base, entorno, catalogo) -> None:
+    with _cliente(base, entorno) as cliente:
+        nombres = cliente.get("/api/coleccion/buscar", params={"q": "dam"}).json()["cartas"]
+        impresiones = cliente.get("/api/coleccion/impresiones", params={"nombre": "Damn"}).json()["impresiones"]
+        etched = next(i for i in impresiones if "etched" in i["acabados"])
+        pedido = {"dueno": "Mari", "scryfall_id": etched["scryfall_id"], "acabado": "etched", "cantidad": 1}
+        primera = cliente.post("/api/coleccion/carta", json=pedido).json()
+        segunda = cliente.post("/api/coleccion/carta", json=pedido).json()
+        mari = cliente.get("/api/coleccion", params={"dueno": "Mari"}).json()
+
+    assert nombres[0] == "Damn"
+    assert primera == {"carta": "Damn", "lista": "Sueltas", "cantidad": 1} and segunda["cantidad"] == 2
+    [copia] = mari["copias"]
+    assert (copia["acabado"], copia["cantidad"], copia["precio_usd"]) == ("etched", 2, 3.99)
+
+
+def test_sin_catalogo_la_carta_suelta_lo_dice(base, entorno, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+    with _cliente(base, entorno) as cliente:
+        respuesta = cliente.get("/api/coleccion/buscar", params={"q": "sol"})
+    assert respuesta.status_code == 409 and "actualizar_catalogo" in respuesta.json()["detail"]
