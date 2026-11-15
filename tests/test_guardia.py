@@ -188,3 +188,58 @@ def test_los_demas_agentes_no_cargan_un_modo_ajeno(worktree: Path, monkeypatch: 
     for tipo in ("diagnosticador", "Explore", ""):
         evento = {**_comando("uv run python -c \"import sqlite3\"", worktree), "agent_type": tipo}
         assert _por_main("comando", evento, monkeypatch) == 0
+
+
+# --- worktrees de las automatizaciones de Orca -------------------------------------
+
+@pytest.fixture
+def automatizacion(tmp_path: Path) -> Path:
+    # El nombre real que le dio Orca 1.4.259 a la primera corrida, el 2026-11-15.
+    raiz = tmp_path / "auto-revisar-corrida-diaria-run-1-20261115T0514"
+    (raiz / "src").mkdir(parents=True)
+    (raiz / ".git").write_text("gitdir: ../mtg_price_tracker/.git/worktrees/auto-revisar", encoding="utf-8")
+    return raiz
+
+
+def test_en_un_worktree_de_automatizacion_no_se_edita_nada(automatizacion: Path, produccion: Path) -> None:
+    # Orca lanza a Claude en Bypass Permissions: este hook es lo único que lo frena.
+    for archivo in (automatizacion / "src" / "pipeline.py", automatizacion / "informe.md"):
+        assert "automatización" in guardia.modo_edicion(_edicion(archivo))
+    # Tampoco fuera del worktree, con una ruta absoluta a producción.
+    afuera = {**_edicion(produccion / "src" / "pipeline.py"), "cwd": str(automatizacion)}
+    assert guardia.modo_edicion(afuera)
+
+
+@pytest.mark.parametrize("comando", [
+    "git commit -am 'arreglo'",
+    "git push origin HEAD",
+    "git checkout master",
+    "uv run scripts/buscar_carta.py \"Sol Ring\"",
+    r"uv run python scripts\cambiar_url.py",
+    "uv run scripts/enviar_alertas.py --prueba",
+    "uv run main.py --tienda https://www.reino-eldrazi.cl",
+    "uv run alembic current",
+    "sqlite3 C:/Users/peps1/Code/mtg/mtg_price_tracker/mtg_tracker.db",
+    "MTG_DB_URL=sqlite:///C:/x/mtg_tracker.db uv run python -c \"from src.db import cambiar_url_tienda\"",
+])
+def test_en_un_worktree_de_automatizacion_se_bloquea_lo_que_cambia_algo(automatizacion: Path, comando: str) -> None:
+    assert "automatización" in guardia.modo_comando(_comando(comando, automatizacion))
+
+
+@pytest.mark.parametrize("comando", [
+    "uv run python .claude/skills/diagnosticar-corrida/scripts/diagnosticar.py --precheck",
+    "uv run python .claude/skills/consultar-base/scripts/consultar.py corridas",
+    "git status",
+    "git log --oneline -5",
+    "git diff master",
+    "uv run pytest -q",
+    "orca worktree set --worktree active --comment \"reino-eldrazi.cl degradada\" --workspace-status in-review --unread --json",
+])
+def test_en_un_worktree_de_automatizacion_se_lee_e_informa(automatizacion: Path, comando: str) -> None:
+    assert guardia.modo_comando(_comando(comando, automatizacion)) is None
+
+
+def test_un_worktree_normal_no_es_de_automatizacion(worktree: Path, produccion: Path) -> None:
+    assert guardia.modo_comando(_comando("git commit -am x", worktree)) is None
+    assert guardia.modo_edicion(_edicion(worktree / "src" / "pipeline.py")) is None
+    assert not guardia.es_de_automatizacion(produccion)

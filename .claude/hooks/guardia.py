@@ -18,6 +18,11 @@ Modos (primer argumento), ver `.claude/rules/agentes.md`:
 * `escriba` -- el subagente escriba-reglas: solo edita `.claude/rules/*.md` y `CLAUDE.md`,
   y en Bash solo corre la prueba de las reglas y git de lectura.
 
+Dentro de `edicion` y `comando` va además la regla de las **automatizaciones de Orca**: en
+un worktree que creó una automatización (su carpeta empieza con `auto-`), el agente solo
+informa. Orca lanza a Claude en modo Bypass Permissions, así que nada le pide permiso y
+este hook es lo único que lo frena.
+
 La liveness de una corrida sale de `src/db/ejecuciones.py` (Reglas de Negocio #8),
 no de una copia: si el cerrojo cambia, la guardia cambia con él.
 """
@@ -48,6 +53,24 @@ PERMITIDOS_VERIFICADOR = (
     re.compile(r"^git (status|log|diff|show)(\s|$)"),
 )
 RE_METACARACTERES = re.compile(r"[;&|<>`]|\$\(")
+
+# Automatizaciones de Orca: la carpeta del worktree que crean se llama
+# `auto-<automatización>-run-<n>-<fecha>` (medido con Orca 1.4.259).
+PREFIJO_AUTOMATIZACION = "auto-"
+# Lo que un agente desatendido no corre: git que cambia el repositorio, toda consola de
+# `scripts/` (le pegan a las tiendas, a Telegram, a Cloudflare o escriben en la base),
+# el pipeline, Alembic, y cualquier camino a la base de producción.
+RE_PROHIBIDO_AUTOMATIZACION = re.compile(
+    r"\bgit\s+(commit|push|merge|rebase|reset|cherry-pick|revert|am|tag|stash|checkout|switch|restore|clean|apply)\b"
+    r"|scripts[\\/][\w-]+\.py|(^|[\s/\\\"'])main\.py\b|reporte_oportunidades\.py|\balembic\b"
+    r"|mtg_tracker\.db|MTG_DB_URL"
+)
+# Los scripts de las skills de solo lectura sí corren: son cómo el agente lee la base.
+RE_SCRIPTS_DE_SKILL = re.compile(r"\.claude[\\/]skills[\\/][\w-]+[\\/]scripts[\\/]")
+
+
+def prohibido_en_automatizacion(comando: str) -> bool:
+    return bool(RE_PROHIBIDO_AUTOMATIZACION.search(RE_SCRIPTS_DE_SKILL.sub("", comando)))
 
 PERMITIDOS_ESCRIBA = (re.compile(r"^\.claude/rules/[^/]+\.md$"), re.compile(r"^CLAUDE\.md$"))
 PERMITIDOS_ESCRIBA_COMANDO = (
@@ -88,6 +111,11 @@ def directorio_del_comando(comando: str, cwd: str) -> Path:
 def es_produccion(raiz: Path) -> bool:
     """La carpeta principal tiene `.git/` como carpeta; un worktree, como archivo."""
     return (raiz / ".git").is_dir()
+
+
+def es_de_automatizacion(raiz: Optional[Path]) -> bool:
+    """Si el checkout es un worktree que creó una automatización de Orca."""
+    return raiz is not None and not es_produccion(raiz) and raiz.name.startswith(PREFIJO_AUTOMATIZACION)
 
 
 def relativa(ruta: Path, raiz: Path) -> Optional[str]:
@@ -148,6 +176,13 @@ def modo_edicion(evento: dict) -> Optional[str]:
     if not archivo.is_absolute():
         archivo = Path(evento.get("cwd") or ".") / archivo
     raiz = raiz_checkout(archivo.parent)
+    # Desde un worktree de automatización no se edita nada, ni ahí ni fuera (producción).
+    if es_de_automatizacion(raiz_checkout(Path(evento.get("cwd") or "."))) or es_de_automatizacion(raiz):
+        return (
+            "Bloqueado: este es un worktree de una automatización de Orca, que solo informa "
+            "(.claude/automatizaciones/). El arreglo lo hace el usuario en un worktree normal. "
+            f"Ruta rechazada: {ruta}"
+        )
     if raiz is None or not es_produccion(raiz):
         return None
     rel = relativa(archivo, raiz)
@@ -160,6 +195,14 @@ def modo_edicion(evento: dict) -> Optional[str]:
 def modo_comando(evento: dict) -> Optional[str]:
     comando = (evento.get("tool_input") or {}).get("command") or ""
     raiz = raiz_checkout(directorio_del_comando(comando, evento.get("cwd") or "."))
+    sesion = raiz_checkout(ruta_local(evento.get("cwd") or "."))
+    if (es_de_automatizacion(sesion) or es_de_automatizacion(raiz)) and prohibido_en_automatizacion(comando):
+        return (
+            "Bloqueado: este es un worktree de una automatización de Orca, que solo informa: "
+            "sin commits ni git que cambie el repositorio, sin consolas de scripts/ (tiendas, "
+            "Telegram, Cloudflare, la base), sin main.py, Alembic ni la base de producción. "
+            f"Para leer la base están las skills. Comando rechazado: {comando[:200]}"
+        )
     if raiz is None:
         return None
     if RE_MAIN.search(comando) and not es_produccion(raiz):

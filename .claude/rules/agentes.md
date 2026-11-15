@@ -117,9 +117,9 @@ barato que alcanza.
 Dos automatizaciones de Orca (`orca automations list`), cada una con un worktree nuevo desde
 `master` por corrida y con el setup de `orca.yaml`. **El prompt de Orca es solo un puntero** a
 `.claude/automatizaciones/<nombre>.md`, versionado acá: cambiar lo que hace el agente es un
-commit, no editar la automatización. Las dos le piden al agente informar sin editar: el
-arreglo lo decide el usuario, siguiendo en la misma sesión del worktree. El cierre deja la
-tarjeta del worktree en `in-review`, sin leer y con una línea de resumen (`orca worktree set`).
+commit, no editar la automatización. Las dos solo informan: el arreglo lo decide el usuario y
+lo hace en un worktree normal. El cierre deja la tarjeta del worktree en `in-review`, sin leer
+y con una línea de resumen (`orca worktree set`).
 
 | Automatización | Cuándo | Precheck | Parte |
 |---|---|---|---|
@@ -161,9 +161,19 @@ tarjeta del worktree en `in-review`, sin leer y con una línea de resumen (`orca
 * El precheck usa rutas absolutas a producción (`uv run --no-sync --project <producción>`): no
   depende del cwd con que Orca lo corra. **"Run now"** (`orca automations run <id>`) se salta el
   precheck a propósito, para probar.
-* **Lo que el agente no hace lo pide el prompt, no un hook**: no edita, no escribe en la base,
-  no corre `main.py` ni le pega a las tiendas. El daño posible queda acotado igual: está en un
-  worktree descartable, sin base (fase 0), y las guardias de la fase 1 corren también ahí.
+* **Orca lanza a Claude en modo Bypass Permissions** (`--dangerously-skip-permissions`, sus
+  argumentos por defecto): nada le pide permiso, y la primera vez se queda en la advertencia
+  del modo. Medido el 2026-11-15: la primera corrida falló con `dispatch_failed` (`agent-startup-
+  menu-prompt`). La advertencia la acepta el usuario, una vez. Lo único que frena al agente son
+  los hooks, que sí corren en ese modo.
+* **Por eso lo que el agente no hace lo impone la guardia, no solo el prompt** (decisión del
+  usuario, 2026-11-15). En un worktree cuya carpeta empieza con `auto-` (así los nombra Orca:
+  `auto-<automatización>-run-<n>-<fecha>`), `edicion` bloquea toda edición, ahí y fuera, y
+  `comando` bloquea git que cambie el repositorio, toda consola de `scripts/`, `main.py`,
+  Alembic, y cualquier mención de `mtg_tracker.db` o `MTG_DB_URL`. Los scripts de las skills
+  de solo lectura, git de lectura, pytest y `orca worktree set` pasan. El precio: el arreglo
+  se hace en un worktree normal, no en el de la automatización. No cubre las escrituras por
+  shell (`Set-Content`, `>`): quedan dentro de un worktree descartable y sin base.
 * `orca worktree set` (Bash y PowerShell) está en `permissions.allow`: solo cambia la tarjeta
   del worktree en Orca, y sin el permiso el último paso de un agente desatendido se quedaba
   esperando. Lo agregó el usuario a mano el 2026-11-15, porque el clasificador del modo auto no

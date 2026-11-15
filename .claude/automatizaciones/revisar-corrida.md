@@ -32,8 +32,10 @@ viven en la carpeta de producción, y las skills de solo lectura (`diagnosticar-
 
 ## Qué no hacer
 
-* No edites archivos ni hagas commits: el arreglo lo decide el usuario, que puede seguir en
-  esta misma sesión. Este worktree queda listo para eso.
+* No edites archivos ni hagas commits: el arreglo lo decide el usuario y lo hace en un worktree
+  normal. En este, la guardia del proyecto bloquea editar, git que cambie el repositorio, las
+  consolas de `scripts/`, `main.py`, Alembic y la base (`.claude/hooks/guardia.py`). Si te
+  bloquea, no busques otro camino: anótalo en el informe.
 * No escribas en la base, ni por helpers ni por Alembic.
 * No corras `main.py`, `buscar_carta.py` ni `sondear_set.py`: le pegan a las tiendas reales, y
   eso se hace con alguien mirando (`verificador-tiendas`).

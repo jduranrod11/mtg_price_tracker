@@ -29,6 +29,8 @@ Estás en un **worktree nuevo desde `master`, sin base de datos**. Las pruebas n
 
 ## Qué no hacer
 
-* No edites archivos ni hagas commits: esto es una propuesta. Si el usuario la aprueba, sigue
-  en esta misma sesión, con el flujo de siempre (`revisor-reglas` antes del commit).
+* No edites archivos ni hagas commits: esto es una propuesta. Si el usuario la aprueba, la hace
+  en un worktree normal, con el flujo de siempre (`revisor-reglas` antes del commit). En este,
+  la guardia del proyecto bloquea editar, git que cambie el repositorio y las consolas de
+  `scripts/`. Si te bloquea, no busques otro camino.
 * No corras `main.py`, `buscar_carta.py` ni `sondear_set.py`, ni escribas en la base.
