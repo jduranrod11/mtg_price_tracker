@@ -56,6 +56,15 @@ paths:
      - **Un PID reciclado no la mantiene viva**: el proceso tiene que haberse creado antes de
        abrirse la corrida (`HOLGURA_CREACION`, 1 min de holgura de reloj). Medido en la
        corrida real: el intérprete se creó 0,4 s antes.
+     - **Un PID heredado por un proceso del sistema tampoco** (2026-11-15, autorizado por el
+       usuario). Windows niega la hora de creación de esos procesos (`ERROR_ACCESS_DENIED`) y
+       `creacion_proceso` devuelve `CREACION_DESCONOCIDA`, que antes contaba como vivo: el pid
+       24944 de `20261114_132932`, muerta el 14-11, lo heredó `WmiPrvSE.exe` y la corrida
+       figuraba viva 15 h después, lo que habría hecho abortar la programada. Ahora, en ese caso,
+       `_sigue_viva` lee el nombre del ejecutable con `nombre_proceso` (`CreateToolhelp32Snapshot`,
+       que no abre el proceso) y solo un intérprete de Python (`es_interprete_python`) puede ser la
+       corrida. Si ni el nombre se puede leer, sigue siendo viva: ante la duda, bloquear.
+       Verificado con un `svchost.exe` real con acceso denegado.
      - **Se revisan todas las `en_curso`**, no solo la última: una muerta más nueva tapaba a una
        viva más vieja.
      - Las filas **sin PID** (anteriores a la columna) siguen con la regla de las 2 h.

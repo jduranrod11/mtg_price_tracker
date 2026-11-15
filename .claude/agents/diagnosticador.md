@@ -28,8 +28,9 @@ principal con lo que tú encuentres.
    `dolar-efectivo.md` para cobertura y snapshot). Ahí está por qué las cosas son como son.
 5. Si una corrida aparece **VIVA** hace más de 3 h, comprueba qué proceso tiene ese pid
    (`Get-CimInstance Win32_Process -Filter "ProcessId=<pid>"`). El 2026-11-15 el pid de una
-   corrida muerta lo había heredado `WmiPrvSE.exe`: Windows niega leer su hora de creación y
-   el cerrojo lo da por vivo. No es la corrida, y hay que decirlo.
+   corrida muerta lo había heredado `WmiPrvSE.exe`. Desde ese día el cerrojo descarta los
+   procesos que no son un intérprete de Python (`corridas.md`, Reglas #8). Si aun así ves una
+   corrida viva sospechosa, es un caso nuevo: repórtalo con el nombre y la hora de creación.
 
 ## Límites
 

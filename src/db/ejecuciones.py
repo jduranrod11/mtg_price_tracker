@@ -7,6 +7,7 @@ entera— y las funciones para abrirla y cerrarla.
 """
 
 import os
+import re
 import sys
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
@@ -47,6 +48,14 @@ _STILL_ACTIVE = 259
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _ERROR_ACCESS_DENIED = 5
 _EPOCA_FILETIME = datetime(1601, 1, 1, tzinfo=timezone.utc)
+_TH32CS_SNAPPROCESS = 0x2
+
+# Lo que devuelve `creacion_proceso` de un proceso vivo cuya hora de creación no
+# se puede leer (acceso denegado, o fuera de Windows).
+CREACION_DESCONOCIDA = datetime.min.replace(tzinfo=timezone.utc)
+
+# El proceso que registra una corrida es el intérprete (`sys.executable`).
+_RE_INTERPRETE_PYTHON = re.compile(r"^python(w)?(\d+(\.\d+)?)?(\.exe)?$", re.IGNORECASE)
 
 
 class CorridaEnCurso(RuntimeError):
@@ -106,8 +115,9 @@ def creacion_proceso(pid: int) -> Optional[datetime]:
 
     En Windows va por la API del sistema (ctypes), sin dependencias: `os.kill(pid,
     0)` ahí no consulta, **mata** el proceso (es un `TerminateProcess`). Un
-    proceso vivo que no deja leer su hora de creación devuelve `datetime.min`:
-    se sabe que está vivo y no se puede descartar que sea el de la corrida.
+    proceso vivo que no deja leer su hora de creación devuelve
+    `CREACION_DESCONOCIDA`: se sabe que está vivo, y `_sigue_viva` decide por el
+    nombre del ejecutable si puede ser el de la corrida.
     Fuera de Windows no hay hora de creación y basta con que exista.
     """
     if sys.platform != "win32":
@@ -117,7 +127,7 @@ def creacion_proceso(pid: int) -> Optional[datetime]:
             return None
         except PermissionError:
             pass
-        return datetime.min.replace(tzinfo=timezone.utc)
+        return CREACION_DESCONOCIDA
 
     import ctypes
     from ctypes import wintypes
@@ -128,7 +138,7 @@ def creacion_proceso(pid: int) -> Optional[datetime]:
     manejador = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not manejador:
         if ctypes.get_last_error() == _ERROR_ACCESS_DENIED:
-            return datetime.min.replace(tzinfo=timezone.utc)
+            return CREACION_DESCONOCIDA
         return None
     try:
         codigo = wintypes.DWORD()
@@ -138,12 +148,69 @@ def creacion_proceso(pid: int) -> Optional[datetime]:
         if not kernel32.GetProcessTimes(
             manejador, ctypes.byref(creacion), ctypes.byref(salida), ctypes.byref(nucleo), ctypes.byref(usuario)
         ):
-            return datetime.min.replace(tzinfo=timezone.utc)
+            return CREACION_DESCONOCIDA
         # FILETIME: intervalos de 100 ns desde 1601, en UTC.
         intervalos = (creacion.dwHighDateTime << 32) | creacion.dwLowDateTime
         return _EPOCA_FILETIME + timedelta(microseconds=intervalos // 10)
     finally:
         kernel32.CloseHandle(manejador)
+
+
+def nombre_proceso(pid: int) -> Optional[str]:
+    """El nombre del ejecutable del proceso `pid` (`python.exe`), o None si no se sabe.
+
+    Va por una instantánea de procesos (`CreateToolhelp32Snapshot`), que no pide
+    abrir el proceso: por eso responde también donde `OpenProcess` da acceso
+    denegado, que es justo cuando `creacion_proceso` no puede leer la hora de
+    creación. None fuera de Windows, si el proceso no aparece o si la API falla.
+    """
+    if sys.platform != "win32":
+        return None
+
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W))
+    kernel32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    instantanea = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+    # INVALID_HANDLE_VALUE es -1 como puntero: con restype HANDLE llega como el máximo sin signo.
+    if not instantanea or instantanea == ctypes.c_void_p(-1).value:
+        return None
+    try:
+        entrada = PROCESSENTRY32W()
+        entrada.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        hay = kernel32.Process32FirstW(instantanea, ctypes.byref(entrada))
+        while hay:
+            if entrada.th32ProcessID == pid:
+                return entrada.szExeFile
+            hay = kernel32.Process32NextW(instantanea, ctypes.byref(entrada))
+        return None
+    finally:
+        kernel32.CloseHandle(instantanea)
+
+
+def es_interprete_python(nombre: str) -> bool:
+    """`python.exe`, `pythonw.exe`, `python3.13.exe`...: lo que registra una corrida."""
+    return bool(_RE_INTERPRETE_PYTHON.match(nombre))
 
 
 def _en_utc(marca: datetime) -> datetime:
@@ -159,8 +226,18 @@ def _sigue_viva(corrida: Ejecucion, limite_edad: datetime) -> bool:
     if corrida.pid is None:
         return inicio >= limite_edad
     creado = creacion_proceso(corrida.pid)
+    if creado is None:
+        return False
+    if creado == CREACION_DESCONOCIDA:
+        # Vivo, pero sin hora de creación: Windows la niega para los procesos del
+        # sistema. El 2026-11-15 el PID de una corrida muerta lo heredó
+        # `WmiPrvSE.exe` y la corrida pasó por viva (habría bloqueado la de las
+        # 19:00). Si el ejecutable no es un intérprete de Python, no es la
+        # corrida; si ni el nombre se puede leer, se la sigue dando por viva.
+        nombre = nombre_proceso(corrida.pid)
+        return nombre is None or es_interprete_python(nombre)
     # Creado después de abrir la corrida: es otro proceso que heredó el PID.
-    return creado is not None and creado <= inicio + HOLGURA_CREACION
+    return creado <= inicio + HOLGURA_CREACION
 
 
 def corrida_en_curso(

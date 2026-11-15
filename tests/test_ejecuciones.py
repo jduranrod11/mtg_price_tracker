@@ -197,6 +197,48 @@ def test_un_pid_reciclado_no_es_la_corrida(session):
     assert ejecuciones.corrida_en_curso(session) is None
 
 
+def test_un_pid_heredado_por_un_proceso_del_sistema_no_es_la_corrida(session, monkeypatch):
+    """Regresión del 2026-11-15: la corrida 20261114_132932 murió el 14-11 y su
+    pid 24944 lo heredó `WmiPrvSE.exe` (creado el 15-11 a la 01:09). Windows niega
+    leer su hora de creación y el cerrojo la daba por viva: la programada de las
+    19:00 habría abortado con `CorridaEnCurso`. El nombre del ejecutable la descarta."""
+    abrir_ejecucion(session, "20261114_132932", 800.0, 14, pid=24944)
+    monkeypatch.setattr(ejecuciones, "creacion_proceso", lambda pid: ejecuciones.CREACION_DESCONOCIDA)
+    monkeypatch.setattr(ejecuciones, "nombre_proceso", lambda pid: "WmiPrvSE.exe")
+    assert ejecuciones.corrida_en_curso(session) is None
+
+
+def test_sin_hora_de_creacion_un_python_vivo_sigue_bloqueando(session, monkeypatch):
+    """Si el proceso sin hora de creación es un intérprete, puede ser la corrida:
+    se la sigue dando por viva, igual que cuando ni el nombre se puede leer."""
+    abrir_ejecucion(session, RUN_ID, 800.0, 14, pid=4242)
+    monkeypatch.setattr(ejecuciones, "creacion_proceso", lambda pid: ejecuciones.CREACION_DESCONOCIDA)
+    for nombre in ("python.exe", "pythonw.exe", "python3.13.exe", None):
+        monkeypatch.setattr(ejecuciones, "nombre_proceso", lambda pid, n=nombre: n)
+        viva = ejecuciones.corrida_en_curso(session)
+        assert viva is not None and viva.ejecucion_id == RUN_ID, nombre
+
+
+def test_que_cuenta_como_interprete_de_python():
+    for nombre in ("python.exe", "PYTHON.EXE", "pythonw.exe", "python3.exe", "python3.13.exe", "python"):
+        assert ejecuciones.es_interprete_python(nombre), nombre
+    for nombre in ("WmiPrvSE.exe", "svchost.exe", "pythonista.exe", "uv.exe", "node.exe"):
+        assert not ejecuciones.es_interprete_python(nombre), nombre
+
+
+def test_el_nombre_del_proceso_propio_es_el_interprete():
+    """La consulta real al sistema (instantánea de procesos), sin reemplazos."""
+    import os
+    import sys
+
+    if sys.platform != "win32":
+        assert ejecuciones.nombre_proceso(os.getpid()) is None
+        return
+    nombre = ejecuciones.nombre_proceso(os.getpid())
+    assert nombre is not None and ejecuciones.es_interprete_python(nombre), nombre
+    assert ejecuciones.nombre_proceso(_proceso_terminado()) is None
+
+
 def test_una_muerta_mas_nueva_no_tapa_a_una_viva_mas_vieja(session, monkeypatch):
     """Hoy la detenida de las 19:00 era la `en_curso` más reciente y la viva era
     la de las 12:45: hay que mirarlas todas, no solo la última."""
