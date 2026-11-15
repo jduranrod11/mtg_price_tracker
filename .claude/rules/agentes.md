@@ -179,8 +179,9 @@ Tres formas de repartir trabajo, de la más barata a la más cara. Por defecto, 
   la variable puesta, todo subagente al que Claude le da nombre se lanza como compañero, así que
   cambiaría la delegación de todas las sesiones, también la de las automatizaciones.
 * **Workers de Orca** (skill `orchestration`, `orca orchestration worker-start`): cuando hace
-  falta otro agente (Gemini 0.54.4 está instalado, y sirve solo con su sesión iniciada; Codex no
-  está) o un worktree propio por worker. Es la única forma de **implementar en paralelo**.
+  falta un worktree propio por worker. Es la única forma de **implementar en paralelo**.
+  **Siempre con Claude** (`--agent claude`): el usuario no usa Gemini ni Codex (2026-11-15),
+  aunque Gemini esté instalado. No se propone delegar a otro proveedor.
 
 Lo medido y leído de los agent teams (documentación de Claude Code, 2.1.325):
 
@@ -215,8 +216,11 @@ Recetas (se le piden al líder en lenguaje natural, nombrando el tipo de agente)
 * **Sin medir en un team real**: la guardia por `agent_type` en un compañero y `orca
   claude-teams` en Windows (los splits de Orca reemplazan a tmux). Tampoco se corrió aún un
   worker de Orca ni una automatización completa (solo el precheck).
-* `20261107_132710` sigue `en_curso` sin PID ("MUERTA sin cerrar"): fuera de la ventana del
-  precheck, no despierta a nadie, pero ensucia el diagnóstico. Cerrarla es decisión del usuario.
+* Seis corridas de agosto a octubre de 2026 siguen `en_curso` sin PID, de antes de que se
+  guardara: `20260831_025900`, `20260919_220002`, `20260925_201127`, `20261003_220002`,
+  `20261006_023743` y `20261012_220002`. Están fuera de la ventana del diagnóstico y no bloquean
+  (el cerrojo sin PID mira la edad). `20261107_132710`, la séptima, se cerró como `fallida` el
+  2026-11-15, con `cerrar_ejecucion` y a pedido del usuario.
 
 ## Archivos de este tema
 
