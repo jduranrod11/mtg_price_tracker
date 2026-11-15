@@ -9,6 +9,8 @@ paths:
   - "tests/test_guardia.py"
   - "tests/test_session_worktree.py"
   - "tests/test_reglas_claude.py"
+  - ".claude/automatizaciones/**"
+  - "tests/test_diagnosticar_precheck.py"
 ---
 
 # Arquitectura agéntica: producción, worktrees, guardias y subagentes
@@ -110,13 +112,69 @@ barato que alcanza.
   en producción, porque el cerrojo la seguía dando por viva, y se hizo en el worktree de Orca
   `cerrojo-pid-reciclado`, que después se integró a `master` por fast-forward.
 
+## Automatizaciones de Orca (fase 3)
+
+Dos automatizaciones de Orca (`orca automations list`), cada una con un worktree nuevo desde
+`master` por corrida y con el setup de `orca.yaml`. **El prompt de Orca es solo un puntero** a
+`.claude/automatizaciones/<nombre>.md`, versionado acá: cambiar lo que hace el agente es un
+commit, no editar la automatización. Las dos le piden al agente informar sin editar: el
+arreglo lo decide el usuario, siguiendo en la misma sesión del worktree. El cierre deja la
+tarjeta del worktree en `in-review`, sin leer y con una línea de resumen (`orca worktree set`).
+
+| Automatización | Cuándo | Precheck | Parte |
+|---|---|---|---|
+| Revisar corrida diaria (`revisar-corrida.md`) | Todos los días, 22:30 (America/Santiago), gracia de 3 h | `diagnosticar.py --precheck` | Activa |
+| Repaso semanal de deuda (`deuda-semanal.md`) | Domingos, 11:00 | Ninguno | **Desactivada**, a pedido del usuario |
+
+* **Por qué 22:30**: la tarea mata la corrida a las 3 h (`LIMITE_HORAS`, Reglas #9), así que
+  a esa hora la de las 19:00 terminó siempre. Con la ventana de 26 h, la del día anterior
+  (26,5 h antes) queda fuera: cada corrida diaria se juzga una vez.
+* **`diagnosticar.py --precheck`** decide si se despierta al agente: Orca lo corre antes de
+  cada corrida programada y sigue solo si sale con 0, así que el código va invertido (0 = hay
+  algo raro). Mira las últimas 26 h (`HORAS_PRECHECK`): una corrida muerta sin cerrar, una
+  `fallida` que no fue una cancelación, ninguna corrida completa cerrada, un `ERROR` en los
+  pasos de cierre (reporte, foto, alertas, respaldo: no marcan la corrida, Reglas #10, y solo
+  quedan en el log entre el cierre y `PIPELINE FINALIZADO`) o un cierre que no llegó a
+  `PIPELINE FINALIZADO` (el proceso murió en medio), la tarea sin registrar, deshabilitada, sin
+  correr o con un código que no sea 0 ni la cancelación `0xC000013A`, y las tiendas cuya
+  **última corrida propia** en la ventana salió degradada (la de cada tienda, no la última
+  global, como en Reglas #2: una corrida acotada posterior las callaría). Una corrida viva
+  hace menos de 3 h (`HORAS_CORRIDA_LARGA`) suspende solo su propio juicio y el de "ninguna
+  completa cerró"; lo demás se informa igual. Una viva por más, es rara. Si el diagnóstico no
+  puede correr, sale con 0: eso también hay que mirarlo.
+* **Una `fallida` cancelada no es rara.** Quien cancela cierra la corrida primero y lo anota
+  después, así que el aviso se busca hasta 2 min después del cierre (`MARGEN_CANCELACION`), en
+  el log propio y en `tracker.log`. Hay tres avisos, medidos: el de la tarea en `tracker.log`
+  (con el id), el de su salida propia (`=== Cancelada por el usuario`, con mayúscula: se
+  compara sin distinguirlas) y el de la app web (`src.runner`, sin el id). Si no hay aviso,
+  cuenta el código `0xC000013A` de la tarea para su corrida (±5 min): así se ven las de antes
+  del 2026-11-14 y las cerradas a mano, como `20261114_220002`. Una cancelación anotada
+  también tapa el código de la tarea, que queda en 1 si hubo que matar al pipeline.
+* La lógica es `anomalias()`, pura; lo que lee el log se prueba con las líneas reales en su
+  orden real (`tests/test_diagnosticar_precheck.py`). Lo revisó `revisor-reglas`, que encontró
+  que la primera versión no veía ninguna cancelación real, se callaba todo con una corrida en
+  marcha y tomaba las degradadas de la última corrida global. Medido el 2026-11-15 contra
+  producción: 1,2 s sin la tarea, 1,9 s con ella; salió con 0 por `reino-eldrazi.cl` degradada
+  (se mudó a `www.`), y la cancelación de `20261114_220002` salió del log sin mirar la tarea.
+  Una tienda degradada despierta al agente **todos los días** hasta que se arregla: es a
+  propósito, la app la está ignorando.
+* El precheck usa rutas absolutas a producción (`uv run --no-sync --project <producción>`): no
+  depende del cwd con que Orca lo corra. **"Run now"** (`orca automations run <id>`) se salta el
+  precheck a propósito, para probar.
+* **Lo que el agente no hace lo pide el prompt, no un hook**: no edita, no escribe en la base,
+  no corre `main.py` ni le pega a las tiendas. El daño posible queda acotado igual: está en un
+  worktree descartable, sin base (fase 0), y las guardias de la fase 1 corren también ahí.
+* `orca worktree set` no está en `permissions.allow`, así que el último paso pide permiso: el
+  informe ya quedó escrito en la sesión antes de esa pregunta. Agregarlo es decisión del usuario.
+* Cada corrida deja un worktree. Al terminar con uno: `orca worktree rm --worktree id:<id>`.
+
 ## Deuda conocida
 
 * **cardnexus.cl: "Warhammer 40.000 Commander" sale como edición "000 Commander"** en
   `sol-ring-28` (la misma edición sale bien en `sol-ring-16`). Lo vio `verificador-tiendas` el
   2026-11-15, y puede romper el cruce con Card Kingdom. Sin investigar.
-* Fases 3 (automatizaciones de Orca) y 4 (orquestación experimental: agent teams y workers de
-  Orca) aprobadas el 2026-11-15, pendientes.
+* `20261107_132710` sigue `en_curso` sin PID ("MUERTA sin cerrar"): fuera de la ventana del
+  precheck, no despierta a nadie, pero ensucia el diagnóstico. Cerrarla es decisión del usuario.
 
 ## Archivos de este tema
 
@@ -131,3 +189,6 @@ barato que alcanza.
 | `tests/test_guardia.py` | Cada modo de la guardia, con una corrida viva armada con el PID de pytest |
 | `tests/test_reglas_claude.py` | Que reglas, `CLAUDE.md`, hookify y subagentes sigan cargando |
 | `.claude/agents/*.md` | Los cuatro subagentes: `diagnosticador`, `verificador-tiendas`, `revisor-reglas`, `escriba-reglas` |
+| `.claude/automatizaciones/*.md` | Lo que hace el agente de cada automatización de Orca |
+| `.claude/skills/diagnosticar-corrida/scripts/diagnosticar.py` | `--precheck`: `anomalias()` y su código de salida invertido |
+| `tests/test_diagnosticar_precheck.py` | Cada criterio del precheck, con los casos reales |

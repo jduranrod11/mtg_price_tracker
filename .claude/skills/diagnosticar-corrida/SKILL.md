@@ -21,7 +21,13 @@ uv run python $D                            # panorama: corridas, tarea, última
 uv run python $D --corrida 20261114_220002  # una corrida en particular (p. ej. una que murió)
 uv run python $D --tienda reino             # acota cobertura y log a una tienda
 uv run python $D --sin-tarea                # sin consultar el Programador (PowerShell, ~1 s)
+uv run python $D --precheck                 # una línea por cosa rara de las últimas 26 h
 ```
+
+`--precheck` es el filtro de la automatización de Orca que revisa la corrida diaria: sale con
+**0 solo si hay algo raro** (al revés de lo habitual) y con 1 si no hay novedades o la corrida
+sigue en marcha. Sirve también a mano, como resumen de una línea por problema. Qué cuenta como
+raro está en `.claude/rules/agentes.md` (fase 3).
 
 Tarda ~2 s. Si el informe sugiere `--corrida <id>` al final, es porque hay una corrida muerta
 sin cobertura: su log es lo único que la explica, así que conviene correrlo.
