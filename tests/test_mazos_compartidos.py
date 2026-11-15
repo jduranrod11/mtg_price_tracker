@@ -19,12 +19,13 @@ from src.db import catalogo as db_catalogo
 from src.db import coleccion as db_coleccion
 from src.db import mazos as db_mazos
 from src.db.models import Base, Copia, Mazo
-from src.mazos import importar_a_wishlist, parsear_moxfield
+from src.mazos import importar_a_wishlist, parsear_moxfield, parsear_texto
 
 MOXFIELD = Path(__file__).parent / "fixtures" / "moxfield"
 DATOS = json.loads((MOXFIELD / "mazo_priest.json").read_text(encoding="utf-8"))
 NOMBRE = "Priest of Phyrexia | Phyrexian Themed (duplicated from fawk)"
 CITADEL_FDC = "b379ba64-adf5-4a64-9f28-ace36f1b887b"  # la otra impresión real del fixture
+CITADEL_PLST = "0b9605b7-5146-4bdc-890a-c23fa1bfebc2"  # la del mazo de Moxfield
 
 
 def _copia(lista: str, nombre: str, scryfall_id: str, set_code: str, numero: str, acabado: str = "nonfoil",
@@ -142,3 +143,48 @@ def test_una_suelta_se_puede_sacar_pero_una_de_mazo_no(sesion: Session, catalogo
     assert db_coleccion.quitar_copia_suelta(sesion, id_suelta) == 0
     with pytest.raises(ValueError, match="se editan en el mazo"):
         db_coleccion.quitar_copia_suelta(sesion, id_de_mazo)
+
+
+# --- Lo que destapó revisor-reglas en `mover_copia` -------------------------------------------
+
+def test_si_la_copia_no_calza_con_el_mazo_la_coleccion_no_se_toca(sesion: Session, catalogo: Session) -> None:
+    # El mazo se reimportó con otra impresión después de armarlo (las copias son una foto):
+    # antes se sumaba la nueva y quedaba la vieja, una carta duplicada.
+    mazo_id = _armado(sesion, catalogo)
+    entrada = _citadel(sesion, mazo_id)
+    entrada.scryfall_id, entrada.set_code, entrada.numero = CITADEL_FDC, "fdc", "300"
+    sesion.commit()
+
+    resultado = corregir_entrada(sesion, mazo_id, entrada.id, catalogo, CITADEL_FDC, "nonfoil", "en", True)
+
+    assert resultado["copia_movida"] is False
+    copias = [(c.set_code, c.cantidad, c.proxy) for c in sesion.query(Copia).filter_by(carta_nombre="Darksteel Citadel")]
+    assert copias == [("plst", 1, False)]
+
+
+def test_dos_entradas_de_la_misma_carta_se_distinguen_por_su_impresion(sesion: Session, catalogo: Session) -> None:
+    # Texto pegado con set y número y sin scryfall_id: antes se descontaba de la copia equivocada.
+    importar_a_wishlist(sesion, parsear_texto("1 Darksteel Citadel (FDC) 300\n3 Darksteel Citadel (PLST) C14-290"),
+                        nombre_mazo="Prueba", dueno="Pepe")
+    mazo_id = sesion.query(Mazo).filter_by(nombre="Prueba").one().id
+    armar_mazo(sesion, mazo_id, catalogo)
+    fdc = next(e for e in db_mazos.entradas_de(sesion, mazo_id) if e.set_code == "fdc")
+    assert fdc.scryfall_id is None
+
+    corregir_entrada(sesion, mazo_id, fdc.id, catalogo, CITADEL_PLST, "nonfoil", "en", False)
+
+    assert [(c.set_code, c.cantidad) for c in sesion.query(Copia)] == [("plst", 4)]
+
+
+def test_corregir_el_comandante_que_tambien_esta_en_el_principal(sesion: Session, catalogo: Session) -> None:
+    # Las dos entradas se juntan en una sola copia al armar: corregir una resta solo la suya.
+    importar_a_wishlist(sesion, parsear_texto("Commander\n1 Darksteel Citadel (PLST) C14-290\n\nDeck\n"
+                                              "1 Darksteel Citadel (PLST) C14-290"), nombre_mazo="Prueba", dueno="Pepe")
+    mazo_id = sesion.query(Mazo).filter_by(nombre="Prueba").one().id
+    armar_mazo(sesion, mazo_id, catalogo)
+    assert [(c.set_code, c.cantidad) for c in sesion.query(Copia)] == [("plst", 2)]
+    principal = next(e for e in db_mazos.entradas_de(sesion, mazo_id) if e.seccion != "comandante")
+
+    corregir_entrada(sesion, mazo_id, principal.id, catalogo, CITADEL_FDC, "nonfoil", "en", False)
+
+    assert sorted((c.set_code, c.cantidad) for c in sesion.query(Copia)) == [("fdc", 1), ("plst", 1)]

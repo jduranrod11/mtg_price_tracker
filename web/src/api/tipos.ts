@@ -565,7 +565,8 @@ export interface CopiaColeccion {
   id: number
   dueno: string
   origen: string
-  lista: string
+  /** null: una copia compartida por varios mazos (ver `mazos`). */
+  lista: string | null
   scryfall_id: string
   carta_nombre: string
   set_code: string
@@ -642,8 +643,10 @@ export interface EntradaMazo {
   id: number
   /** Corregida a mano: volver a importar el mazo respeta su impresión. */
   editada: boolean
-  /** Los otros mazos armados del dueño que usan esta carta (la va moviendo). */
+  /** Los otros mazos armados con esta misma copia (impresión y acabado): la va moviendo. */
   otros_mazos: string[]
+  /** Los que tienen la misma carta en otra impresión: otra copia, salvo que se corrija. */
+  otra_impresion_en: string[]
   seccion: string
   carta_nombre: string
   cantidad: number

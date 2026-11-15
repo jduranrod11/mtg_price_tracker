@@ -159,25 +159,26 @@ def resumen_por_dueno(session: Session) -> Dict[str, Dict[str, int]]:
     return resumen
 
 
-def mover_copia(session: Session, dueno: str, origen: str, lista: str, antes: dict, despues: dict, cantidad: int) -> None:
+def mover_copia(session: Session, dueno: str, origen: str, lista: str, antes: dict, despues: dict, cantidad: int) -> bool:
     """Pasa `cantidad` copias de una impresión a otra dentro de una lista (una entrada de un
-    mazo armado que se corrigió). `antes` identifica la copia (`carta_nombre`, `acabado`,
-    `idioma`, `proxy` y, si se sabe, `scryfall_id`); `despues` es la copia nueva completa.
-    No hace commit: va con la edición de la entrada.
+    mazo armado que se corrigió). `antes` es la clave exacta de la copia (`CAMPOS_CLAVE`,
+    con la impresión resuelta igual que al armar); `despues`, la copia nueva completa.
+
+    Si esa copia no está, o tiene menos de `cantidad` (el mazo se reimportó después de
+    armarlo: las copias son una foto), **no toca nada** y devuelve False: restarle a otra
+    copia o sumar la nueva duplicaba la colección (lo encontró `revisor-reglas`). Se arregla
+    actualizando las copias del mazo. No hace commit: va con la edición de la entrada.
     """
-    filtro = [Copia.dueno == dueno, Copia.origen == origen, Copia.lista == lista,
-              Copia.carta_nombre == antes["carta_nombre"], Copia.acabado == antes["acabado"],
-              Copia.idioma == antes["idioma"], Copia.proxy.is_(bool(antes["proxy"]))]
-    if antes.get("scryfall_id"):
-        filtro.append(Copia.scryfall_id == antes["scryfall_id"])
-    vieja = session.scalars(select(Copia).where(*filtro)).first()
-    if vieja is not None:
-        vieja.cantidad -= cantidad
-        if vieja.cantidad <= 0:
-            session.delete(vieja)
-        session.flush()
-    else:
-        logger.warning(f"Lista '{lista}' de {dueno}: no estaba la copia de '{antes['carta_nombre']}' que se corrigió.")
+    vieja = session.scalars(select(Copia).filter_by(
+        dueno=dueno, origen=origen, lista=lista, **{c: antes[c] for c in CAMPOS_CLAVE})).first()
+    if vieja is None or vieja.cantidad < cantidad:
+        logger.warning(f"Lista '{lista}' de {dueno}: su copia de '{despues['carta_nombre']}' no calza con el mazo; "
+                       "la colección no cambia hasta actualizar las copias.")
+        return False
+    vieja.cantidad -= cantidad
+    if vieja.cantidad <= 0:
+        session.delete(vieja)
+    session.flush()
     clave = {c: despues[c] for c in CAMPOS_CLAVE}
     nueva = session.scalars(select(Copia).filter_by(dueno=dueno, origen=origen, lista=lista, **clave)).first()
     if nueva is None:
@@ -185,6 +186,7 @@ def mover_copia(session: Session, dueno: str, origen: str, lista: str, antes: di
     else:
         nueva.cantidad += cantidad
     session.flush()
+    return True
 
 
 def quitar_copia_suelta(session: Session, copia_id: int, cantidad: int = 1) -> int:
@@ -229,13 +231,14 @@ def agregar_copia(session: Session, dueno: str, copia: dict) -> int:
     return fila.cantidad
 
 
-def mazos_por_carta(session: Session, dueno: str) -> Dict[str, List[str]]:
-    """`{carta: [mazos armados de esa persona que la usan]}`, para ver qué se comparte."""
-    resultado: Dict[str, List[str]] = {}
-    for nombre, lista in session.execute(
-        select(Copia.carta_nombre, Copia.lista).where(Copia.dueno == dueno, Copia.origen == ORIGEN_MAZO)
-        .distinct().order_by(Copia.carta_nombre, Copia.lista)
+def mazos_por_impresion(session: Session, dueno: str) -> Dict[Tuple[str, str, str], List[str]]:
+    """`{(carta, scryfall_id, acabado): [mazos armados que usan esa copia]}`: lo que se
+    comparte de verdad (`fisicas`). Por nombre solo sería la misma carta, quizá otra copia."""
+    resultado: Dict[Tuple[str, str, str], List[str]] = {}
+    for nombre, scryfall_id, acabado, lista in session.execute(
+        select(Copia.carta_nombre, Copia.scryfall_id, Copia.acabado, Copia.lista)
+        .where(Copia.dueno == dueno, Copia.origen == ORIGEN_MAZO).distinct().order_by(Copia.lista)
     ):
-        resultado.setdefault(nombre, []).append(lista)
+        resultado.setdefault((nombre, scryfall_id, acabado), []).append(lista)
     return resultado
 

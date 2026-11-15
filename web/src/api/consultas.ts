@@ -523,7 +523,7 @@ export function useCorregirEntrada(mazoId: number) {
   const invalidar = useInvalidarMazos()
   return useMutation({
     mutationFn: ({ entrada, ...cuerpo }: PedidoCorreccion) =>
-      api.post<{ carta_nombre: string }>(`/api/mazos/${mazoId}/entradas/${entrada}`, cuerpo),
+      api.post<{ carta_nombre: string; copia_movida: boolean | null }>(`/api/mazos/${mazoId}/entradas/${entrada}`, cuerpo),
     onSuccess: invalidar,
   })
 }

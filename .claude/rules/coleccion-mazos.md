@@ -307,16 +307,23 @@ El usuario armó sus 7 mazos reales ("atraxa irl", "jin irl"...) y pidió tres c
   usuario: **se comparte por impresión**. La misma impresión, acabado, idioma y estado en
   dos mazos es una copia física y cuenta la mayor cantidad que pida un mazo
   (`fisicas` en `src/db/coleccion.py`); impresiones distintas son copias distintas, y lo que
-  no viene de un mazo (ManaBox, sueltas) se suma aparte. Medido en sus mazos: 77 cartas están
-  en más de uno, pero solo 27 con la misma impresión en todos (Sol Ring está en 7 mazos con
+  no viene de un mazo (ManaBox, sueltas) se suma aparte. Medido en sus mazos: 77 cartas (sin contar básicas)
+  están en más de uno, pero solo 27 con la misma impresión en todos (Sol Ring está en 7 mazos con
   6 impresiones: son copias de los precon); 36 impresiones se comparten, y la colección
-  baja de 700 a 662 copias. *Colección* muestra "se mueve entre N mazos" y el mazo, "también
-  en". Si en realidad es la misma carta física, se corrige la impresión y pasa a contar una.
+  baja de 700 a 662 copias (las listas siguen mostrando sus 100 cada una: su suma no es el
+  total físico). *Colección* muestra "se mueve entre N mazos"; en el mazo, "también en" es la
+  misma copia (impresión y acabado, `mazos_por_impresion`) y "otra impresión en", la misma
+  carta en otra copia. Si en realidad es la misma carta física, se corrige la impresión y pasa
+  a contar una.
 * **Corregir una carta del mazo** (otra edición cargada sin querer): impresión, acabado,
   idioma y proxy (`corregir_entrada`, `POST /api/mazos/{id}/entradas/{entrada}`). Valida que
   la impresión sea de esa carta y exista en ese acabado; si el mazo está armado, mueve su copia
-  (`mover_copia`). La entrada queda `editada` (migración `e5b2c8a1d904`) y **volver a
-  importar la respeta** si la carta vuelve en una sola fila. Las sueltas se pueden sacar desde
+  (`mover_copia`), buscándola por su clave exacta con la impresión resuelta igual que al
+  armar. **Si la copia no calza** (el mazo se reimportó después de armarlo) la colección no se
+  toca y la página pide *Actualizar copias*: la primera versión buscaba por nombre y podía
+  duplicar la carta o descontar la otra impresión (lo encontró `revisor-reglas`). La entrada
+  queda `editada` (migración `e5b2c8a1d904`) y **volver a importar la respeta** si la carta
+  vuelve en una sola fila de su sección. Las sueltas se pueden sacar desde
   *Colección*; las de ManaBox se corrigen reimportando su lista.
 * **Los símbolos de maná reales** (`web/src/componentes/Mana.tsx`): los SVG de Scryfall de
   W, U, B, R, G y C, guardados en `web/src/assets/mana/` (sin red al mostrarlos). Una
@@ -355,6 +362,9 @@ acá y se pasan a `agentes.md` cuando se hacen.
   cotizan (son las que el usuario marcó antes de tener colección, ver F2a).
 * **Borrar un mazo armado deja su lista** en la colección (las cartas siguen siendo suyas):
   se saca desde *Colección* si hace falta.
+* **Lo editado se pierde al reimportar** si la carta vuelve en más de una fila de la misma
+  sección (una línea repetida al pegar), sin aviso; y `editada` no se puede deshacer: si
+  después se arregla la impresión en Moxfield, la reimportación la sigue ignorando.
 
 ## Archivos de este tema
 
@@ -368,16 +378,16 @@ acá y se pasan a `agentes.md` cuando se hacen.
 | `scripts/actualizar_catalogo.py` | F1: la consola para actualizar o ver el catálogo |
 | `tests/test_catalogo_scryfall.py`, `tests/fixtures/scryfall/` | F1: con líneas reales de los archivos del 2026-11-15 |
 | `src/coleccion.py` | F2: leer el CSV de ManaBox, resolverlo contra el catálogo e importarlo |
-| `src/db/coleccion.py` | F2: `dim_copia`, reemplazar una lista y el resumen por dueño |
+| `src/db/coleccion.py` | F2: `dim_copia`, reemplazar una lista y el resumen por dueño; después de la F3, las copias físicas (`fisicas`), mover y sacar copias y qué se comparte |
 | `scripts/importar_manabox.py` | F2: la consola para importar (con vista previa) o ver las colecciones |
 | `tests/test_coleccion.py`, `tests/fixtures/manabox/` | F2: 9 filas reales del CSV del usuario, sus líneas de Scryfall y del pricelist de Card Kingdom |
 | `src/analytics/valor_coleccion.py` | F2b: el valor de cada copia a precio de Card Kingdom por impresión, acabado y estado |
-| `src/api/rutas/coleccion.py` | F2b: la API de la colección (ver, importar con vista previa, sacar una lista) |
+| `src/api/rutas/coleccion.py` | F2b: la API de la colección (ver, importar con vista previa, sacar una lista); F3: agregar y sacar una carta suelta |
 | `web/src/paginas/Coleccion.tsx` | F2b: la página *Colección* |
 | `tests/test_valor_coleccion.py`, `tests/test_api_coleccion.py`, `web/src/paginas/Coleccion.test.tsx` | F2b: el valor, la API y la página |
-| `src/db/mazos.py` | F3: `dim_mazo_entrada` (la lista completa) y leer un mazo |
+| `src/db/mazos.py` | F3: `dim_mazo_entrada` (la lista completa), leer un mazo y corregir una entrada |
 | `src/analytics/costo_mazo.py` | F3: cuánto cuesta completar un mazo (local + referencia de Card Kingdom) |
-| `src/api/rutas/mazos.py` | F3: la API de los mazos (lista, detalle, armar, volver a importar) |
+| `src/api/rutas/mazos.py` | F3: la API de los mazos (lista, detalle, armar, volver a importar, corregir una carta) |
 | `web/src/paginas/Mazos.tsx` | F3: la página *Mazos* y la vista de un mazo |
 | `web/src/componentes/Mana.tsx`, `web/src/assets/mana/` | Los símbolos de maná y la identidad de color |
 | `tests/test_mazos_compartidos.py` | Copias compartidas entre mazos y corregir una carta, con las copias reales del usuario |

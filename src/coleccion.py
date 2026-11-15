@@ -345,18 +345,28 @@ def corregir_entrada(
     acabados = [a for a in impresion.acabados.split(",") if a]
     if acabados and acabado not in acabados:
         raise ValueError(f"{impresion.set_code.upper()} #{impresion.numero} no existe en {acabado}: solo en {', '.join(acabados)}.")
-    antes = {"carta_nombre": entrada.carta_nombre, "acabado": entrada.acabado, "idioma": entrada.idioma or "en",
-             "proxy": entrada.proxy, "scryfall_id": entrada.scryfall_id}
+    # La copia de antes, resuelta igual que al armar (id → set y número → la más reciente).
+    impresion_antes, _, _ = db_catalogo.resolver_impresion(
+        sesion_catalogo, entrada.carta_nombre, entrada.scryfall_id, entrada.set_code, entrada.numero)
+    antes = None
+    if impresion_antes is not None:
+        antes = {c: v for c, v in _copia_de_mazo(impresion_antes, carta.nombre, entrada.acabado, entrada.idioma,
+                                                  entrada.cantidad, entrada.proxy).items()
+                 if c in db_coleccion.CAMPOS_CLAVE}
     db_mazos.editar_entrada(session, entrada, {
         "scryfall_id": impresion.scryfall_id, "set_code": impresion.set_code, "numero": impresion.numero,
         "acabado": acabado, "idioma": idioma.lower(), "proxy": proxy,
     })
+    copia_movida = None
     if mazo.armado_utc is not None and entrada.seccion in SECCIONES_ARMADAS:
         despues = _copia_de_mazo(impresion, carta.nombre, acabado, idioma.lower(), entrada.cantidad, proxy)
-        db_coleccion.mover_copia(session, mazo.dueno, ORIGEN_MAZO, mazo.nombre, antes, despues, entrada.cantidad)
+        copia_movida = antes is not None and db_coleccion.mover_copia(
+            session, mazo.dueno, ORIGEN_MAZO, mazo.nombre, antes, despues, entrada.cantidad)
     session.commit()
     logger.info(f"Mazo '{mazo.nombre}': {entrada.carta_nombre} pasa a {impresion.set_code.upper()} #{impresion.numero} "
                 f"({acabado}, {idioma}{', proxy' if proxy else ''}).")
     return {"carta_nombre": entrada.carta_nombre, "set_code": impresion.set_code, "numero": impresion.numero,
-            "acabado": acabado, "idioma": idioma.lower(), "proxy": proxy, "armado": mazo.armado_utc is not None}
+            "acabado": acabado, "idioma": idioma.lower(), "proxy": proxy, "armado": mazo.armado_utc is not None,
+            # False: el mazo está armado pero su copia no calzaba; hay que actualizar sus copias.
+            "copia_movida": copia_movida}
 

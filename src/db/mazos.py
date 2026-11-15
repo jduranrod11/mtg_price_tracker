@@ -29,14 +29,15 @@ def reemplazar_entradas(session: Session, mazo_id: int, filas: Iterable[dict]) -
     """
     # Lo corregido a mano se respeta (la fuente sigue diciendo la impresión equivocada):
     # si la carta vuelve en una sola fila, lleva la impresión editada.
-    editadas = {e.carta_nombre: e for e in session.scalars(
+    # Por (sección, carta): el comandante que también está en el principal son dos filas.
+    editadas = {(e.seccion, e.carta_nombre): e for e in session.scalars(
         select(MazoEntrada).where(MazoEntrada.mazo_id == mazo_id, MazoEntrada.editada.is_(True)))}
     filas = list(filas)
-    veces = Counter(f["carta_nombre"] for f in filas)
+    veces = Counter((f["seccion"], f["carta_nombre"]) for f in filas)
     if editadas:
         filas = [
-            {**f, **{c: getattr(editadas[f["carta_nombre"]], c) for c in CAMPOS_IMPRESION}, "editada": True}
-            if f["carta_nombre"] in editadas and veces[f["carta_nombre"]] == 1 else f
+            {**f, **{c: getattr(editadas[(f["seccion"], f["carta_nombre"])], c) for c in CAMPOS_IMPRESION}, "editada": True}
+            if (f["seccion"], f["carta_nombre"]) in editadas and veces[(f["seccion"], f["carta_nombre"])] == 1 else f
             for f in filas
         ]
     juntas: Dict[Tuple, dict] = {}

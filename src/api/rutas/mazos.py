@@ -98,11 +98,18 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
         entradas = db_mazos.entradas_de(sesion, mazo_id)
         tiene = quien_la_tiene(sesion)
         resumen = _resumen(mazo, entradas, tiene)
-        usadas = db_coleccion.mazos_por_carta(sesion, mazo.dueno)
+        usadas = db_coleccion.mazos_por_impresion(sesion, mazo.dueno)
+        por_nombre: Dict[str, List[str]] = {}
+        for (nombre_carta, _, _), mazos in usadas.items():
+            por_nombre.setdefault(nombre_carta, []).extend(mazos)
         lista = [{
             "id": e.id, "editada": bool(e.editada),
-            # Los otros mazos armados que usan esta carta: el usuario la va moviendo.
-            "otros_mazos": [m for m in usadas.get(e.carta_nombre, []) if m != mazo.nombre],
+            # Los otros mazos armados con esta misma copia (impresión y acabado): la va moviendo.
+            "otros_mazos": [m for m in usadas.get((e.carta_nombre, e.scryfall_id, e.acabado), []) if m != mazo.nombre],
+            # Y los que tienen la misma carta en otra impresión: otra copia, salvo que se corrija.
+            "otra_impresion_en": sorted(
+                set(por_nombre.get(e.carta_nombre, []))
+                - set(usadas.get((e.carta_nombre, e.scryfall_id, e.acabado), [])) - {mazo.nombre}),
             "seccion": e.seccion, "carta_nombre": e.carta_nombre, "cantidad": e.cantidad,
             "scryfall_id": e.scryfall_id, "set_code": e.set_code, "numero": e.numero,
             "acabado": e.acabado, "idioma": e.idioma, "proxy": e.proxy,

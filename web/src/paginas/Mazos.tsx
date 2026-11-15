@@ -212,7 +212,15 @@ function EditarEntrada({ mazoId, e, alCerrar }: { mazoId: number; e: EntradaMazo
       <Boton tamano="sm" variante="primario" disabled={!impresion} cargando={corregir.isPending}
              onClick={() => impresion && corregir.mutate(
                { entrada: e.id, scryfall_id: impresion.scryfall_id, acabado: acabadoValido, idioma, proxy },
-               { onSuccess: alCerrar })}>
+               {
+                 onSuccess: (r) => {
+                   if (r.copia_movida === false) {
+                     window.alert('La carta quedó corregida en el mazo, pero su copia en la colección no calzaba '
+                       + '(el mazo cambió después de armarlo). Usa «Actualizar copias» para que la colección lo refleje.')
+                   }
+                   alCerrar()
+                 },
+               })}>
         Guardar
       </Boton>
       <Boton tamano="sm" variante="fantasma" onClick={alCerrar}>Cancelar</Boton>
@@ -230,8 +238,14 @@ function FilaEntrada({ mazoId, e }: { mazoId: number; e: EntradaMazo }) {
         {e.carta_nombre}
         {e.proxy && <Insignia className="ml-2">proxy</Insignia>}
         {e.otros_mazos.length > 0 && (
-          <span className="ml-2 text-xs text-tenue" title={`También en: ${e.otros_mazos.join(', ')}`}>
+          <span className="ml-2 text-xs text-tenue" title={`La misma copia está en: ${e.otros_mazos.join(', ')}`}>
             también en {e.otros_mazos.length === 1 ? e.otros_mazos[0] : `${e.otros_mazos.length} mazos`}
+          </span>
+        )}
+        {e.otra_impresion_en.length > 0 && (
+          <span className="ml-2 text-xs text-tenue"
+                title={`En otra impresión, en: ${e.otra_impresion_en.join(', ')}. Cuenta como otra copia; si es la misma carta física, corrige la impresión.`}>
+            otra impresión en {e.otra_impresion_en.length === 1 ? e.otra_impresion_en[0] : `${e.otra_impresion_en.length} mazos`}
           </span>
         )}
         {editando && <EditarEntrada mazoId={mazoId} e={e} alCerrar={() => setEditando(false)} />}

@@ -20,7 +20,7 @@ let siguiente = 0
 function entrada(extra: Partial<EntradaMazo>): EntradaMazo {
   siguiente += 1
   return {
-    id: siguiente, editada: false, otros_mazos: [], seccion: 'mainboard', carta_nombre: '', cantidad: 1, scryfall_id: null, set_code: null, numero: null,
+    id: siguiente, editada: false, otros_mazos: [], otra_impresion_en: [], seccion: 'mainboard', carta_nombre: '', cantidad: 1, scryfall_id: null, set_code: null, numero: null,
     acabado: 'nonfoil', idioma: 'en', proxy: false, basica: false, la_tiene: false, precio_clp: null,
     origen_precio: null, tienda: null, ...extra,
   }
@@ -54,7 +54,7 @@ function servidor(detalle: DetalleMazo = DETALLE) {
           acabados: ['nonfoil'], idioma: 'en', lanzada: '2024-11-15' },
       ] })
     }
-    if (opciones?.method === 'POST' && url.includes('/entradas/')) return responder({ carta_nombre: 'Darksteel Citadel' })
+    if (opciones?.method === 'POST' && url.includes('/entradas/')) return responder({ carta_nombre: 'Darksteel Citadel', copia_movida: null })
     if (opciones?.method === 'POST') {
       const pedido = JSON.parse(String(opciones.body))
       return responder({
@@ -93,7 +93,7 @@ describe('Mazos', () => {
     expect(screen.getByText('40K #250')).toBeInTheDocument()
     expect(screen.getByText('básica')).toBeInTheDocument()
     expect(screen.getByText('Mazo principal · 33')).toBeInTheDocument()
-    expect(screen.getByText('también en 2 mazos')).toHaveAttribute('title', 'También en: atraxa irl, jin irl')
+    expect(screen.getByText('también en 2 mazos')).toHaveAttribute('title', 'La misma copia está en: atraxa irl, jin irl')
   })
 
   it('armar es en dos pasos: la vista previa no guarda', async () => {
