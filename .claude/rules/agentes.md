@@ -174,6 +174,12 @@ y con una línea de resumen (`orca worktree set`).
   de solo lectura, git de lectura, pytest y `orca worktree set` pasan. El precio: el arreglo
   se hace en un worktree normal, no en el de la automatización. No cubre las escrituras por
   shell (`Set-Content`, `>`): quedan dentro de un worktree descartable y sin base.
+* **Primera corrida completa** (2026-11-15, la 3; las dos primeras se trabaron en la
+  advertencia): 1 min 23 s con Opus en esfuerzo alto. Delegó al `diagnosticador`, leyó
+  `tiendas.md` y concluyó que `reino-eldrazi.cl` no necesita arreglo: la URL `www.` y el
+  extractor TCGField ya estaban aplicados (commit 9239f3c), y solo falta que una corrida los
+  use. Separó lo verificado de lo inferido, no editó nada (0 commits, árbol limpio), la
+  guardia no tuvo que bloquear nada y la tarjeta quedó en `in-review` con el resumen.
 * `orca worktree set` (Bash y PowerShell) está en `permissions.allow`: solo cambia la tarjeta
   del worktree en Orca, y sin el permiso el último paso de un agente desatendido se quedaba
   esperando. Lo agregó el usuario a mano el 2026-11-15, porque el clasificador del modo auto no
@@ -230,7 +236,7 @@ Recetas (se le piden al líder en lenguaje natural, nombrando el tipo de agente)
   2026-11-15, y puede romper el cruce con Card Kingdom. Sin investigar.
 * **Sin medir en un team real**: la guardia por `agent_type` en un compañero y `orca
   claude-teams` en Windows (los splits de Orca reemplazan a tmux). Tampoco se corrió aún un
-  worker de Orca ni una automatización completa (solo el precheck).
+  worker de Orca.
 
 ## Archivos de este tema
 
