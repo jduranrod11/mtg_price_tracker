@@ -144,3 +144,11 @@ def test_escriba_solo_edita_las_reglas(produccion: Path) -> None:
     assert guardia.modo_escriba(_edicion(produccion / "CLAUDE.md")) is None
     assert guardia.modo_escriba(_edicion(produccion / "src" / "pipeline.py"))
     assert guardia.modo_escriba(_edicion(produccion / ".claude" / "settings.json"))
+
+
+def test_escriba_en_bash_solo_prueba_las_reglas_y_lee_git(produccion: Path) -> None:
+    assert guardia.modo_escriba(_comando("uv run pytest -q tests/test_reglas_claude.py", produccion)) is None
+    assert guardia.modo_escriba(_comando("git diff master -- .claude/rules", produccion)) is None
+    assert guardia.modo_escriba(_comando("uv run pytest -q", produccion))
+    assert guardia.modo_escriba(_comando("git commit -am x", produccion))
+    assert guardia.modo_escriba(_comando("uv run pytest -q tests/test_reglas_claude.py; rm x", produccion))

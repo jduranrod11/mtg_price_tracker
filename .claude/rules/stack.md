@@ -55,6 +55,9 @@ Declaradas en `.claude/settings.json` con alcance de proyecto (2026-11-14):
   `new_text` solo ve Edit). Se prueban con el motor del propio plugin antes de dejarlas.
 * Skills: las del proyecto (`consultar-base`, `diagnosticar-corrida`) y dos copiadas de
   `obra/superpowers` (MIT; cada una trae su `ORIGEN.md` con el commit y los cambios).
+* Los hookify avisan o bloquean por patrón de texto; las guardias que necesitan mirar el estado
+  (corrida viva, worktree o producción) son hooks propios en `.claude/hooks/`, junto con los
+  subagentes y Orca: `agentes.md`.
 
 Las dependencias declaradas en `pyproject.toml` deben coincidir con lo que realmente se importa:
 si agregas un import, decláralo; si eliminas el último uso de un paquete, sácalo.

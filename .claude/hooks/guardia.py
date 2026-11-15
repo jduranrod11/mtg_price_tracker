@@ -15,7 +15,8 @@ Modos (primer argumento), ver `.claude/rules/agentes.md`:
   escriben en la base con una corrida viva.
 * `verificador` -- el subagente verificador-tiendas: Bash solo para las consolas
   de consulta (`buscar_carta`, `sondear_set`) y las skills de solo lectura.
-* `escriba` -- el subagente escriba-reglas: solo edita `.claude/rules/*.md` y `CLAUDE.md`.
+* `escriba` -- el subagente escriba-reglas: solo edita `.claude/rules/*.md` y `CLAUDE.md`,
+  y en Bash solo corre la prueba de las reglas y git de lectura.
 
 La liveness de una corrida sale de `src/db/ejecuciones.py` (Reglas de Negocio #8),
 no de una copia: si el cerrojo cambia, la guardia cambia con él.
@@ -49,6 +50,10 @@ PERMITIDOS_VERIFICADOR = (
 RE_METACARACTERES = re.compile(r"[;&|<>`]|\$\(")
 
 PERMITIDOS_ESCRIBA = (re.compile(r"^\.claude/rules/[^/]+\.md$"), re.compile(r"^CLAUDE\.md$"))
+PERMITIDOS_ESCRIBA_COMANDO = (
+    re.compile(r"^uv run pytest( -q)? tests[\\/]test_reglas_claude\.py(\s|$)"),
+    re.compile(r"^git (status|log|diff|show)(\s|$)"),
+)
 
 
 # --- Dónde está uno --------------------------------------------------------------
@@ -185,6 +190,14 @@ def modo_verificador(evento: dict) -> Optional[str]:
 
 def modo_escriba(evento: dict) -> Optional[str]:
     entrada = evento.get("tool_input") or {}
+    if evento.get("tool_name") in ("Bash", "PowerShell"):
+        comando = (entrada.get("command") or "").strip().replace("2>&1", "")
+        if RE_METACARACTERES.search(comando) or not any(p.match(comando) for p in PERMITIDOS_ESCRIBA_COMANDO):
+            return (
+                "Bloqueado: escriba-reglas solo corre `uv run pytest -q tests/test_reglas_claude.py` "
+                f"y git status/log/diff/show. Comando rechazado: {comando[:200]}"
+            )
+        return None
     ruta = entrada.get("file_path") or entrada.get("notebook_path") or ""
     archivo = Path(ruta)
     if not archivo.is_absolute():

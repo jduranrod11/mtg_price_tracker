@@ -67,7 +67,7 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 | `src/runner.py`, `src/progreso.py`, `src/programacion.py`, `src/consola_corrida.py` | Subprocesos, avance del tablero, tarea diaria y su ventana |
 | `src/utils/` | `parsers.py` (atributos del título), `tokens.py`, `logger.py`, `energia.py` (no suspender en corrida) |
 | `scripts/`, `migrations/`, `tests/` | Las consolas de *Comandos*, Alembic (dueño del esquema) y pruebas |
-| `.claude/rules/`, `.claude/skills/` | Reglas: el detalle de cada tema (decisiones, mediciones, deuda; índice abajo). Skills: `consultar-base`, `diagnosticar-corrida` (con script, solo lectura), `systematic-debugging`, `verification-before-completion`. Plugins y reglas de hookify: `stack.md` |
+| `.claude/` | Reglas (`rules/`: el detalle de cada tema, índice abajo). Skills: `consultar-base`, `diagnosticar-corrida` (con script, solo lectura), `systematic-debugging`, `verification-before-completion`. Subagentes (`agents/`: `diagnosticador`, `verificador-tiendas`, `revisor-reglas`, `escriba-reglas`) y guardias (`hooks/`): `agentes.md`. Plugins y hookify: `stack.md` |
 | Fuera de git, por máquina | `ck_clearance.txt`, `telegram.env`, `gmail.env`, `cloudflare.env`, `respaldo.env`, `chats_whatsapp/`, `respaldos/` |
 
 ## Dónde está el detalle
