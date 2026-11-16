@@ -92,6 +92,18 @@ propio coincide con Commander Salt en 6 de 7.
   (nombres y cantidades; edición e idioma no lo cambian, como pidió el usuario), las
   estadísticas por comandante y bracket. Sin red, lo último; espera 10 minutos entre intentos.
 
+## La vista del mazo (rehecha el 2026-11-16)
+
+El usuario vio un hueco enorme: el bracket era una tercera columna angosta que se alargaba
+con las razones de Commander Salt. Ahora la carta del comandante va **fija a la izquierda**
+(acompaña al bajar, con la proporción de una carta reservada mientras carga) y todo lo demás
+en una columna ancha. El bracket es una **escala de 1 a 5** con un marcador animado por fuente
+(Commander Salt en su valor continuo, el declarado de Moxfield hueco si difiere) y **cuatro
+fichas** que hacen de pestañas: el detalle de una fuente a la vez, a todo el ancho. Las
+animaciones respetan `prefers-reduced-motion`. **La imagen del comandante es su impresión
+exacta**: `/api/imagen` acepta `id`, `numero` e `idioma` y los consulta antes que nombre y
+set (el de "k'rrik irl" es la SLD #1204 en phyrexiano y salía la #2732 en inglés).
+
 ## Roles, curva y colores
 
 * **Roles contra los mazos del mismo comandante en el bracket estimado** (idea del usuario):

@@ -59,7 +59,15 @@ export function usarResolverImagen(resolver: ResolverImagen | null) {
   resolverImagen = resolver
 }
 
-export function urlImagen(carta: string, edicion?: string | null, version: 'small' | 'normal' = 'normal'): string {
+/** La impresión exacta de una carta (la de un mazo): su id de Scryfall, o número e idioma. */
+export interface ImpresionImagen {
+  id?: string | null
+  numero?: string | null
+  idioma?: string | null
+}
+
+export function urlImagen(carta: string, edicion?: string | null, version: 'small' | 'normal' = 'normal',
+                          impresion?: ImpresionImagen | null): string {
   if (resolverImagen) return resolverImagen(carta, edicion, version)
-  return `/api/imagen${construirConsulta({ carta, edicion, version })}`
+  return `/api/imagen${construirConsulta({ carta, edicion, version, id: impresion?.id, numero: impresion?.numero, idioma: impresion?.idioma })}`
 }

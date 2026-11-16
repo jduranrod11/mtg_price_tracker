@@ -12,7 +12,7 @@ import { urlImagen } from '../api/cliente'
 import {
   useAnalisisMazo, useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo,
 } from '../api/consultas'
-import { AnalisisDelMazo, ColumnaBracket } from '../componentes/AnalisisMazo'
+import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
 import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../api/tipos'
 import { Identidad } from '../componentes/Mana'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
@@ -100,7 +100,8 @@ export function Mazos() {
           <Link key={m.id} to={`/mazos/${m.id}`} className="block">
             <Tarjeta className="flex gap-3 p-3 transition hover:border-acento">
               {m.comandantes[0]
-                ? <img src={urlImagen(m.comandantes[0], null, 'small')} alt="" className="h-28 w-20 shrink-0 rounded-md object-cover" loading="lazy" />
+                ? <img src={urlImagen(m.comandantes[0], m.imagen_comandante?.edicion, 'small', m.imagen_comandante)} alt=""
+                       className="h-28 w-20 shrink-0 rounded-md object-cover" loading="lazy" />
                 : <div className="flex h-28 w-20 shrink-0 items-center justify-center rounded-md bg-superficie-2"><Layers className="size-6 text-tenue" /></div>}
               <div className="min-w-0 space-y-1.5">
                 <p className="truncate font-medium" title={m.nombre}>{m.nombre}</p>
@@ -328,61 +329,74 @@ export function Mazo() {
         <ArrowLeft className="size-4" /> Mazos
       </Link>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)_minmax(0,16rem)]">
-        <div>
+      {/* La carta fija a la izquierda (acompaña al bajar) y todo lo demás en una columna ancha:
+          antes el bracket era una tercera columna angosta que dejaba un hueco enorme al lado. */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
+        <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
           {comandante
-            ? <img src={urlImagen(comandante.carta_nombre, comandante.set_code, 'normal')} alt={comandante.carta_nombre}
-                   className="w-full rounded-xl shadow-lg" />
+            ? <img src={urlImagen(comandante.carta_nombre, comandante.set_code, 'normal',
+                                  { id: comandante.scryfall_id, numero: comandante.numero, idioma: comandante.idioma })}
+                   alt={comandante.carta_nombre}
+                   // La proporción de una carta reserva el espacio: mientras carga, nada salta.
+                   className="aspect-[488/680] w-full rounded-xl bg-superficie-2 object-cover shadow-lg transition duration-300 hover:-translate-y-1 hover:shadow-xl" />
             : <Tarjeta className="flex aspect-[5/7] items-center justify-center"><Layers className="size-10 text-tenue" /></Tarjeta>}
-        </div>
-
-        <div className="space-y-4">
-          <div>
-            <h1 className="text-xl font-semibold">{mazo.nombre}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-suave">
-              {mazo.dueno} · {!mazo.sin_lista && <Identidad colores={mazo.identidad} />} <EstadoMazo mazo={mazo} />
-              {mazo.fuente_url && (
-                <a href={mazo.fuente_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-acento hover:underline">
-                  fuente <ExternalLink className="size-3.5" />
-                </a>
-              )}
-            </div>
-          </div>
-          {mazo.sin_lista ? (
-            <Aviso tono="info" titulo="Este mazo no tiene su lista completa">
-              Es de antes de que el sistema guardara el mazo entero. Tráela desde su fuente.
-            </Aviso>
-          ) : (
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-              {/* Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso. */}
-              <Kpi etiqueta="Para completarlo" valor={mazo.tasa ? clp(costo.total_clp) : '—'}
-                   detalle={!mazo.tasa ? 'sin tasa de cambio registrada'
-                     : costo.referencia_clp ? `${clp(costo.local_clp)} en tiendas · ${clp(costo.referencia_clp)} referencia CK`
-                     : 'precios de tiendas chilenas'} />
-              <Kpi etiqueta="Le faltan" valor={entero(mazo.faltan)} detalle={`de ${entero(mazo.distintas)} cartas (sin básicas)`} />
-              <Kpi etiqueta="Cartas" valor={entero(mazo.cartas)} detalle="comandante y mazo principal" />
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-2"><Reimportar mazo={mazo} /></div>
-          <Armado mazo={mazo} />
-          {costo.pedidos.length > 0 && (
-            <p className="text-sm text-suave">
-              Pedidos: {costo.pedidos.map((p) => `${p.Tienda} ${clp(p.Total_CLP)}`).join(' · ')}
+          {comandante?.set_code && (
+            <p className="text-center text-xs text-tenue">
+              {comandante.set_code.toUpperCase()} #{comandante.numero}{comandante.idioma && comandante.idioma !== 'en' ? ` · ${comandante.idioma}` : ''}
+              {comandante.acabado !== 'nonfoil' ? ` · ${comandante.acabado}` : ''}
             </p>
           )}
-        </div>
+        </aside>
 
-        {mazo.sin_lista ? (
-          <Tarjeta className="space-y-2 p-4">
-            <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> Bracket</h2>
-            <p className="text-sm text-suave">Trae la lista completa del mazo para analizarlo.</p>
-          </Tarjeta>
-        ) : (
-          <ColumnaBracket analisis={analisis.data} cargando={analisis.isLoading} error={analisis.error} />
-        )}
+        <div className="min-w-0 space-y-5">
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-xl font-semibold">{mazo.nombre}</h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-suave">
+                {mazo.dueno} · {!mazo.sin_lista && <Identidad colores={mazo.identidad} />} <EstadoMazo mazo={mazo} />
+                {mazo.fuente_url && (
+                  <a href={mazo.fuente_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-acento hover:underline">
+                    fuente <ExternalLink className="size-3.5" />
+                  </a>
+                )}
+              </div>
+            </div>
+            {mazo.sin_lista ? (
+              <Aviso tono="info" titulo="Este mazo no tiene su lista completa">
+                Es de antes de que el sistema guardara el mazo entero. Tráela desde su fuente.
+              </Aviso>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+                {/* Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso. */}
+                <Kpi etiqueta="Para completarlo" valor={mazo.tasa ? clp(costo.total_clp) : '—'}
+                     detalle={!mazo.tasa ? 'sin tasa de cambio registrada'
+                       : costo.referencia_clp ? `${clp(costo.local_clp)} en tiendas · ${clp(costo.referencia_clp)} referencia CK`
+                       : 'precios de tiendas chilenas'} />
+                <Kpi etiqueta="Le faltan" valor={entero(mazo.faltan)} detalle={`de ${entero(mazo.distintas)} cartas (sin básicas)`} />
+                <Kpi etiqueta="Cartas" valor={entero(mazo.cartas)} detalle="comandante y mazo principal" />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2"><Reimportar mazo={mazo} /></div>
+            <Armado mazo={mazo} />
+            {costo.pedidos.length > 0 && (
+              <p className="text-sm text-suave">
+                Pedidos: {costo.pedidos.map((p) => `${p.Tienda} ${clp(p.Total_CLP)}`).join(' · ')}
+              </p>
+            )}
+          </div>
+
+          {mazo.sin_lista ? (
+            <Tarjeta className="space-y-2 p-4">
+              <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> Bracket</h2>
+              <p className="text-sm text-suave">Trae la lista completa del mazo para analizarlo.</p>
+            </Tarjeta>
+          ) : (
+            <PanelBracket analisis={analisis.data} cargando={analisis.isLoading} error={analisis.error} />
+          )}
+          {analisis.data && <div className="animate-aparecer"><AnalisisDelMazo analisis={analisis.data} /></div>}
+        </div>
       </div>
 
-      {analisis.data && <AnalisisDelMazo analisis={analisis.data} />}
       {!mazo.sin_lista && <ListaDelMazo mazoId={mazo.id} entradas={mazo.entradas} />}
     </div>
   )

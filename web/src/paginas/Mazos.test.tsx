@@ -9,7 +9,8 @@ import { Mazo, Mazos } from './Mazos'
 const RESUMEN: ResumenMazo = {
   id: 7, nombre: 'Priest of the Haunted Edge', dueno: 'Pepe', activo: true,
   fuente_url: 'https://moxfield.com/decks/J66hAYatT3yGS_koIQXXEw', armado: null,
-  comandantes: ['Ghost of Ramirez DePietro'], identidad: 'W', cartas: 35, distintas: 6, faltan: 2, sin_lista: false,
+  comandantes: ['Ghost of Ramirez DePietro'],
+  imagen_comandante: { id: '0f5a1a4b-7d2e-4c9c-9b5e-3f1c2d4e5a6b', edicion: 'clb', numero: '71', idioma: 'en' }, identidad: 'W', cartas: 35, distintas: 6, faltan: 2, sin_lista: false,
 }
 const VIEJO: ResumenMazo = {
   ...RESUMEN, id: 3, nombre: 'Sheoldred, the Apocalypse', comandantes: [], identidad: 'B', cartas: 0, distintas: 0,
@@ -197,12 +198,20 @@ describe('Mazos', () => {
   it('el bracket muestra cada fuente con sus razones, aunque no coincidan', async () => {
     servidor()
     enMazo()
-    expect(await screen.findByText('Upgraded')).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: /3 Upgraded/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Estimado propio/ }))
     expect(screen.getByText(/en el 3% de las partidas simuladas/)).toBeInTheDocument()
     expect(screen.getByText('Spicy')).toBeInTheDocument()
-    expect(screen.getByText('El dueño lo declaró 3.')).toBeInTheDocument()
-    expect(screen.getByText(/3,44 en su escala continua · poder 6,2 de 10 · Control \/ Combo/)).toBeInTheDocument()
+    expect(screen.getByText('declarado 3')).toBeInTheDocument()
+    // Cada fuente muestra su detalle al elegir su ficha, de a una.
+    expect(screen.queryByText('Add tutors:')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Commander Salt/ }))
+    expect(screen.getByText(/3,44 en su escala continua\) · poder 6,2 de 10 · Control \/ Combo/)).toBeInTheDocument()
     expect(screen.getByText('Add tutors:')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Moxfield/ }))
+    expect(screen.getByText(/el dueño lo declaró 3/)).toBeInTheDocument()
+    // La escala pone cada fuente en su lugar, Commander Salt en su valor continuo.
+    expect(screen.getByRole('img', { name: 'Propio 3, Salt 3,4363, Moxfield 3' })).toBeInTheDocument()
     // Los roles contra los Atraxa de su bracket, y los combos con qué tan seguido se arman.
     expect(screen.getByText(/2.535 mazos de Atraxa/)).toBeInTheDocument()
     expect(screen.getByText('alto')).toBeInTheDocument()
@@ -214,7 +223,7 @@ describe('Mazos', () => {
   it('la curva se separa por color, tipo o permanentes y muestra las cartas de cada segmento', async () => {
     servidor()
     enMazo()
-    await screen.findByText('Upgraded')
+    await screen.findByRole('tab', { name: /3 Upgraded/ })
     // Por color: Sol Ring e Isochron son incoloros, Kitchen Finks y Atraxa multicolores.
     fireEvent.mouseEnter(screen.getByRole('button', { name: '2 · Incoloro: 1' }))
     expect(screen.getByText('Isochron Scepter')).toBeInTheDocument()
@@ -226,5 +235,14 @@ describe('Mazos', () => {
     expect(screen.getByRole('button', { name: '3 · Criatura: 1' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Ver tabla' }))
     expect(screen.getByRole('columnheader', { name: 'Artefacto' })).toBeInTheDocument()
+  })
+
+  it('la imagen del comandante pide su impresión exacta', async () => {
+    servidor()
+    renderizar(<Mazos />)
+    await screen.findByText('Priest of the Haunted Edge')
+    const imagen = document.querySelector('img[src*="Ghost"]')!
+    expect(imagen.getAttribute('src')).toContain('id=0f5a1a4b-7d2e-4c9c-9b5e-3f1c2d4e5a6b')
+    expect(imagen.getAttribute('src')).toContain('numero=71')
   })
 })

@@ -63,6 +63,7 @@ def _resumen(mazo: Mazo, entradas: list, tiene: set) -> Dict:
     sin_basicas = [e for e in jugadas if not es_tierra_basica(e.carta_nombre)]
     faltan = [e for e in sin_basicas if (mazo.dueno, e.carta_nombre) not in tiene]
     comandantes = [e.carta_nombre for e in jugadas if e.seccion == "comandante"]
+    primero = next((e for e in jugadas if e.seccion == "comandante"), None)
     return {
         "id": mazo.id,
         "nombre": mazo.nombre,
@@ -71,6 +72,9 @@ def _resumen(mazo: Mazo, entradas: list, tiene: set) -> Dict:
         "fuente_url": mazo.fuente_url,
         "armado": mazo.armado_utc,
         "comandantes": comandantes,
+        # La impresión exacta del primer comandante, para su imagen (la SLD en phyrexiano, no otra).
+        "imagen_comandante": None if primero is None else {
+            "id": primero.scryfall_id, "edicion": primero.set_code, "numero": primero.numero, "idioma": primero.idioma},
         "cartas": sum(e.cantidad for e in jugadas),
         "distintas": len(sin_basicas),
         "faltan": len(faltan),

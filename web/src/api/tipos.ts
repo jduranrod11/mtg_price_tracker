@@ -630,6 +630,8 @@ export interface ResumenMazo {
   /** Cuándo se marcó como armado; null es "en diseño". */
   armado: string | null
   comandantes: string[]
+  /** La impresión exacta del primer comandante, para su imagen. */
+  imagen_comandante: { id: string | null; edicion: string | null; numero: string | null; idioma: string | null } | null
   /** WUBRG de los comandantes, según el catálogo; null es "no se sabe" (sin catálogo o sin comandante). */
   identidad: string | null
   cartas: number

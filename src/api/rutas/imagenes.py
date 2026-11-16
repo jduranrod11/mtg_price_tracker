@@ -55,8 +55,9 @@ _ultimo_pedido = [0.0]
 _resueltas: Optional[Dict[str, Tuple[float, str]]] = None
 
 
-def _clave(carta: str, edicion: Optional[str], version: str) -> str:
-    return f"{carta}|{edicion or ''}|{version}"
+def _clave(carta: str, edicion: Optional[str], version: str, impresion: Optional[str] = None) -> str:
+    # Sin impresión, la clave de siempre: el caché que ya existe sigue sirviendo.
+    return f"{carta}|{edicion or ''}|{version}" + (f"|{impresion}" if impresion else "")
 
 
 def _cargar() -> Dict[str, Tuple[float, str]]:
@@ -109,8 +110,13 @@ def _url_por_nombre(carta: str, version: str) -> str:
     )
 
 
-def _consultas(carta: str, edicion: Optional[str]) -> List[str]:
+def _consultas(carta: str, edicion: Optional[str], scryfall_id: Optional[str] = None,
+               numero: Optional[str] = None, idioma: Optional[str] = None) -> List[str]:
     """Búsquedas a intentar, de la más precisa a la más general.
+
+    Con la impresión exacta (la carta de un mazo: su `scryfall_id`, o set, número e idioma)
+    va primero: el comandante de "k'rrik irl" es la SLD #1204 en phyrexiano, y por nombre y
+    set Scryfall devolvía otra de Secret Lair (la #2732 en inglés).
 
     Un token o emblema no lo encuentra `named?exact=` (la wishlist lo guarda
     como "Bird Token" y Scryfall lo llama "Bird", con `t:token`), así que se
@@ -118,6 +124,12 @@ def _consultas(carta: str, edicion: Optional[str]) -> List[str]:
     """
     base = "https://api.scryfall.com/cards/search?q="
     consultas = []
+    if scryfall_id:
+        consultas.append(f"https://api.scryfall.com/cards/{urllib.parse.quote(scryfall_id)}")
+    if edicion and numero:
+        sufijo = f"/{urllib.parse.quote(idioma)}" if idioma and idioma != "en" else ""
+        consultas.append(f"https://api.scryfall.com/cards/{urllib.parse.quote(edicion.lower())}/"
+                         f"{urllib.parse.quote(numero)}{sufijo}")
     if es_token(carta):
         if carta.lower().endswith(" emblem"):
             nombre, tipo = carta, "emblem"
@@ -133,13 +145,14 @@ def _consultas(carta: str, edicion: Optional[str]) -> List[str]:
     return consultas
 
 
-def resolver_imagen(carta: str, edicion: Optional[str], version: str = "normal") -> Tuple[str, bool]:
+def resolver_imagen(carta: str, edicion: Optional[str], version: str = "normal", scryfall_id: Optional[str] = None,
+                    numero: Optional[str] = None, idioma: Optional[str] = None) -> Tuple[str, bool]:
     """(URL de la imagen, si es definitiva). La impresión de la tienda si Scryfall la encuentra.
 
     No es definitiva cuando Scryfall no respondió: se devuelve el respaldo por
     nombre y no se guarda, para volver a intentarlo la próxima vez.
     """
-    for url in _consultas(carta, edicion):
+    for url in _consultas(carta, edicion, scryfall_id, numero, idioma):
         try:
             datos = _pedir(url)
         except requests.RequestException as e:
@@ -154,20 +167,22 @@ def resolver_imagen(carta: str, edicion: Optional[str], version: str = "normal")
     return _url_por_nombre(carta, version), True
 
 
-def url_imagen(carta: str, edicion: Optional[str] = None, version: str = "normal") -> str:
+def url_imagen(carta: str, edicion: Optional[str] = None, version: str = "normal", scryfall_id: Optional[str] = None,
+               numero: Optional[str] = None, idioma: Optional[str] = None) -> str:
     """URL de la imagen en el CDN de Scryfall, del caché en disco o resuelta ahora.
 
     La usa también la foto para el móvil (`src/movil.py`), que no tiene este
     servidor detrás y necesita las URLs ya resueltas.
     """
-    clave = _clave(carta, edicion, version)
+    impresion = "|".join(x or "" for x in (scryfall_id, numero, idioma)) if (scryfall_id or numero) else None
+    clave = _clave(carta, edicion, version, impresion)
     ahora = time.time()
     with _lock_cache:
         guardada = _cargar().get(clave)
     if guardada is not None and ahora - guardada[0] <= SEGUNDOS_CACHE:
         url = guardada[1]
     else:
-        url, definitiva = resolver_imagen(carta, edicion, version)
+        url, definitiva = resolver_imagen(carta, edicion, version, scryfall_id, numero, idioma)
         if definitiva:
             with _lock_cache:
                 resueltas = _cargar()
@@ -181,7 +196,10 @@ def imagen(
     carta: str,
     edicion: Optional[str] = None,
     version: str = Query("normal", pattern="^(small|normal|large|art_crop)$"),
+    id: Optional[str] = Query(None, pattern="^[0-9a-f-]{36}$", description="scryfall_id de la impresión exacta"),
+    numero: Optional[str] = Query(None, max_length=20),
+    idioma: Optional[str] = Query(None, pattern="^[a-z]{2,3}$"),
 ) -> RedirectResponse:
-    url = url_imagen(carta, edicion, version)
+    url = url_imagen(carta, edicion, version, id, numero, idioma)
     # El navegador también la recuerda: la misma carta no vuelve a pasar por acá.
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=86400"})

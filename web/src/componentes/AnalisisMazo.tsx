@@ -4,7 +4,7 @@
 // colores y combos. El cálculo vive en `src/analytics/`; acá solo se muestra.
 
 import { ExternalLink, Shield } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import type { AnalisisMazo as Analisis, CartaCurva, RolMazo, TextoSalt } from '../api/tipos'
 import { SimboloMana } from './Mana'
@@ -14,87 +14,169 @@ const TONO_ESTADO: Record<string, 'bueno' | 'medio' | 'malo'> = { ok: 'bueno', b
 const porcentaje = (p: number | undefined): string => `${Math.round((p ?? 0) * 100)}%`
 const decimal = (n: number | null, digitos = 1): string => (n === null ? '—' : n.toFixed(digitos).replace('.', ','))
 
-function Fuente({ titulo, valor, detalle, enlace, children }: {
-  titulo: string; valor: string; detalle?: string; enlace?: string | null; children?: React.ReactNode
-}) {
+// --- El bracket: una escala con cada fuente y fichas que muestran el detalle de a una --------
+// Antes era una columna angosta que se alargaba con las razones de Commander Salt y dejaba
+// un hueco enorme al lado (lo vio el usuario el 2026-11-16).
+
+type FuenteBracket = 'propio' | 'salt' | 'moxfield' | 'spellbook'
+const NOMBRES_BRACKET = ['Exhibition', 'Core', 'Upgraded', 'Optimized', 'cEDH']
+
+interface Marcador { clave: string; nombre: string; valor: number; color: string; hueco?: boolean }
+
+function EscalaBracket({ marcadores }: { marcadores: Marcador[] }) {
+  // Los marcadores entran desde la izquierda: se ve el movimiento hacia su lugar.
+  const [listo, setListo] = useState(false)
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setListo(true))
+    return () => cancelAnimationFrame(id)
+  }, [])
+  const posicion = (v: number) => `${((Math.min(Math.max(v, 1), 5) - 1) / 4) * 100}%`
   return (
-    <div className="border-t border-borde pt-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm text-suave">
-          {enlace ? <a href={enlace} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
-            {titulo} <ExternalLink className="size-3" /></a> : titulo}
-        </span>
-        <span className="font-medium">{valor}</span>
+    <div className="px-4 pt-1 pb-2" role="img"
+         aria-label={marcadores.map((m) => `${m.nombre} ${String(m.valor).replace('.', ',')}`).join(', ')}>
+      <div className="relative h-12">
+        <div className="absolute top-7 right-0 left-0 h-1.5 rounded-full bg-superficie-2" />
+        {[1, 2, 3, 4, 5].map((n) => (
+          <div key={n} className="absolute top-6 h-3.5 w-px bg-borde" style={{ left: posicion(n) }} />
+        ))}
+        {marcadores.map((m, i) => (
+          <div key={m.clave} className="sin-movimiento-reducido absolute top-0 -translate-x-1/2 transition-[left] duration-700 ease-out"
+               style={{ left: listo ? posicion(m.valor) : '0%', transitionDelay: `${i * 90}ms` }}
+               title={`${m.nombre}: ${String(m.valor).replace('.', ',')}`}>
+            <span className="mb-0.5 block text-center text-[10px] whitespace-nowrap text-suave">{m.nombre}</span>
+            <span className="mx-auto block size-3.5 rounded-full border-2"
+                  style={{ borderColor: m.color, background: m.hueco ? 'var(--superficie)' : m.color }} />
+          </div>
+        ))}
       </div>
-      {detalle && <p className="text-xs text-tenue">{detalle}</p>}
-      {children}
+      <div className="relative h-4 text-[10px] text-tenue">
+        {NOMBRES_BRACKET.map((nombre, i) => (
+          <span key={nombre} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: posicion(i + 1) }}>
+            {i + 1} {nombre}
+          </span>
+        ))}
+      </div>
     </div>
   )
 }
 
-export function ColumnaBracket({ analisis, cargando, error }: { analisis?: Analisis; cargando: boolean; error?: Error | null }) {
+function FichaFuente({ activa, titulo, valor, detalle, alElegir }: {
+  activa: boolean; titulo: string; valor: string; detalle?: string; alElegir: () => void
+}) {
   return (
-    <Tarjeta className="space-y-3 p-4">
-      <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> Bracket</h2>
-      {cargando && <Cargando texto="Consultando Commander Spellbook y Commander Salt…" />}
-      {error && <p className="text-sm text-malo">{error.message}</p>}
-      {analisis && <Fuentes analisis={analisis} />}
-    </Tarjeta>
+    <button type="button" role="tab" aria-selected={activa} onClick={alElegir}
+            className={`rounded-lg border px-3 py-2 text-left transition hover:-translate-y-0.5 hover:shadow-sm ${
+              activa ? 'border-acento bg-acento-suave' : 'border-borde bg-superficie'}`}>
+      <span className="block text-xs text-suave">{titulo}</span>
+      <span className="block text-xl font-semibold">{valor}</span>
+      {detalle && <span className="block truncate text-xs text-tenue" title={detalle}>{detalle}</span>}
+    </button>
   )
 }
 
 function ListaSalt({ titulo, textos }: { titulo: string; textos: TextoSalt[] }) {
   if (textos.length === 0) return null
   return (
-    <div className="mt-1">
+    <div>
       <p className="text-xs font-medium text-suave">{titulo}</p>
-      <ul className="list-disc space-y-0.5 pl-4 text-xs text-tenue">
+      <ul className="mt-0.5 space-y-0.5 text-xs text-tenue">
         {textos.map((t) => <li key={t.id ?? t.titulo}><span className="text-suave">{t.titulo}:</span> {t.por_que}</li>)}
       </ul>
     </div>
   )
 }
 
-function Fuentes({ analisis }: { analisis: Analisis }) {
+export function PanelBracket({ analisis, cargando, error }: { analisis?: Analisis; cargando: boolean; error?: Error | null }) {
+  const [fuente, setFuente] = useState<FuenteBracket>('propio')
+  return (
+    <Tarjeta className="space-y-3 p-4">
+      <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> Bracket</h2>
+      {cargando && <Cargando texto="Consultando Commander Spellbook y Commander Salt…" />}
+      {error && <p className="text-sm text-malo">{error.message}</p>}
+      {analisis && <ContenidoBracket analisis={analisis} fuente={fuente} setFuente={setFuente} />}
+    </Tarjeta>
+  )
+}
+
+function ContenidoBracket({ analisis, fuente, setFuente }: {
+  analisis: Analisis; fuente: FuenteBracket; setFuente: (f: FuenteBracket) => void
+}) {
   const { bracket, fuentes } = analisis
   const sb = fuentes.spellbook
   const mx = fuentes.moxfield
   const cs = fuentes.commander_salt
+  const marcadores: Marcador[] = [
+    { clave: 'propio', nombre: 'Propio', valor: bracket.bracket, color: 'var(--serie-1)' },
+    ...(cs?.bracket_continuo != null ? [{ clave: 'salt', nombre: 'Salt', valor: cs.bracket_continuo, color: 'var(--serie-2)' }] : []),
+    ...(mx.estimado ? [{ clave: 'mox', nombre: 'Moxfield', valor: mx.estimado, color: 'var(--serie-3)' }] : []),
+    ...(mx.declarado && mx.declarado !== mx.estimado
+      ? [{ clave: 'decl', nombre: 'Declarado', valor: mx.declarado, color: 'var(--serie-3)', hueco: true }] : []),
+  ]
   return (
-    <div className="space-y-2">
-      <div>
-        <p className="text-sm text-suave">Estimado propio</p>
-        <p className="text-3xl font-semibold">{bracket.bracket} <span className="text-base font-normal">{bracket.nombre}</span></p>
-        <ul className="mt-1 space-y-1 text-xs">
-          {bracket.razones.map((r) => (
-            <li key={r.motivo} className="flex gap-1.5"><Insignia>{r.bracket}</Insignia><span className="text-suave">{r.motivo}</span></li>
-          ))}
-        </ul>
-        {bracket.nota && <p className="mt-1 text-xs text-tenue">{bracket.nota}</p>}
-        <p className="mt-1 text-xs text-tenue">Reglas de Wizards, versión {bracket.version}.</p>
+    <div className="space-y-3">
+      <EscalaBracket marcadores={marcadores} />
+      <div role="tablist" aria-label="Fuentes del bracket" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+        <FichaFuente activa={fuente === 'propio'} alElegir={() => setFuente('propio')} titulo="Estimado propio"
+                     valor={`${bracket.bracket} ${bracket.nombre}`} detalle={`${bracket.razones.length} razón(es)`} />
+        <FichaFuente activa={fuente === 'salt'} alElegir={() => setFuente('salt')} titulo="Commander Salt"
+                     valor={cs?.bracket ? String(cs.bracket) : '—'}
+                     detalle={cs ? `${decimal(cs.bracket_continuo, 2)} · poder ${decimal(cs.poder)}` : 'sin lectura'} />
+        <FichaFuente activa={fuente === 'moxfield'} alElegir={() => setFuente('moxfield')} titulo="Moxfield"
+                     valor={mx.estimado ? String(mx.estimado) : '—'} detalle={mx.declarado ? `declarado ${mx.declarado}` : undefined} />
+        <FichaFuente activa={fuente === 'spellbook'} alElegir={() => setFuente('spellbook')} titulo="Commander Spellbook"
+                     valor={sb ? sb.nombre : '—'} detalle={sb ? `${sb.combos} combo(s)` : 'no respondió'} />
       </div>
-      <Fuente titulo="Commander Salt" enlace={cs?.enlace ?? 'https://commandersalt.com'}
-              valor={cs?.bracket ? String(cs.bracket) : '—'}
-              detalle={cs ? `${decimal(cs.bracket_continuo, 2)} en su escala continua · poder ${decimal(cs.poder)} de 10`
-                + (cs.arquetipo ? ` · ${cs.arquetipo}` : '')
-                : 'Solo para mazos de Moxfield o Archidekt (o no respondió).'}>
-        {cs && (cs.razones.length > 0 || cs.subirlo.length > 0 || cs.resena) && (
-          <details className="mt-1">
-            <summary className="cursor-pointer text-xs text-acento">Sus razones</summary>
-            <ListaSalt titulo="Lo que lo sube" textos={cs.razones} />
-            <ListaSalt titulo="Qué lo llevaría más arriba" textos={cs.subirlo} />
-            <ListaSalt titulo="Qué lo bajaría" textos={cs.bajarlo} />
-            {cs.resena && <p className="mt-1 text-xs text-tenue italic">“{cs.resena}”</p>}
-          </details>
+      {/* La clave reinicia la animación al cambiar de ficha. */}
+      <div key={fuente} role="tabpanel" className="animate-aparecer rounded-lg bg-superficie-2 p-3 text-xs">
+        {fuente === 'propio' && (
+          <div className="space-y-1.5">
+            <ul className="space-y-1">
+              {bracket.razones.map((r) => (
+                <li key={r.motivo} className="flex gap-1.5"><Insignia>{r.bracket}</Insignia><span className="text-suave">{r.motivo}</span></li>
+              ))}
+            </ul>
+            {bracket.nota && <p className="text-tenue">{bracket.nota}</p>}
+            <p className="text-tenue">Reglas de Wizards, versión {bracket.version}.</p>
+          </div>
         )}
-      </Fuente>
-      <Fuente titulo="Moxfield" enlace={mx.url}
-              valor={mx.estimado ? String(mx.estimado) : '—'}
-              detalle={!mx.url ? 'Solo para mazos importados de Moxfield.'
-                : [mx.declarado ? `El dueño lo declaró ${mx.declarado}.` : '',
-                   !mx.estimado && !mx.declarado ? 'Vuelve a importar el mazo para traer su bracket.' : ''].join(' ').trim() || undefined} />
-      <Fuente titulo="Commander Spellbook" valor={sb ? sb.nombre : '—'}
-              detalle={sb ? `Escala propia. ${sb.combos} combo(s), ${sb.game_changers.length} Game Changer(s).` : 'No respondió.'} />
+        {fuente === 'salt' && (cs ? (
+          <div className="space-y-2">
+            <p className="text-suave">
+              Bracket {cs.bracket} ({decimal(cs.bracket_continuo, 2)} en su escala continua) · poder {decimal(cs.poder)} de 10
+              {cs.arquetipo ? ` · ${cs.arquetipo}` : ''}
+              {cs.enlace && (
+                <> · <a href={cs.enlace} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-acento hover:underline">
+                  ver en su sitio <ExternalLink className="size-3" /></a></>
+              )}
+            </p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <ListaSalt titulo="Lo que lo sube" textos={cs.razones} />
+              <div className="space-y-2">
+                <ListaSalt titulo="Qué lo llevaría más arriba" textos={cs.subirlo} />
+                <ListaSalt titulo="Qué lo bajaría" textos={cs.bajarlo} />
+              </div>
+            </div>
+            {cs.resena && <p className="text-tenue italic">“{cs.resena}”</p>}
+          </div>
+        ) : <p className="text-suave">Commander Salt lee solo mazos de Moxfield o Archidekt; para este no hay lectura (o no respondió).</p>)}
+        {fuente === 'moxfield' && (
+          <p className="text-suave">
+            {!mx.url ? 'Solo para mazos importados de Moxfield.'
+              : mx.estimado || mx.declarado
+                ? <>El estimado de Moxfield es {mx.estimado ?? '—'}{mx.declarado ? `; el dueño lo declaró ${mx.declarado}` : ''}.{' '}
+                    <a href={mx.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-acento hover:underline">
+                      ver el mazo <ExternalLink className="size-3" /></a></>
+                : 'Vuelve a importar el mazo para traer su bracket.'}
+          </p>
+        )}
+        {fuente === 'spellbook' && (
+          <p className="text-suave">
+            {sb ? `Commander Spellbook usa una escala propia (Exhibition, Core, Oddball, Powerful, Spicy, Ruthless): lo lee "${sb.nombre}". `
+              + `Encontró ${sb.combos} combo(s) y ${sb.game_changers.length} Game Changer(s); los combos están abajo, en el análisis.`
+              : 'Commander Spellbook no respondió.'}
+          </p>
+        )}
+      </div>
     </div>
   )
 }
@@ -222,7 +304,7 @@ function Curva({ analisis }: { analisis: Analisis }) {
             <div key={c.valor} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
               <span className="text-xs text-tenue">{c.total || ''}</span>
               {/* De arriba hacia abajo: el último segmento queda en la base. 2px de separación entre segmentos. */}
-              <div className="flex w-full flex-col-reverse gap-[2px]" style={{ height: `${(c.total / maximo) * 100}px` }}>
+              <div className="flex w-full flex-col-reverse gap-[2px] transition-[height] duration-500 ease-out" style={{ height: `${(c.total / maximo) * 100}px` }}>
                 {c.segmentos.map((g, i) => (
                   <button key={g.serie.clave} type="button"
                           aria-label={`${etiqueta(c.valor)} · ${g.serie.nombre}: ${g.cuenta}`}

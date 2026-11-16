@@ -113,3 +113,14 @@ body {
 .cifra {
   font-variant-numeric: tabular-nums;
 }
+
+/* Aparición suave (paneles que cambian, como las fichas del bracket). */
+@keyframes aparecer {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-aparecer { animation: aparecer 0.25s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .animate-aparecer { animation: none; }
+  .sin-movimiento-reducido { transition: none !important; }
+}

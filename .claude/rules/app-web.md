@@ -23,6 +23,8 @@ paths:
    ~10 pedidos/s, que una tabla de 150 cartas pidiendo desde el navegador superaría. Van en fila
    con `PAUSA_ENTRE_PEDIDOS` (0,1 s) y quedan en `cache_imagenes.json` 30 días; una respuesta de
    respaldo por falla de red no se guarda.
+   La carta de un mazo pide su impresión exacta (`id`, `numero`, `idioma`), que va primero en
+   las búsquedas (`analisis-mazos.md`).
 
 6. **Escrituras desde la app web:** *Ajustes* (y el «No es esta» del detalle de una carta, los
    veredictos de *Buscar carta*) escriben **solo** a través de los helpers de `src/db/`
