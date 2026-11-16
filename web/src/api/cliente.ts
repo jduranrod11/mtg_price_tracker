@@ -66,8 +66,9 @@ export interface ImpresionImagen {
   idioma?: string | null
 }
 
-export function urlImagen(carta: string, edicion?: string | null, version: 'small' | 'normal' = 'normal',
+export function urlImagen(carta: string, edicion?: string | null, version: 'small' | 'normal' | 'art_crop' = 'normal',
                           impresion?: ImpresionImagen | null): string {
-  if (resolverImagen) return resolverImagen(carta, edicion, version)
+  // El móvil resuelve solo carta chica y normal desde su foto; el recorte del arte va siempre al servidor.
+  if (resolverImagen && version !== 'art_crop') return resolverImagen(carta, edicion, version)
   return `/api/imagen${construirConsulta({ carta, edicion, version, id: impresion?.id, numero: impresion?.numero, idioma: impresion?.idioma })}`
 }

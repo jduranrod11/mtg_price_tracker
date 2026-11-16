@@ -22,8 +22,9 @@ paths:
 * **App web:** `FastAPI` + `uvicorn` (API JSON sobre `src/analytics`) y un front en `web/` con
   **React + TypeScript + Vite**, `@tanstack/react-query` (caché y sondeo), `react-router-dom`,
   **Tailwind CSS v4** (tokens de color en `web/src/index.css`, tema claro y oscuro) y
-  `lucide-react` (íconos) y `@fontsource/cinzel` (solo el nombre de la barra, empaquetada: la app no
-  depende de internet). Los gráficos son SVG propios (`GraficoLineas.tsx`), sin librería.
+  `lucide-react` (íconos) y las fuentes empaquetadas (la app no depende de internet):
+  `@fontsource/cinzel` (solo el nombre de la barra), `@fontsource/spectral` (títulos) e
+  `@fontsource/ibm-plex-sans` (todo lo demás), solo el subconjunto latino (ver *Diseño* en `app-web.md`). Los gráficos son SVG propios (`GraficoLineas.tsx`), sin librería.
   Compilar el front pide Node.js; servirlo no (lo sirve la misma app de Python).
 * **Publicación al móvil:** `wrangler` (devDependency de `web/`) **solo** para subir la foto a
   un Worker de Cloudflare desde `src/movil.py`. Pide Node.js en la máquina que corre la corrida.

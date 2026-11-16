@@ -21,7 +21,10 @@ const SIMBOLOS: Record<string, { src: string; nombre: string }> = {
 export function SimboloMana({ color, tamano = 'size-5' }: { color: string; tamano?: string }) {
   const simbolo = SIMBOLOS[color]
   if (!simbolo) return <span className="text-xs">{color}</span>
-  return <img src={simbolo.src} alt={simbolo.nombre} title={simbolo.nombre} className={`${tamano} inline-block`} />
+  // La sombra corrida abajo a la izquierda es la de los símbolos en Scryfall: sin ella, los
+  // círculos claros (blanco, negro, incoloro) se pierden sobre el fondo claro.
+  return <img src={simbolo.src} alt={simbolo.nombre} title={simbolo.nombre}
+              className={`${tamano} inline-block rounded-full shadow-[-1px_1px_0_rgba(0,0,0,0.8)]`} />
 }
 
 /** La identidad de color en WUBRG; "" es incolora (el símbolo C) y null, que no se sabe. */

@@ -128,6 +128,34 @@ historial tarda ~2 s.
   (`--serie-1..8`) validada para daltonismo en claro y oscuro. Tres colores del modo claro quedan
   bajo 3:1 de contraste, por eso los gráficos nunca van sin leyenda ni tabla.
 
+## Diseño (2026-11-16)
+
+El usuario pidió refrescar la experiencia con la skill `frontend-design` (plugin oficial). Lo
+que se decidió, para que los cambios siguientes partan de aquí y no de un rediseño genérico:
+
+* **Paleta "dorso de carta"** (`web/src/index.css`): los neutros tiran al café del dorso de una
+  carta de Magic, el acento es el azul de su óvalo y el latón del logo (`--marca`) queda para
+  la marca. Antes: gris azulado con turquesa, el tablero oscuro de cualquier producto. Los
+  colores de estado y la paleta de los gráficos (`--serie-N`) **no cambiaron**: son
+  información. Validada contra las superficies nuevas: la paleta de los gráficos pasa igual que
+  antes (en claro, las mismas tres bajo 3:1); el texto tenue sube de 3,9 a 4,2:1 en oscuro y de
+  3,1 a 3,9:1 en claro.
+* **Tipografía**: Spectral 600 para `h1`/`h2` y los nombres de mazos (`font-titulo`), una serif
+  de pantalla que recuerda al texto de reglas; IBM Plex Sans para todo lo demás, por sus cifras
+  tabulares. La app decía "Inter" pero nunca la cargó: caía a Segoe UI. Cinzel sigue solo en
+  el nombre de la barra.
+* **Un solo elemento llamativo por página.** En el mazo, el arte del comandante (`art_crop` de
+  `/api/imagen`, la impresión exacta) detrás de la cabecera, apagado (`--opacidad-arte`) y
+  fundido hacia abajo y hacia la izquierda, donde van el título y las cifras (encima de la
+  ilustración se leían mal). Las cifras van en una fila con filetes, sin cajas. El resto de la
+  página no cambia de estructura.
+* **Los símbolos de maná llevan la sombra de Scryfall** (abajo a la izquierda): los círculos
+  claros se perdían sobre el fondo claro.
+* **Se verifica mirando**, no solo con pruebas: capturas en oscuro, claro y a 390 px de ancho
+  (Playwright desde fuera del repo, o el navegador de Orca) contra el servidor de
+  desarrollo del worktree (`npx vite --port 5181`, que pasa `/api` a producción y solo lee).
+  El corte de la carta bajo la barra (2026-11-16) no lo habría visto ninguna prueba.
+
 ## Archivos de este tema
 
 | Ruta | Rol |
@@ -141,4 +169,5 @@ historial tarda ~2 s.
 | `marca/` | Logo: el medallón (`medallon.svg`, y `medallon-1024.png` para la foto del bot). El sello chico es `web/public/sello.svg` |
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
 | `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta, también por impresión exacta |
+| `web/src/index.css` | Diseño: los tokens de color (claro y oscuro), las fuentes y el arte de la cabecera del mazo |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |

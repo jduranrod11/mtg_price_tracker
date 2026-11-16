@@ -18,7 +18,6 @@ import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../
 import { Identidad } from '../componentes/Mana'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { clp, entero, hace } from '../lib/formato'
-import { Kpi } from './Comprar'
 
 const SECCIONES: Record<string, string> = {
   comandante: 'Comandante', mainboard: 'Mazo principal', sideboard: 'Sideboard', considerando: 'Considerando',
@@ -31,6 +30,21 @@ function EstadoMazo({ mazo }: { mazo: ResumenMazo }) {
   return mazo.armado
     ? <Insignia tono="bueno" title={`Armado ${hace(mazo.armado)}`}>armado</Insignia>
     : <Insignia>en diseño</Insignia>
+}
+
+/** Las cifras del mazo en una fila y sin cajas, separadas por un filete: se leen de corrido. */
+function Cifras({ items }: { items: { etiqueta: string; valor: string; detalle: string }[] }) {
+  return (
+    <dl className="grid grid-cols-3 divide-x divide-borde sm:flex">
+      {items.map((c) => (
+        <div key={c.etiqueta} className="min-w-0 px-3 first:pl-0 sm:px-6">
+          <dt className="text-xs text-suave">{c.etiqueta}</dt>
+          <dd className="cifra text-xl font-semibold sm:text-2xl">{c.valor}</dd>
+          <dd className="cifra truncate text-xs text-tenue sm:max-w-64" title={c.detalle}>{c.detalle}</dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 function Reimportar({ mazo }: { mazo: ResumenMazo }) {
@@ -105,7 +119,7 @@ export function Mazos() {
                        className="h-28 w-20 shrink-0 rounded-md object-cover" loading="lazy" />
                 : <div className="flex h-28 w-20 shrink-0 items-center justify-center rounded-md bg-superficie-2"><Layers className="size-6 text-tenue" /></div>}
               <div className="min-w-0 space-y-1.5">
-                <p className="truncate font-medium" title={m.nombre}>{m.nombre}</p>
+                <p className="truncate font-titulo text-lg leading-snug font-semibold" title={m.nombre}>{m.nombre}</p>
                 <p className="text-sm text-suave">{m.dueno}</p>
                 <div className="flex flex-wrap items-center gap-2">
                   {/* Sin su lista no se sabe el comandante: «Incoloro» sería falso. */}
@@ -325,7 +339,16 @@ export function Mazo() {
   const comandante = mazo.entradas.find((e) => e.seccion === 'comandante')
   const costo = mazo.costo
   return (
-    <div className="space-y-5">
+    <div className="relative isolate space-y-5">
+      {/* El arte del comandante detrás de la cabecera, apagado y fundido con el fondo: cada mazo
+          se reconoce de un vistazo, y es lo único decorativo de la página. */}
+      {comandante && (
+        <div aria-hidden className="pointer-events-none absolute -top-5 right-0 left-[28%] -z-10 h-[30rem] overflow-hidden">
+          <img src={urlImagen(comandante.carta_nombre, comandante.set_code, 'art_crop',
+                              { id: comandante.scryfall_id, numero: comandante.numero, idioma: comandante.idioma })}
+               alt="" className="arte-portada size-full object-cover object-[center_25%]" />
+        </div>
+      )}
       <Link to="/mazos" className="inline-flex items-center gap-1 text-sm text-suave hover:text-texto">
         <ArrowLeft className="size-4" /> Mazos
       </Link>
@@ -335,7 +358,7 @@ export function Mazo() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
         {/* top-20 deja pasar el encabezado fijo de la app (como Comprar y Buscar): con top-4 la
             parte de arriba de la carta quedaba tapada al bajar. */}
-        <aside className="space-y-3 lg:sticky lg:top-20 lg:self-start">
+        <aside className="mx-auto w-full max-w-60 space-y-3 lg:sticky lg:top-20 lg:max-w-none lg:self-start">
           {comandante
             ? <img src={urlImagen(comandante.carta_nombre, comandante.set_code, 'normal',
                                   { id: comandante.scryfall_id, numero: comandante.numero, idioma: comandante.idioma })}
@@ -354,7 +377,7 @@ export function Mazo() {
         <div className="min-w-0 space-y-5">
           <div className="space-y-4">
             <div>
-              <h1 className="text-xl font-semibold">{mazo.nombre}</h1>
+              <h1 className="sombra-titulo text-3xl leading-tight font-semibold sm:text-4xl">{mazo.nombre}</h1>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-suave">
                 {mazo.dueno} · {!mazo.sin_lista && <Identidad colores={mazo.identidad} />} <EstadoMazo mazo={mazo} />
                 {mazo.fuente_url && (
@@ -369,15 +392,15 @@ export function Mazo() {
                 Es de antes de que el sistema guardara el mazo entero. Tráela desde su fuente.
               </Aviso>
             ) : (
-              <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-                {/* Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso. */}
-                <Kpi etiqueta="Para completarlo" valor={mazo.tasa ? clp(costo.total_clp) : '—'}
-                     detalle={!mazo.tasa ? 'sin tasa de cambio registrada'
-                       : costo.referencia_clp ? `${clp(costo.local_clp)} en tiendas · ${clp(costo.referencia_clp)} referencia CK`
-                       : 'precios de tiendas chilenas'} />
-                <Kpi etiqueta="Le faltan" valor={entero(mazo.faltan)} detalle={`de ${entero(mazo.distintas)} cartas (sin básicas)`} />
-                <Kpi etiqueta="Cartas" valor={entero(mazo.cartas)} detalle="comandante y mazo principal" />
-              </div>
+              <Cifras items={[
+                // Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso.
+                { etiqueta: 'Para completarlo', valor: mazo.tasa ? clp(costo.total_clp) : '—',
+                  detalle: !mazo.tasa ? 'sin tasa de cambio registrada'
+                    : costo.referencia_clp ? `${clp(costo.local_clp)} en tiendas · ${clp(costo.referencia_clp)} referencia CK`
+                    : 'precios de tiendas chilenas' },
+                { etiqueta: 'Le faltan', valor: entero(mazo.faltan), detalle: `de ${entero(mazo.distintas)} cartas (sin básicas)` },
+                { etiqueta: 'Cartas', valor: entero(mazo.cartas), detalle: 'comandante y mazo principal' },
+              ]} />
             )}
             <div className="flex flex-wrap items-center gap-2"><Reimportar mazo={mazo} /></div>
             <Armado mazo={mazo} />

@@ -9,18 +9,24 @@
  * Tokens de color. Se definen como variables y se redefinen para el tema
  * oscuro, así los componentes usan un solo nombre (`bg-superficie`) y no un
  * par `bg-white dark:bg-zinc-900` repetido en cada lugar.
+ *
+ * Paleta "dorso de carta" (2026-11-16): los neutros tiran al café del dorso de
+ * una carta de Magic, el acento es el azul de su óvalo y el latón del logo
+ * queda para la marca. Antes era el gris azulado con turquesa de cualquier
+ * tablero. Los colores de estado (bueno, medio, malo) y la paleta de los
+ * gráficos no cambian de tono: son información, no decoración.
  */
 :root {
-  --fondo: #f4f5f7;
-  --superficie: #ffffff;
-  --superficie-2: #f8f9fb;
-  --borde: #e3e6eb;
-  --texto: #15181d;
-  --suave: #5d6673;
-  --tenue: #8b939f;
-  --acento: #0f766e;
+  --fondo: #efede9;
+  --superficie: #fdfcfa;
+  --superficie-2: #f5f2ed;
+  --borde: #e0dad1;
+  --texto: #1d1a16;
+  --suave: #5e564b;
+  --tenue: #877e71;
+  --acento: #1f4f9c;
   --acento-texto: #ffffff;
-  --acento-suave: #e6f4f2;
+  --acento-suave: #e6edf8;
   --bueno: #15803d;
   --bueno-suave: #e8f6ed;
   --medio: #b45309;
@@ -40,28 +46,30 @@
   --serie-6: #008300;
   --serie-7: #4a3aa7;
   --serie-8: #e34948;
+  /* Cuánto se ve el arte del comandante detrás de la cabecera del mazo. */
+  --opacidad-arte: 0.28;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --fondo: #0e1014;
-    --superficie: #161a20;
-    --superficie-2: #1b2028;
-    --borde: #272d37;
-    --texto: #e9ecf1;
-    --suave: #a1aab6;
-    --tenue: #6f7884;
-    --acento: #2dd4bf;
-    --acento-texto: #04201d;
-    --acento-suave: #0f2a28;
+    --fondo: #14110e;
+    --superficie: #1c1814;
+    --superficie-2: #241f1a;
+    --borde: #352e26;
+    --texto: #eee7dc;
+    --suave: #b4a897;
+    --tenue: #85796b;
+    --acento: #82a9e2;
+    --acento-texto: #0e1a2c;
+    --acento-suave: #1c2533;
     --bueno: #4ade80;
-    --bueno-suave: #11261a;
+    --bueno-suave: #15251a;
     --medio: #fbbf24;
-    --medio-suave: #2a2110;
+    --medio-suave: #2b2211;
     --malo: #f87171;
-    --malo-suave: #2c1515;
-    --info-suave: #131f33;
+    --malo-suave: #2e1715;
+    --info-suave: #1a2231;
     --info: #93b4fb;
     --marca: #d4a85a;
     --serie-1: #3987e5;
@@ -72,6 +80,7 @@
     --serie-6: #008300;
     --serie-7: #9085e9;
     --serie-8: #e66767;
+    --opacidad-arte: 0.4;
     color-scheme: dark;
   }
 }
@@ -97,7 +106,12 @@
   --color-info-suave: var(--info-suave);
   --color-marca: var(--marca);
   --font-marca: "Cinzel", Georgia, serif;
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Spectral para los títulos y los nombres de mazos: una serif de lectura en
+     pantalla que recuerda al texto de reglas de las cartas. IBM Plex Sans para
+     todo lo demás: tiene cifras tabulares de verdad (los precios se alinean).
+     Antes decía "Inter", pero nunca se cargó: caía a Segoe UI. */
+  --font-titulo: "Spectral", Georgia, serif;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 html, body {
@@ -106,12 +120,36 @@ html, body {
 }
 
 body {
-  font-feature-settings: "tnum" 1, "cv11" 1;
+  font-feature-settings: "tnum" 1;
   -webkit-font-smoothing: antialiased;
+}
+
+@layer base {
+  h1, h2 {
+    font-family: var(--font-titulo);
+    letter-spacing: -0.005em;
+  }
 }
 
 .cifra {
   font-variant-numeric: tabular-nums;
+}
+
+/* El arte detrás de la cabecera del mazo: se funde hacia abajo y hacia los costados, así no
+   deja un borde duro en pantallas más anchas que el contenido, y se aparta del título y las cifras
+   de la izquierda, que sobre la ilustración se leían mal. */
+.arte-portada {
+  opacity: var(--opacidad-arte);
+  -webkit-mask-image: linear-gradient(to bottom, #000 20%, transparent 95%),
+    linear-gradient(to right, transparent, #000 40%, #000 92%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to bottom, #000 20%, transparent 95%),
+    linear-gradient(to right, transparent, #000 40%, #000 92%, transparent);
+  mask-composite: intersect;
+}
+/* El título sobre el arte: un halo del color del fondo lo separa de la ilustración. */
+.sombra-titulo {
+  text-shadow: 0 1px 2px var(--fondo), 0 0 18px var(--fondo);
 }
 
 /* Aparición suave (paneles que cambian, como las fichas del bracket). */
