@@ -8,6 +8,9 @@ paths:
   - "tests/test_constructor.py"
   - "tests/test_armar_mazo.py"
   - "tests/test_edhrec.py"
+  - "src/api/rutas/mazos.py"
+  - "tests/test_api_mazos.py"
+  - "web/src/paginas/Mazos*"
 ---
 
 # Constructor de Commander (F5)
@@ -83,8 +86,11 @@ escribe nada**: *Guardar como mazo* pasa la lista por el importador de listas pe
 
 * **Tierras fuera del modelo**: 36 (la plantilla). Las no básicas, **solo las que el dueño
   tiene**, las que más colores de la identidad dan primero (también las que los buscan: fetch),
-  hasta una parte que crece con los colores (40 % con uno, 85 % con cinco); el resto básicas
-  por los símbolos de los hechizos elegidos. Comprar tierras queda para después.
+  hasta una parte que crece con los colores (40 % con uno, 85 % con cinco); a igual color, las
+  que además tienen un rol (Cabal Coffers). **EDHREC no elige tierras**: no pasan por el
+  puntaje, así que la popularidad decidiría sola (la primera versión desempataba por EDHREC;
+  lo encontró `revisor-reglas`). El resto, básicas por los símbolos de los hechizos elegidos.
+  Lo que las tierras aportan a un rol se descuenta de su cuota. Comprar tierras, después.
 * **Los temas son los que nombra el comandante** (un mazo vacío no tiene densidad) y cada carta
   cuenta a lo más sus 2 temas de más peso. Con todos, Teysa Karlov con $60.000 se llenaba de
   cartas que nombran cuatro o cinco temas a la vez (The Measure of a Man...); una segunda
@@ -95,7 +101,14 @@ escribe nada**: *Guardar como mazo* pasa la lista por el importador de listas pe
 * **Curva**: al menos un cuarto de hechizos de valor 2 o menos y a lo más un octavo de 6 o
   más; si no alcanza, se arma sin curva y se dice.
 * **El tema de muertes** (`sacrificio y muertes`: "dies", "dying") lo destapó Teysa, que no
-  dice "sacrifice"; vale también para *mejorar*.
+  dice "sacrifice"; vale también para *mejorar*. Medido en los 7 mazos reales: no cambia nada
+  (solo k'rrik irl tenía el tema, y sigue en 0,62).
+* **Las pedidas** (*¿Falta alguna?*) se buscan sin mayúsculas y pesan +100 en el modelo (muy
+  preferidas, no obligatorias); las que no entran se dicen con su motivo (`fijas_fuera`: es
+  tierra o de otros colores, comandante de otro mazo, no la tienes sin presupuesto, Game
+  Changer sin cupo, o no cupo). Antes se descartaban sin aviso.
+* **El bracket estimado del resultado** sale con las reglas de la F4, sin combos (Spellbook
+  pide un mazo); se ve completo al guardarlo y abrirlo.
 * **Medido**: K'rrik con la colección de Pepe, 0,6 s, 100 cartas, 63 hechizos propios,
   muchos con alta inclusión en EDHREC (Reanimate 75 %, Necropotence 64 %); Atraxa, 0,9 s, 28
   no básicas propias; Teysa con presupuesto, 5,3 s (cotiza ~300), 23 de sus 63 hechizos en la
@@ -110,7 +123,7 @@ escribe nada**: *Guardar como mazo* pasa la lista por el importador de listas pe
   se filtran en lo que entra (una Armageddon que ya está no se obliga a salir). El puntaje no mide el poder de una carta (Karn, Oko) y el paquete de una estrategia
   sin tema declarado se lee como "no aporta"; las candidatas no incluyen tierras; los combos
   que una candidata completaría y su efecto en el bracket no se calculan todavía; armar desde
-  cero (99 cartas) y los pesos ajustables desde la app, pendientes.
+  cero quedó hecho (2026-11-16, abajo); los pesos ajustables desde la app, pendientes.
 * **EDHREC**: un fallo de red bloquea las consultas de todos los comandantes 10 minutos
   (`_ultimo_fallo` es uno solo, como en Commander Salt). Las cartas de dos caras se cruzan
   por nombre completo o primera cara; no se ha visto todavía cómo las nombra EDHREC (ni
@@ -119,7 +132,10 @@ escribe nada**: *Guardar como mazo* pasa la lista por el importador de listas pe
 * **Armar desde cero**: un solo comandante (los compañeros, después); las tierras solo de la
   colección (no se compran); la curva y la parte de no básicas son valores de partida, no
   medidos contra mazos ganadores; los pisos son la plantilla de The Command Zone (Commander
-  Salt pide el id interno de un mazo ya importado, que un mazo nuevo no tiene).
+  Salt pide el id interno de un mazo ya importado, que un mazo nuevo no tiene). El costo con
+  presupuesto se muestra con los pedidos reales y puede pasar el presupuesto (el modelo
+  reparte la entrega por carta): la interfaz lo avisa. La ruta con presupuesto no tiene prueba
+  de API (sí la lógica, en `test_armar_mazo.py`).
 
 ## Archivos de este tema
 

@@ -134,7 +134,7 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
   en pesos** para lo que haya que comprar. Modos: solo mi colección, colección + $X, y
   mejorar un mazo (propone cambios). Cada carta trae su porqué; determinista y auditable. Un
   modelo de lenguaje, si suma, después y solo para explicar el tema del mazo.
-* **F5, diseño propuesto (2026-11-16, para que el usuario lo apruebe; sin código todavía).**
+* **F5, diseño propuesto (2026-11-16; aprobado y hecho, ver `constructor.md`).**
   Decisiones tomadas en su ausencia, cada una revisable:
   - **Primero "mejorar un mazo", después "armar desde cero".** Con 7 mazos reales, el valor
     inmediato es proponer cambios (qué sacar, qué meter) con su porqué y su costo; armar 99

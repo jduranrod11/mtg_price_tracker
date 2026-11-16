@@ -1,4 +1,4 @@
-// Armar un mazo desde cero (F5 de `coleccion-mazos.md`, `armar_mazo.py`): se elige el
+// Armar un mazo desde cero (F5, `constructor.md`, `armar_mazo.py`): se elige el
 // comandante, de quién es la colección, si se compra algo y el bracket; el modelo propone las
 // 99 con su porqué. No escribe nada hasta "Guardar como mazo", que pasa la lista por el mismo
 // importador de Ajustes (queda en diseño y lo que falta entra a la wishlist).
@@ -42,7 +42,9 @@ function porTipo(hechizos: MazoArmadoNuevo['hechizos']) {
   return [...orden, 'Otro'].filter((t) => grupos.has(t)).map((t) => ({ nombre: nombres[t], cartas: grupos.get(t)! }))
 }
 
-function Resultado({ mazo, alPedir }: { mazo: MazoArmadoNuevo; alPedir: (nombre: string) => void }) {
+function Resultado({ mazo, alPedir, presupuesto }: {
+  mazo: MazoArmadoNuevo; alPedir: (nombre: string) => void; presupuesto: number | null
+}) {
   const [copiado, setCopiado] = useState(false)
   const [nombre, setNombre] = useState(`${mazo.comandantes[0]} (armado)`)
   const guardar = useGuardarMazoArmado()
@@ -66,10 +68,18 @@ function Resultado({ mazo, alPedir }: { mazo: MazoArmadoNuevo; alPedir: (nombre:
             <Identidad colores={mazo.identidad} />
             <Insignia>{mazo.cartas} cartas</Insignia>
             <Insignia tono="acento">bracket {mazo.bracket_objetivo}</Insignia>
+            {mazo.bracket_estimado && mazo.bracket_estimado.bracket !== mazo.bracket_objetivo && (
+              <Insignia tono="medio" title="Con las reglas de los brackets, sin combos (se ven al guardarlo)">
+                estimado {mazo.bracket_estimado.bracket} {mazo.bracket_estimado.nombre}
+              </Insignia>
+            )}
           </p>
           <p className="text-suave">
             {propias} de {mazo.hechizos.length} hechizos ya los tiene {mazo.dueno}
             {mazo.modo === 'presupuesto' && <> · comprar el resto cuesta <strong className="text-texto">{clp(mazo.costo_clp)}</strong></>}
+            {presupuesto !== null && mazo.costo_clp > presupuesto && (
+              <span className="text-medio"> (con la entrega de cada pedido pasa el presupuesto: el modelo la reparte por carta)</span>
+            )}
             {' · '}temas: {mazo.temas.map((t) => t.nombre).join(', ') || 'ninguno claro'}
           </p>
           {mazo.edhrec && (
@@ -81,6 +91,11 @@ function Resultado({ mazo, alPedir }: { mazo: MazoArmadoNuevo; alPedir: (nombre:
             </p>
           )}
           {mazo.sin_curva && <p className="text-xs text-medio">Con estas cartas no alcanzó para la curva (pocas baratas o muchas caras): se armó sin ella.</p>}
+          {mazo.fijas_fuera.length > 0 && (
+            <p className="text-xs text-medio">
+              No entraron: {mazo.fijas_fuera.map((f) => `${f.nombre} (${f.motivo})`).join('; ')}.
+            </p>
+          )}
           {mazo.game_changers_fuera.length > 0 && (
             <p className="text-xs text-tenue">Fuera por el tope de Game Changers: {mazo.game_changers_fuera.join(', ')}.</p>
           )}
@@ -232,7 +247,8 @@ export function ArmarMazo({ duenos, alCerrar }: { duenos: string[]; alCerrar: ()
       {armar.isPending && <p className="text-sm text-suave">Armando: unos segundos con tu colección, unos más con presupuesto (cotiza cada carta).</p>}
       {armar.error && <Aviso tono="malo" titulo="No se pudo armar">{armar.error.message}</Aviso>}
       {armar.data && !armar.isPending && (
-        <Resultado mazo={armar.data} alPedir={(n) => { const nuevas = [...new Set([...fijas, n])]; setFijas(nuevas); pedir(nuevas) }} />
+        <Resultado mazo={armar.data} presupuesto={modo === 'presupuesto' ? presupuesto : null}
+                   alPedir={(n) => { const nuevas = [...new Set([...fijas, n])]; setFijas(nuevas); pedir(nuevas) }} />
       )}
     </Tarjeta>
   )

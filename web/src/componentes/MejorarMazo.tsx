@@ -1,4 +1,4 @@
-// Mejorar un mazo (F5 de `.claude/rules/coleccion-mazos.md`): hasta N cambios con su porqué
+// Mejorar un mazo (F5, `.claude/rules/constructor.md`): hasta N cambios con su porqué
 // y su costo, sin popularidad en el puntaje. El modelo no ve el poder de una carta que no
 // toca los temas del mazo (Karn, Oko): por eso cada carta que propone sacar se puede
 // "mantener", y el modelo vuelve a proponer sin tocarla. No escribe nada.

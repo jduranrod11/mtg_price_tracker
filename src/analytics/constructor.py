@@ -1,5 +1,5 @@
 """Constructor de Commander, primer modo: **mejorar un mazo** (F5 de
-`.claude/rules/coleccion-mazos.md`, diseño aprobado por el usuario el 2026-11-16).
+`.claude/rules/constructor.md`; diseño aprobado por el usuario el 2026-11-16 en `coleccion-mazos.md`).
 
 Propone hasta N cambios (qué sale y qué entra) con su porqué y su costo:
 
@@ -38,7 +38,8 @@ TEMAS: Dict[str, Tuple[str, str]] = {
     "contadores": ("contadores +1/+1", r"\+1/\+1 counter|proliferate|counter on (it|target|each)"),
     "fichas": ("fichas", r"create (a|an|one|two|three|x|that many) .*token|tokens? you control"),
     # Con las muertes: Teysa Karlov ("if a creature dying causes a triggered ability...") no tocaba
-    # ningún tema y armar un mazo para ella salía sin su paquete (Zulaport, Blood Artist).
+    # ningún tema. Aun así, armar para ella deja fuera parte de su paquete (Zulaport, Blood
+    # Artist): el texto no las distingue de las genéricas (`constructor.md`).
     "sacrificio": ("sacrificio y muertes", r"sacrifice (a|an|another|two)|whenever [^.]*\bdies\b|"
                                            r"\bdying\b"),
     "cementerio": ("cementerio", r"from your graveyard|return target .* card from your graveyard|mill"),

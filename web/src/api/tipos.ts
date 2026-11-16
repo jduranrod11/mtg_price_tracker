@@ -811,6 +811,9 @@ export interface MazoArmadoNuevo {
   curva: number[]
   sin_curva: boolean
   game_changers_fuera: string[]
+  /** Las que pidió el usuario y no entraron, con su motivo. */
+  fijas_fuera: { nombre: string; motivo: string }[]
+  bracket_estimado?: { bracket: number; nombre: string }
   candidatas: number
   texto: string
   edhrec?: { mazos: number; bracket: number | null; enlace: string } | null

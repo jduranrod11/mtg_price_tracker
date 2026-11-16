@@ -46,7 +46,7 @@ def test_tierras_por_colores_que_dan_y_solo_las_propias() -> None:
     assert colores_que_da(marsh, "WB") == {"W", "B"}
     elegidas, _ = elegir_tierras([Candidata(godless, True), Candidata(marsh, True), Candidata(bog, True),
                                   Candidata(vault, True), Candidata(_ficha("Scrubland", "Land", produce="W,B"), False)],
-                                 "WB", 36, set(), None)
+                                 "WB", 36, None)
     nombres = [f.nombre for f in elegidas]
     # Las de dos colores antes que la de uno; la ajena a la identidad no; la que no se tiene, tampoco.
     assert nombres[:2] == ["Godless Shrine", "Marsh Flats"] and "Bojuka Bog" in nombres
@@ -98,3 +98,30 @@ def test_con_presupuesto_compra_lo_que_falta_dentro_del_tope() -> None:
     compradas = [h for h in mazo["hechizos"] if not h["propia"]]
     assert mazo["ok"] and len(mazo["hechizos"]) == 5 and len(compradas) == 2
     assert sum(h["precio_clp"] for h in compradas) <= 3500   # las dos más baratas: 1.000 + 2.000
+
+
+def test_una_pedida_que_no_puede_entrar_se_dice_y_el_nombre_no_distingue_mayusculas() -> None:
+    necro = _ficha("Necropotence", "Enchantment", 3, "{B}{B}{B}", "Skip your draw step.", "B", gc=True)
+    candidatas = [Candidata(_relleno(i), propia=True) for i in range(10)]
+    candidatas += [Candidata(necro, True), Candidata(ZULAPORT, True)]
+    r = RestriccionesArmado(tierras=93, tope_game_changers=0, pisos={}, promedios={},
+                            fijas={"zulaport cutthroat", "Necropotence", "Command Tower"})
+    mazo = armar([KRRIK], "B", candidatas, [], r)
+    assert "Zulaport Cutthroat" in {h["nombre"] for h in mazo["hechizos"]}
+    fuera = {f["nombre"]: f["motivo"] for f in mazo["fijas_fuera"]}
+    assert "Game Changer" in fuera["Necropotence"]
+    assert "las tierras se eligen aparte" in fuera["Command Tower"]
+
+
+def test_las_tierras_con_rol_descuentan_de_su_cuota() -> None:
+    """Cabal Coffers es ramp: con el piso de ramp en 1, ningún hechizo tiene que serlo."""
+    coffers = _ficha("Cabal Coffers", "Land", produce="B", texto="{2}, {T}: Add {B} for each Swamp you control.",
+                     etiquetas=("mana-producer",))
+    rocas = [Candidata(_ficha(f"Roca {i}", "Artifact", 1, "{1}", "{T}: Add {C}.", etiquetas=("mana-producer",)), True)
+             for i in range(3)]
+    candidatas = rocas + [Candidata(_relleno(10 + i, mv=1), True) for i in range(5)]
+    r = RestriccionesArmado(tierras=94, pisos={"ramp": 1.0}, promedios={"ramp": 1.0})
+    mazo = armar([KRRIK], "B", candidatas, [Candidata(coffers, True)], r)
+    assert mazo["ok"] and any(t["nombre"] == "Cabal Coffers" for t in mazo["tierras"])
+    # Las rocas no suman nada más allá del rol, que ya cubre la tierra: entran las de tema.
+    assert not any(h["nombre"].startswith("Roca") for h in mazo["hechizos"])

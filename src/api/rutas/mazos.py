@@ -7,7 +7,7 @@ La lógica vive en `src/coleccion.py` (armar), `src/analytics/costo_mazo.py` (el
 wishlist (encender, apagar, dueño, borrar) sigue en *Ajustes* (`ajustes.py`).
 """
 from dataclasses import asdict
-from typing import Dict, List, Optional, Tuple
+from typing import Annotated, Callable, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -115,7 +115,7 @@ class PedidoArmar(BaseModel):
     dueno: str = Field(min_length=1, max_length=100)
     bracket_objetivo: int = Field(default=3, ge=1, le=5)
     presupuesto_clp: Optional[float] = Field(default=None, gt=0)
-    fijas: List[str] = Field(default_factory=list, max_length=60)
+    fijas: List[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default_factory=list, max_length=60)
 
 
 @router.post("/armar")
@@ -165,11 +165,18 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
         resultado["costo_clp"], resultado["pedidos"] = costo["total_clp"], costo["pedidos"]
     resultado["edhrec"] = ({"mazos": resumen_edhrec["mazos"], "bracket": resumen_edhrec["bracket"],
                             "enlace": edhrec.enlace(resumen_edhrec)} if resumen_edhrec else None)
+    if resultado.get("ok"):
+        # El bracket estimado del resultado, con las reglas de la F4 (sin combos: Spellbook pide
+        # un mazo; se estima de nuevo al guardarlo y abrirlo).
+        nombres = {h["nombre"] for h in resultado["hechizos"]} | {t["nombre"] for t in resultado["tierras"] if not t["basica"]}
+        fichas = [comandante] + [candidata(c).ficha for c in [*hechizos, *tierras] if c.nombre in nombres]
+        estimado = analisis_mazo.estimar_bracket(fichas, None)
+        resultado["bracket_estimado"] = {"bracket": estimado["bracket"], "nombre": estimado["nombre"]}
     return valor_json({**resultado, "dueno": pedido.dueno, "identidad": identidad, "bracket_objetivo": pedido.bracket_objetivo,
                        "modo": "coleccion" if pedido.presupuesto_clp is None else "presupuesto"})
 
 
-def _tasadores(cache: CacheDatos, con_plata: bool) -> Tuple:
+def _tasadores(cache: CacheDatos, con_plata: bool) -> Tuple[Callable[[List[str]], dict], constructor.Tasador]:
     """`(pedido_de, tasar)`: el costo de comprar unas cartas (el mismo cálculo que "para
     completarlo": la oferta local que gana o Card Kingdom × tasa) y su precio por carta.
     Sin presupuesto no se lee nada: "solo mi colección" no compra."""

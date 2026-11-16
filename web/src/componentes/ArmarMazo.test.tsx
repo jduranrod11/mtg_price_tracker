@@ -18,7 +18,7 @@ const MAZO: MazoArmadoNuevo = {
   tierras: [{ nombre: 'Cabal Coffers', cantidad: 1, propia: true, basica: false, motivo: 'da B', edhrec: null },
             { nombre: 'Swamp', cantidad: 22, propia: true, basica: true, motivo: 'básica', edhrec: null }],
   cartas: 100, costo_clp: 0, roles: [{ rol: 'ramp', piso: 8, promedio: 10, cuenta: 11 }], curva: [3, 11, 16, 11, 10, 6, 2, 4],
-  sin_curva: false, game_changers_fuera: [], candidatas: 230, texto: "Commander\n1 K'rrik, Son of Yawgmoth\n\nDeck\n1 Necropotence",
+  sin_curva: false, game_changers_fuera: [], fijas_fuera: [], candidatas: 230, texto: "Commander\n1 K'rrik, Son of Yawgmoth\n\nDeck\n1 Necropotence",
   edhrec: { mazos: 1913, bracket: 4, enlace: 'https://edhrec.com/commanders/krrik-son-of-yawgmoth/optimized' },
 }
 

@@ -1,6 +1,6 @@
-"""F5, segundo modo: **armar un mazo desde cero** para un comandante (`coleccion-mazos.md`).
+"""F5, segundo modo: **armar un mazo desde cero** para un comandante (`constructor.md`).
 
-Las 99 (o 98 con compañero) salen de lo mismo que *mejorar un mazo* (`constructor.py`): el
+Las 99 (un solo comandante por ahora) salen de lo mismo que *mejorar un mazo* (`constructor.py`): el
 mismo puntaje sin popularidad (temas, roles, eficiencia, Game Changer), las mismas cuotas por
 rol con holgura, el tope de Game Changers y los filtros del bracket objetivo, y el presupuesto
 en pesos para lo que no se tiene. EDHREC, como en *mejorar*, solo **asegura candidatas** (las
@@ -77,7 +77,7 @@ class RestriccionesArmado:
     pisos: Dict[str, float] = field(default_factory=lambda: {r.clave: float(max(r.objetivo - r.margen, 0)) for r in PLANTILLA})
     promedios: Dict[str, float] = field(default_factory=lambda: {r.clave: float(r.objetivo) for r in PLANTILLA})
     tierras: int = OBJETIVO_TIERRAS[0]
-    fijas: Set[str] = field(default_factory=set)   # las que el usuario pide sí o sí
+    fijas: Set[str] = field(default_factory=set)   # las que pide el usuario: muy preferidas (las que no entran se dicen)
 
 
 def colores_que_da(tierra: Ficha, identidad: str) -> Set[str]:
@@ -86,18 +86,21 @@ def colores_que_da(tierra: Ficha, identidad: str) -> Set[str]:
     return (produce | _colores_que_busca(tierra.texto, identidad)) & set(identidad)
 
 
-def elegir_tierras(tierras: List[Candidata], identidad: str, total: int, sinergicas: Set[str],
+def elegir_tierras(tierras: List[Candidata], identidad: str, total: int,
                    tope_gc: Optional[int]) -> Tuple[List[Ficha], List[str]]:
-    """Las no básicas que el dueño tiene, las que más colores dan primero (y las de EDHREC antes
-    que las demás a igual color), hasta la parte que admiten los colores. Devuelve también
-    los Game Changers que dejó fuera por el tope."""
+    """Las no básicas que el dueño tiene, las que más colores dan primero y, a igual color, las
+    que además tienen un rol (Cabal Coffers, Bojuka Bog), hasta la parte que admiten los
+    colores. Devuelve también los Game Changers que dejó fuera por el tope.
+
+    EDHREC no entra acá: las tierras no pasan por el puntaje, así que la popularidad elegiría
+    sola (lo encontró `revisor-reglas`; decisión del usuario en `coleccion-mazos.md`)."""
     utiles = []
     for c in tierras:
         if not c.propia:
             continue
         da = colores_que_da(c.ficha, identidad)
-        if da or roles_de(c.ficha) or c.ficha.nombre in sinergicas:
-            utiles.append((-len(da), c.ficha.nombre not in sinergicas, c.ficha.nombre, c.ficha))
+        if da or roles_de(c.ficha):
+            utiles.append((-len(da), not roles_de(c.ficha), c.ficha.nombre, c.ficha))
     cupo = math.floor(total * PARTE_NO_BASICAS[min(len(identidad), 5)])
     elegidas, fuera = [], []
     gc = 0
@@ -139,7 +142,7 @@ def basicas(hechizos: List[Ficha], identidad: str, cuantas: int) -> Dict[str, in
 
 
 def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: RestriccionesArmado, n: int,
-              cupo_gc: Optional[int], con_curva: bool) -> Optional[List[int]]:
+              cupo_gc: Optional[int], con_curva: bool, ya: Optional[Dict[str, int]] = None) -> Optional[List[int]]:
     """El modelo de los hechizos: n de las elegibles, con roles, presupuesto, Game Changers y,
     si se pide, la curva. Devuelve los índices elegidos o None si no hay solución."""
     roles = list(r.pisos)
@@ -170,10 +173,10 @@ def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: Restriccio
         coef = [1.0 if rol in rs else 0.0 for (_, _, rs) in puntajes]
         h = np.zeros(2 * nr)
         h[i] = 1
-        fila(coef, h, r.pisos[rol], np.inf)
+        fila(coef, h, r.pisos[rol] - (ya or {}).get(rol, 0), np.inf)
         h = np.zeros(2 * nr)
         h[nr + i] = 1
-        fila(coef, h, r.promedios.get(rol, r.pisos[rol]), np.inf)
+        fila(coef, h, r.promedios.get(rol, r.pisos[rol]) - (ya or {}).get(rol, 0), np.inf)
     if r.presupuesto_clp is not None:
         fila([0.0 if c.propia else (c.precio_clp or 0.0) for c in elegibles], None, 0, r.presupuesto_clp)
     if cupo_gc is not None:
@@ -199,7 +202,7 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
     identidad y `tierras` las tierras; `tasar` como en `mejorar`."""
     excluidas = excluidas or set()
     no_basicas, gc_fuera = elegir_tierras([t for t in tierras if t.ficha.nombre not in excluidas], identidad, r.tierras,
-                                          aseguradas or set(), r.tope_game_changers)
+                                          r.tope_game_changers)
     gc_tierras = sum(1 for f in no_basicas if f.game_changer)
     cupo_gc = None if r.tope_game_changers is None else max(r.tope_game_changers - gc_tierras, 0)
     n = TAMANO - len(comandantes) - r.tierras
@@ -217,6 +220,23 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
             return False
         return r.admite_turnos_extra or ETIQUETA_TURNO_EXTRA not in f.etiquetas
 
+    # Las pedidas, con el nombre del catálogo (sin importar mayúsculas), y por qué no entra la que
+    # no puede: antes se descartaba sin aviso y la interfaz igual la mostraba como pedida.
+    por_nombre = {c.ficha.nombre.lower(): c for c in candidatas}
+    fijas, fijas_fuera = set(), []
+    for pedida in sorted(r.fijas):
+        c = por_nombre.get(pedida.strip().lower())
+        if c is None:
+            fijas_fuera.append({"nombre": pedida, "motivo": "no es un hechizo legal en estos colores (las tierras se eligen aparte)"})
+        elif not admitida(c):
+            motivo = ("es comandante de otro mazo" if c.ficha.nombre in excluidas
+                      else "no la tienes y no hay presupuesto" if not c.propia and r.presupuesto_clp is None
+                      else "es Game Changer y el bracket no admite más" if c.ficha.game_changer
+                      else "el bracket no la admite")
+            fijas_fuera.append({"nombre": c.ficha.nombre, "motivo": motivo})
+        else:
+            fijas.add(c.ficha.nombre)
+    r = RestriccionesArmado(**{**r.__dict__, "fijas": fijas})
     admitidas = [c for c in candidatas if admitida(c)]
     if r.presupuesto_clp is None and len(admitidas) < n:
         return {"ok": False, "temas": _temas_salida(temas_del_mazo(comandantes, comandantes)),
@@ -226,28 +246,33 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
     pesos = temas_del_mazo(comandantes, comandantes)
     elegidas: List[Candidata] = []
     sin_curva = False
-    for _ in range(1):
-        deficit = set(r.pisos)  # un mazo vacío no tiene nada: todos los roles faltan
-        grupo = preseleccionar(admitidas, pesos, deficit, maximo=max(300, 3 * n),
-                               aseguradas=(aseguradas or set()) | r.fijas, max_temas=MAX_TEMAS)
-        if tasar is not None:
-            faltan = [c.ficha.nombre for c in grupo if not c.propia and c.ficha.nombre not in precios]
-            if faltan:
-                precios.update(tasar(faltan))
-            for c in grupo:
-                dato = precios.get(c.ficha.nombre) or {}
-                if not c.propia and dato.get("precio_clp") is not None:
-                    c.precio_clp, c.origen_precio, c.tienda = dato["precio_clp"], dato.get("origen_precio", "local"), dato.get("tienda")
-        grupo = [c for c in grupo if c.propia or c.precio_clp is not None]
-        indices = _resolver(grupo, pesos, r, n, cupo_gc, con_curva=True)
-        if indices is None:
-            indices = _resolver(grupo, pesos, r, n, cupo_gc, con_curva=False)
-            sin_curva = indices is not None
-        if indices is None:
-            return {"ok": False, "temas": _temas_salida(pesos),
-                    "motivo": "No hay un mazo que cumpla todo con estas cartas: falta presupuesto o cartas en la colección "
-                              "para llegar a 100 con los topes del bracket."}
-        elegidas = [grupo[i] for i in indices]
+    deficit = set(r.pisos)  # un mazo vacío no tiene nada: todos los roles faltan
+    grupo = preseleccionar(admitidas, pesos, deficit, maximo=max(300, 3 * n),
+                           aseguradas=(aseguradas or set()) | r.fijas, max_temas=MAX_TEMAS)
+    if tasar is not None:
+        faltan = [c.ficha.nombre for c in grupo if not c.propia and c.ficha.nombre not in precios]
+        if faltan:
+            precios.update(tasar(faltan))
+        for c in grupo:
+            dato = precios.get(c.ficha.nombre) or {}
+            if not c.propia and dato.get("precio_clp") is not None:
+                c.precio_clp, c.origen_precio, c.tienda = dato["precio_clp"], dato.get("origen_precio", "local"), dato.get("tienda")
+    grupo = [c for c in grupo if c.propia or c.precio_clp is not None]
+    # Lo que ya aportan las tierras elegidas a cada rol (Cabal Coffers es ramp): no se pide de nuevo.
+    ya = {rol: sum(1 for f in no_basicas if rol in roles_de(f)) for rol in r.pisos}
+    indices = _resolver(grupo, pesos, r, n, cupo_gc, con_curva=True, ya=ya)
+    if indices is None:
+        indices = _resolver(grupo, pesos, r, n, cupo_gc, con_curva=False, ya=ya)
+        sin_curva = indices is not None
+    if indices is None:
+        return {"ok": False, "temas": _temas_salida(pesos),
+                "motivo": "No hay un mazo que cumpla todo con estas cartas: falta presupuesto o cartas en la colección "
+                          "para llegar a 100 con los topes del bracket."}
+    elegidas = [grupo[i] for i in indices]
+    # Una pedida admitida que igual no entró (el +100 es preferencia, no obligación): se dice.
+    elegidas_nombres = {c.ficha.nombre for c in elegidas}
+    fijas_fuera += [{"nombre": n_, "motivo": "no cupo con los topes del bracket o el presupuesto"}
+                    for n_ in sorted(r.fijas - elegidas_nombres)]
 
     hechizos = [c.ficha for c in elegidas]
     reparto = basicas(hechizos, identidad, r.tierras - len(no_basicas))
@@ -293,6 +318,7 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
         "curva": curva,
         "sin_curva": sin_curva,
         "game_changers_fuera": gc_fuera,
+        "fijas_fuera": fijas_fuera,
         "candidatas": len(admitidas),
         "texto": texto,
     }
