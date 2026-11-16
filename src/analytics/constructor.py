@@ -183,7 +183,10 @@ def preseleccionar(candidatas: List[Candidata], pesos: Dict[str, float], deficit
             valores.append((-valor, c.ficha.nombre, c))
     elegidas = [c for _, _, c in sorted(valores, key=lambda v: (v[0], v[1]))[:maximo]]
     ya = {c.ficha.nombre for c in elegidas}
-    extra = sorted((c for c in candidatas if c.ficha.nombre in (aseguradas or set()) and c.ficha.nombre not in ya),
+    # Por el nombre o por la primera cara: EDHREC puede nombrar así una carta de dos caras.
+    aseguradas = aseguradas or set()
+    extra = sorted((c for c in candidatas if c.ficha.nombre not in ya
+                    and (c.ficha.nombre in aseguradas or c.ficha.nombre.split(" // ")[0] in aseguradas)),
                    key=lambda c: c.ficha.nombre)
     return elegidas + extra
 

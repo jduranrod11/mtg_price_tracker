@@ -45,6 +45,16 @@ def test_dato_por_nombre_o_por_primera_cara_y_las_mas_sinergicas() -> None:
     assert "Carta Genérica" not in edhrec.mas_sinergicas(resumen)  # synergy negativa: no se asegura
 
 
+def test_sin_su_nombre_de_pagina_el_enlace_usa_el_calculado(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    respuesta = _respuesta()
+    del respuesta["container"]["json_dict"]["card"]["sanitized"]
+    monkeypatch.setattr(edhrec, "ARCHIVO_CACHE", tmp_path / "cache_edhrec.json")
+    monkeypatch.setattr(edhrec, "_ultimo_fallo", [float("-inf")])
+    monkeypatch.setattr(edhrec.requests, "get", lambda url, headers, timeout: _Respuesta(respuesta))
+    resumen = edhrec.consultar(["K'rrik, Son of Yawgmoth"], 4, ahora=1.0)
+    assert edhrec.enlace(resumen) == "https://edhrec.com/commanders/krrik-son-of-yawgmoth/optimized"
+
+
 def test_una_respuesta_sin_cartas_no_es_un_resumen() -> None:
     with pytest.raises(KeyError):
         edhrec.resumir({"container": {"json_dict": {"cardlists": []}}}, None)
@@ -61,12 +71,12 @@ class _Respuesta:
         return self._datos
 
 
-def test_consulta_con_cache_y_sin_red_devuelve_lo_guardado(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_consulta_con_cache_y_sin_red_devuelve_lo_guardado(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(edhrec, "ARCHIVO_CACHE", tmp_path / "cache_edhrec.json")
     monkeypatch.setattr(edhrec, "_ultimo_fallo", [float("-inf")])
     pedidas = []
 
-    def get(url, headers, timeout):
+    def get(url: str, headers: dict, timeout: int) -> _Respuesta:
         pedidas.append(url)
         return _Respuesta(_respuesta())
 
@@ -77,7 +87,7 @@ def test_consulta_con_cache_y_sin_red_devuelve_lo_guardado(tmp_path, monkeypatch
     assert edhrec.consultar(["K'rrik, Son of Yawgmoth"], 4, ahora=2000.0) == primero and len(pedidas) == 1
 
     # Vencido y sin red: lo último que se tenía, y no se reintenta enseguida.
-    def falla(url, headers, timeout):
+    def falla(url: str, headers: dict, timeout: int) -> _Respuesta:
         pedidas.append(url)
         raise requests.ConnectionError("sin red")
 

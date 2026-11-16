@@ -11,7 +11,9 @@ const MEJORA: MejoraMazo = {
   temas: [{ clave: 'color:B', nombre: 'hechizos negros', peso: 3 }, { clave: 'contadores', nombre: 'contadores +1/+1', peso: 3 }],
   entran: [{ nombre: "Liliana's Influence", puntaje: 5.5, roles: ['barridas', 'robo'], motivo: 'sinergia: contadores +1/+1, hechizos negros',
              propia: false, precio_clp: 1032, origen_precio: 'card_kingdom', tienda: null }],
-  salen: [{ nombre: 'Jet Medallion', puntaje: 0, roles: [], motivo: 'no toca ningún tema del mazo' }],
+  salen: [{ nombre: 'Jet Medallion', puntaje: 0, roles: [], motivo: 'no toca ningún tema del mazo',
+            edhrec: { inclusion: 0.8474, synergy: 0.2291, mazos: 1621 } }],
+  edhrec: { mazos: 1913, bracket: 4, enlace: 'https://edhrec.com/commanders/krrik-son-of-yawgmoth/optimized' },
   roles: [{ rol: 'robo', piso: 9.1, promedio: 10.2, antes: 9, despues: 10 }],
 }
 
@@ -35,6 +37,10 @@ describe('Mejorar un mazo', () => {
 
     expect(await screen.findByText("Liliana's Influence")).toBeInTheDocument()
     expect(screen.getByText('no toca ningún tema del mazo')).toBeInTheDocument()
+    // EDHREC a la vista: la carta que sale va en el 85 % de los mazos de K'rrik en el 4.
+    expect(screen.getByText(/EDHREC: en 85% de los mazos · sinergia \+23%/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '1.913 mazos en bracket 4' }))
+      .toHaveAttribute('href', 'https://edhrec.com/commanders/krrik-son-of-yawgmoth/optimized')
     expect(cuerpos(fetchFalso)[0]).toEqual({ cambios: 8, bracket_objetivo: 4, fijas: [], presupuesto_clp: 30000 })
   })
 

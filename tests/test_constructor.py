@@ -131,4 +131,26 @@ def test_edhrec_amplia_las_candidatas_pero_no_cambia_el_puntaje() -> None:
     con = preseleccionar(candidatas, pesos, set(), maximo=1, aseguradas={"Karn, the Great Creator"})
     assert [c.ficha.nombre for c in sin] == ["Gray Merchant of Asphodel"]
     assert [c.ficha.nombre for c in con] == ["Gray Merchant of Asphodel", "Karn, the Great Creator"]
-    assert puntaje(karn, pesos) == puntaje(karn, pesos)  # sin parámetro de EDHREC: no hay cómo sumarle
+    # Una de dos caras se asegura también por su primera cara (como puede nombrarla EDHREC).
+    tergrid = _ficha("Tergrid, God of Fright // Tergrid's Lantern", "Legendary Creature — God", 5, "{3}{B}{B}",
+                     "Menace", "B")
+    con_caras = preseleccionar(candidatas + [Candidata(tergrid, propia=True)], pesos, set(), maximo=1,
+                               aseguradas={"Tergrid, God of Fright"})
+    assert "Tergrid, God of Fright // Tergrid's Lantern" in [c.ficha.nombre for c in con_caras]
+
+
+
+def test_edhrec_no_cambia_lo_que_propone_el_modelo_ni_sus_puntajes() -> None:
+    """Si las aseguradas ya estaban en el grupo por puntaje, la propuesta es idéntica; y una
+    asegurada que entra trae el puntaje de siempre (EDHREC no suma nada)."""
+    kalitas = _ficha("Kalitas, Traitor of Ghet", "Legendary Creature — Vampire Warrior", 4, "{2}{B}{B}",
+                     "Lifelink\nIf a nontoken creature an opponent controls would die, exile that card instead.", "B")
+    candidatas = [Candidata(GRAY, propia=True), Candidata(kalitas, propia=True)]
+    sin = mejorar(_mazo(SOL_RING, JET), candidatas, Restricciones(cambios=1))
+    con = mejorar(_mazo(SOL_RING, JET), candidatas, Restricciones(cambios=1),
+                  aseguradas={"Gray Merchant of Asphodel", "Kalitas, Traitor of Ghet"})
+    assert con["entran"] == sin["entran"] and con["salen"] == sin["salen"]
+    pesos = temas_del_mazo([KRRIK], _mazo(SOL_RING, JET))
+    for e in con["entran"]:
+        ficha = {"Gray Merchant of Asphodel": GRAY, "Kalitas, Traitor of Ghet": kalitas}[e["nombre"]]
+        assert e["puntaje"] == puntaje(ficha, pesos)[0]

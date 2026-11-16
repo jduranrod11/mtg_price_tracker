@@ -146,6 +146,7 @@ def consultar(comandantes: List[str], bracket: Optional[int], ahora: Optional[fl
         respuesta = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
         respuesta.raise_for_status()
         resumen = resumir(respuesta.json(), bracket if bracket in BRACKETS else None)
+        resumen["slug"] = resumen.get("slug") or nombre   # sin el suyo, el enlace decía "None"
     except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
         logger.warning(f"EDHREC no respondió ({nombre}, bracket {bracket}): {e}")
         _ultimo_fallo[0] = ahora

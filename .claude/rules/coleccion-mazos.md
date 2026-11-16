@@ -390,8 +390,9 @@ de la vista. **No escribe nada**: propone, y el usuario decide.
 
 ## F5: EDHREC en mejorar un mazo (2026-11-16)
 
-Pedido del usuario ("pueden ser relevantes, con la consideración del feedback loop"); la forma
-la aprobó al proponerla. `src/edhrec.py` lee el JSON que usa su sitio
+Pedido del usuario ("pueden ser relevantes, con la consideración del feedback loop"). Se le
+propusieron los dos usos de abajo (a la vista y para ampliar las candidatas) y respondió
+"vamos con EDHREC". `src/edhrec.py` lee el JSON que usa su sitio
 (`json.edhrec.com/pages/commanders/<slug>[/<bracket>].json`, sin API pública; su `robots.txt`
 no lo restringe) y lo guarda resumido una semana en `cache_edhrec.json`, como Commander Salt.
 
@@ -431,6 +432,11 @@ acá y se pasan a `agentes.md` cuando se hacen.
 * Pendientes: ninguna por ahora. Lo que aparezca en la F2 se anota acá.
 
 ## Deuda conocida
+
+* **EDHREC**: un fallo de red bloquea las consultas de todos los comandantes 10 minutos
+  (`_ultimo_fallo` es uno solo, como en Commander Salt). Las cartas de dos caras se cruzan
+  por nombre completo o primera cara; no se ha visto todavía cómo las nombra EDHREC (ni
+  K'rrik ni Atraxa traen una), y Tergrid no aparece en la página de K'rrik.
 
 * **Archidekt no trae la impresión** de cada carta al importar (solo Moxfield y el texto con
   `(SET) número`): armar un mazo de Archidekt usa la impresión más reciente de cada carta.
