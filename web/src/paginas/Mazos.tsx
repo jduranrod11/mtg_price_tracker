@@ -333,7 +333,9 @@ export function Mazo() {
       {/* La carta fija a la izquierda (acompaña al bajar) y todo lo demás en una columna ancha:
           antes el bracket era una tercera columna angosta que dejaba un hueco enorme al lado. */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
-        <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
+        {/* top-20 deja pasar el encabezado fijo de la app (como Comprar y Buscar): con top-4 la
+            parte de arriba de la carta quedaba tapada al bajar. */}
+        <aside className="space-y-3 lg:sticky lg:top-20 lg:self-start">
           {comandante
             ? <img src={urlImagen(comandante.carta_nombre, comandante.set_code, 'normal',
                                   { id: comandante.scryfall_id, numero: comandante.numero, idioma: comandante.idioma })}
