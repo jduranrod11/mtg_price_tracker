@@ -76,7 +76,8 @@ def test_arma_cien_con_las_pedidas_y_respeta_el_bracket() -> None:
     assert mazo["curva_promedio"] == round(sum(h["valor_mana"] for h in mazo["hechizos"]) / 7, 2)
     assert "Zulaport Cutthroat" in nombres                          # la pedida entra
     assert "Necropotence" not in nombres and "Armageddon" not in nombres  # bracket 1-2: sin GC ni MLD
-    assert mazo["tierras"] == [{"nombre": "Swamp", "cantidad": 92, "propia": True, "basica": True, "motivo": "básica"}]
+    assert mazo["tierras"] == [{"nombre": "Swamp", "cantidad": 92, "propia": True, "basica": True, "da": "B", "motivo": "básica"}]
+    assert next(h for h in mazo["hechizos"] if h["nombre"] == "Zulaport Cutthroat")["pips"] == 1
     # El texto se importa como cualquier lista pegada: comandante y 99.
     importado = parsear_texto(mazo["texto"])
     assert sum(c.cantidad for c in importado.cartas) == 100
@@ -126,3 +127,13 @@ def test_las_tierras_con_rol_descuentan_de_su_cuota() -> None:
     assert mazo["ok"] and any(t["nombre"] == "Cabal Coffers" for t in mazo["tierras"])
     # Las rocas no suman nada más allá del rol, que ya cubre la tierra: entran las de tema.
     assert not any(h["nombre"].startswith("Roca") for h in mazo["hechizos"])
+
+
+def test_simbolos_de_color_del_plano() -> None:
+    from src.analytics.analisis_mazo import simbolos_de_color
+
+    assert simbolos_de_color("{B}{B}{B}") == 3             # Necropotence
+    assert simbolos_de_color("{4}{B/P}{B/P}{B/P}") == 3    # K'rrik: phyrexiano cuenta
+    assert simbolos_de_color("{2}{W/U}{W/U}") == 2         # híbrido, uno por símbolo
+    assert simbolos_de_color("{X}{1}") == 0 and simbolos_de_color("") == 0
+    assert simbolos_de_color("{1}{G} // {3}{G}{G}") == 1   # solo la cara de adelante

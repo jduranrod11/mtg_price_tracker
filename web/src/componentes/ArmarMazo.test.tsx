@@ -9,14 +9,14 @@ const MAZO: MazoArmadoNuevo = {
   ok: true, modo: 'coleccion', dueno: 'Pepe', identidad: 'B', bracket_objetivo: 4,
   comandantes: ["K'rrik, Son of Yawgmoth"], temas: [{ clave: 'color:B', nombre: 'hechizos negros', peso: 3 }],
   hechizos: [
-    { nombre: 'Necropotence', valor_mana: 3, tipo: 'Enchantment', puntaje: 5.5, roles: ['robo'], motivo: 'sinergia: hechizos negros',
+    { nombre: 'Necropotence', valor_mana: 3, tipo: 'Enchantment', pips: 3, colores: 'B', puntaje: 5.5, roles: ['robo'], motivo: 'sinergia: hechizos negros',
       propia: true, precio_clp: null, origen_precio: 'sin_precio', tienda: null, game_changer: true,
       edhrec: { inclusion: 0.6357, synergy: 0.498, mazos: 1216 } },
-    { nombre: 'Blood Pet', valor_mana: 1, tipo: 'Creature', puntaje: 3.5, roles: ['ramp'], motivo: 'rol: ramp',
+    { nombre: 'Blood Pet', valor_mana: 1, tipo: 'Creature', pips: 1, colores: 'B', puntaje: 3.5, roles: ['ramp'], motivo: 'rol: ramp',
       propia: true, precio_clp: null, origen_precio: 'sin_precio', tienda: null, game_changer: false, edhrec: null },
   ],
-  tierras: [{ nombre: 'Cabal Coffers', cantidad: 1, propia: true, basica: false, motivo: 'da B', edhrec: null },
-            { nombre: 'Swamp', cantidad: 22, propia: true, basica: true, motivo: 'básica', edhrec: null }],
+  tierras: [{ nombre: 'Cabal Coffers', cantidad: 1, propia: true, basica: false, da: 'B', motivo: 'da B', edhrec: null },
+            { nombre: 'Swamp', cantidad: 22, propia: true, basica: true, da: 'B', motivo: 'básica', edhrec: null }],
   cartas: 100, costo_clp: 0, roles: [{ rol: 'ramp', piso: 8, promedio: 10, cuenta: 11 }], curva: [3, 11, 16, 11, 10, 6, 2, 4],
   curva_promedio: 3.09, sin_curva: false, game_changers_fuera: [], fijas_fuera: [], candidatas: 230, texto: "Commander\n1 K'rrik, Son of Yawgmoth\n\nDeck\n1 Necropotence",
   edhrec: { mazos: 1913, bracket: 4, enlace: 'https://edhrec.com/commanders/krrik-son-of-yawgmoth/optimized' },
@@ -53,6 +53,9 @@ describe('Armar un mazo', () => {
     // Primero las pilas, por tipo, con la carta y su marca (✓ la tiene, o el precio).
     expect(await screen.findByRole('heading', { name: 'Encantamientos (1)' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Tierras (23)' })).toBeInTheDocument()
+    // Las tierras por el color que dan: Cabal Coffers en las negras, las básicas aparte.
+    expect(screen.getByRole('heading', { name: /Negras \(1\)/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Básicas (22)' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: /^Necropotence · la tiene Pepe · EDHREC 64%/ })).toBeInTheDocument()
     expect(screen.getByText('Ya las tiene Pepe')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '2 de 2 hechizos propios' })).toBeInTheDocument()
@@ -60,6 +63,10 @@ describe('Armar un mazo', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Lista' }))
     expect(screen.getByText(/EDHREC 64%/)).toBeInTheDocument()
     expect(localStorage.getItem('armar.vista')).toBe('lista')
+    // El plano: cada carta por valor de maná y símbolos de color.
+    fireEvent.click(screen.getByRole('radio', { name: 'Plano' }))
+    expect(screen.getByRole('gridcell', { name: '3 de maná, 3 de color: 1 carta' })).toBeInTheDocument()
+    expect(screen.getByRole('gridcell', { name: '1 de maná, 1 de color: 1 carta' })).toBeInTheDocument()
     const armado = llamadas(fetchFalso).find((l) => l.url.endsWith('/api/mazos/armar'))!
     expect(armado.cuerpo).toEqual({ comandante: "K'rrik, Son of Yawgmoth", dueno: 'Pepe', bracket_objetivo: 4,
                                     presupuesto_clp: null, fijas: [] })

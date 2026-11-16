@@ -7,6 +7,7 @@ import { ExternalLink, Shield } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
 import type { AnalisisMazo as Analisis, CartaCurva, RolMazo, TextoSalt } from '../api/tipos'
+import { PlanoDeCartas } from './PlanoDeCartas'
 import { SimboloMana } from './Mana'
 import { Aviso, Cargando, Insignia, Segmentado, Tarjeta } from './ui/base'
 
@@ -237,10 +238,10 @@ function FilaRol({ rol }: { rol: RolMazo }) {
 // los vecinos del apilado sigan separados. La identidad la llevan la leyenda (con los
 // símbolos de maná) y el detalle de cada segmento, nunca el color solo.
 
-type Modo = 'total' | 'color' | 'tipo' | 'permanente'
+type Modo = 'total' | 'color' | 'tipo' | 'permanente' | 'plano'
 interface Serie { clave: string; nombre: string; color: string; simbolo?: string }
 
-const SERIES: Record<Exclude<Modo, 'total'>, Serie[]> = {
+const SERIES: Record<Exclude<Modo, 'total' | 'plano'>, Serie[]> = {
   color: [
     { clave: 'U', nombre: 'Azul', color: 'var(--serie-1)', simbolo: 'U' },
     { clave: 'R', nombre: 'Rojo', color: 'var(--serie-2)', simbolo: 'R' },
@@ -271,7 +272,7 @@ function Curva({ analisis }: { analisis: Analisis }) {
   const [modo, setModo] = useState<Modo>('color')
   const [seleccion, setSeleccion] = useState<Seleccion | null>(null)
   const [tabla, setTabla] = useState(false)
-  const series = modo === 'total' ? [{ clave: 'todas', nombre: 'Cartas', color: 'var(--acento)' }] : SERIES[modo]
+  const series = modo === 'total' || modo === 'plano' ? [{ clave: 'todas', nombre: 'Cartas', color: 'var(--acento)' }] : SERIES[modo]
   const columnas = useMemo(() => Array.from({ length: 8 }, (_, valor) => {
     const deEsta = analisis.curva.cartas.filter((c) => c.valor === valor)
     return {
@@ -293,9 +294,14 @@ function Curva({ analisis }: { analisis: Analisis }) {
         <p className="text-sm text-suave">Curva (sin tierras) · promedio {decimal(analisis.curva.promedio, 2)}</p>
         <Segmentado etiqueta="Separar la curva por" valor={modo} alCambiar={(m) => { setModo(m); setSeleccion(null) }}
                     opciones={[{ valor: 'color', etiqueta: 'Color' }, { valor: 'tipo', etiqueta: 'Tipo' },
-                               { valor: 'permanente', etiqueta: 'Permanentes' }, { valor: 'total', etiqueta: 'Total' }]} />
+                               { valor: 'permanente', etiqueta: 'Permanentes' }, { valor: 'total', etiqueta: 'Total' },
+                               { valor: 'plano', etiqueta: 'Plano' }]} />
       </div>
-      {modo !== 'total' && (
+      {modo === 'plano' && (
+        <PlanoDeCartas cartas={analisis.curva.cartas.filter((c) => !c.comandante)
+          .map((c) => ({ nombre: c.nombre, valor: c.valor, pips: c.pips, cantidad: c.cantidad }))} />
+      )}
+      {modo !== 'total' && modo !== 'plano' && (
         <ul className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-suave" aria-label="Leyenda">
           {presentes.map((s) => (
             <li key={s.clave} className="inline-flex items-center gap-1">
@@ -306,7 +312,7 @@ function Curva({ analisis }: { analisis: Analisis }) {
           ))}
         </ul>
       )}
-      {tabla ? (
+      {modo === 'plano' ? null : tabla ? (
         <table className="w-full text-xs">
           <thead className="text-left text-tenue">
             <tr><th className="py-1">Valor de maná</th>{presentes.map((s) => <th key={s.clave} className="py-1 text-right">{s.nombre}</th>)}</tr>

@@ -45,3 +45,74 @@ def test_si_el_id_no_existe_sigue_con_la_siguiente(monkeypatch) -> None:
                                                "068d2a94-e4f5-4789-9228-30d72684e3b9", "1204", "ph")
     assert url == "https://cards.scryfall.io/x.jpg" and definitiva and pedidos[1].endswith("/cards/sld/1204/ph")
 
+
+
+# --- Desde el catálogo y con los 429 respetados (2026-11-16) ---------------------------------
+# Armar un mazo pedía 99 imágenes en fila; Scryfall respondió 429 y el servidor lo tomaba por
+# "no encontrada": guardaba 30 días un respaldo que apunta a su API (y Buscar carta fallaba).
+
+class _Impresion:
+    def __init__(self, scryfall_id: str, set_code: str, numero: str, idioma: str = "en") -> None:
+        self.scryfall_id, self.set_code, self.numero, self.idioma = scryfall_id, set_code, numero, idioma
+
+
+class _Sesion:
+    def close(self) -> None:
+        return None
+
+
+def test_con_catalogo_la_url_sale_del_id_sin_ir_a_la_api(monkeypatch, tmp_path) -> None:
+    from src.db import catalogo as db_catalogo
+
+    # Chrome Mox: la más reciente (id real, SLZ #219) y otra de un set dado (id de ejemplo).
+    impresiones = [_Impresion("5825a879-750a-4b1e-8066-20605a468eb0", "slz", "219"),
+                   _Impresion("e0f4ae1e-0f0a-4c3c-9a0c-26a2d5d0a4a1", "mrd", "152")]
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: _Sesion())
+    monkeypatch.setattr(db_catalogo, "impresiones_de", lambda s, nombre: impresiones if nombre == "Chrome Mox" else [])
+    monkeypatch.setattr(imagenes, "_pedir", lambda url: (_ for _ in ()).throw(AssertionError("no debe ir a la API")))
+    monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", tmp_path / "cache_imagenes.json")
+    monkeypatch.setattr(imagenes, "_resueltas", None)
+    assert imagenes.url_imagen("Chrome Mox") == \
+        "https://cards.scryfall.io/normal/front/5/8/5825a879-750a-4b1e-8066-20605a468eb0.jpg"
+    assert "/e/0/e0f4ae1e" in imagenes.url_imagen("Chrome Mox", "mrd", "art_crop")
+    assert imagenes.url_imagen("Chrome Mox", None, "small", numero="152").startswith("https://cards.scryfall.io/small/")
+    # Con el id de la impresión exacta no hace falta ni el catálogo (la K'rrik Phyrexian).
+    assert imagenes.url_imagen("K'rrik, Son of Yawgmoth", "sld", "normal", "068d2a94-e4f5-4789-9228-30d72684e3b9") == \
+        "https://cards.scryfall.io/normal/front/0/6/068d2a94-e4f5-4789-9228-30d72684e3b9.jpg"
+
+
+def test_un_429_no_se_guarda_y_pone_la_api_en_pausa(monkeypatch, tmp_path) -> None:
+    class _Respuesta:
+        status_code = 429
+        headers = {"Retry-After": "30"}
+
+    pedidos = []
+    monkeypatch.setattr(imagenes._sesion, "get", lambda url, timeout: pedidos.append(url) or _Respuesta())
+    monkeypatch.setattr(imagenes, "PAUSA_ENTRE_PEDIDOS", 0)
+    monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", tmp_path / "cache_imagenes.json")
+    monkeypatch.setattr(imagenes, "_resueltas", None)
+    url, definitiva = imagenes.resolver_imagen("Bird Token", None)
+    assert url.startswith(imagenes.RESPALDO) and not definitiva
+    assert imagenes.en_pausa() and len(pedidos) == 1
+    # En pausa no se vuelve a pedir, y nada quedó en el caché.
+    imagenes.url_imagen("Bird Token")
+    assert len(pedidos) == 1 and not (tmp_path / "cache_imagenes.json").exists()
+
+
+def test_un_respaldo_guardado_de_antes_no_cuenta_como_resuelto(monkeypatch, tmp_path) -> None:
+    import json
+
+    archivo = tmp_path / "cache_imagenes.json"
+    archivo.write_text(json.dumps({"Bird Token||normal": [9e12, imagenes.RESPALDO + "?exact=Bird+Token"]}), encoding="utf-8")
+
+    class _Respuesta:
+        status_code = 200
+
+        def json(self):
+            return {"data": [{"image_uris": {"normal": "https://cards.scryfall.io/bird.jpg"}}]}
+
+    monkeypatch.setattr(imagenes._sesion, "get", lambda url, timeout: _Respuesta())
+    monkeypatch.setattr(imagenes, "PAUSA_ENTRE_PEDIDOS", 0)
+    monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", archivo)
+    monkeypatch.setattr(imagenes, "_resueltas", None)
+    assert imagenes.url_imagen("Bird Token") == "https://cards.scryfall.io/bird.jpg"

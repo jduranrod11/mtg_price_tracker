@@ -30,3 +30,16 @@ def sin_respaldo_real(monkeypatch, tmp_path):
     monkeypatch.setattr(respaldo, "ARCHIVO_CONFIG", tmp_path / "respaldo.env.no-existe")
     monkeypatch.setattr(respaldo, "CARPETA_POR_DEFECTO", tmp_path / "respaldos")
     monkeypatch.setattr(indices, "CARPETA_REVISIONES", tmp_path / "indices")
+
+
+@pytest.fixture(autouse=True)
+def sin_catalogo_real(monkeypatch):
+    """La suite no lee el `catalogo_scryfall.db` de la máquina: con él, las imágenes salen del
+    catálogo (sin red) y una prueba daría distinto en producción que en un worktree. Las que
+    necesitan un catálogo arman uno temporal y reemplazan esto. Tampoco hereda una pausa de
+    Scryfall de otra prueba."""
+    import src.api.rutas.imagenes as imagenes
+    import src.db.catalogo as db_catalogo
+
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+    monkeypatch.setattr(imagenes, "_pausa_hasta", [0.0])

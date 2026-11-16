@@ -554,3 +554,17 @@ def test_el_reporte_del_dia_se_genera_y_se_descarga(base, entorno, monkeypatch, 
     assert antes["existe"] is False and sin_reporte.status_code == 404
     assert generado.status_code == 201
     assert "Defile" in descarga.text
+
+
+def test_con_scryfall_en_pausa_la_imagen_responde_503_y_no_manda_a_la_api(base, entorno, monkeypatch):
+    """Mandar al navegador a la API de Scryfall en plena pausa (429) empeoraba el bloqueo."""
+    import time
+
+    import src.api.rutas.imagenes as imagenes
+
+    monkeypatch.setattr(imagenes, "_pausa_hasta", [time.monotonic() + 60])
+    monkeypatch.setattr(imagenes, "_resueltas", None)
+    monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", base[2] / "cache_imagenes.json")
+    with _cliente(base, entorno) as cliente:
+        respuesta = cliente.get("/api/imagen", params={"carta": "Bird Token"}, follow_redirects=False)
+    assert respuesta.status_code == 503 and respuesta.headers["retry-after"] == "60"

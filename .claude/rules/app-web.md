@@ -26,6 +26,13 @@ paths:
    respaldo por falla de red no se guarda.
    La carta de un mazo pide su impresión exacta (`id`, `numero`, `idioma`), que va primero en
    las búsquedas (`analisis-mazos.md`).
+   **Desde el 2026-11-16 el catálogo local va primero**: si se sabe la impresión (su id, su set
+   y número o la más reciente con ese nombre), la URL del CDN se arma con su id, sin pedirle
+   nada a la API (los tokens siguen por la API). Armar un mazo pedía 99 imágenes en fila,
+   Scryfall respondió 429 y eso se guardaba 30 días como un respaldo que apunta a su API:
+   faltaban imágenes y Buscar carta fallaba. Ahora un 429 o un 5xx pone la API en pausa
+   (`Retry-After`, hasta 5 min), no se guarda, y mientras dura la ruta responde 503. Medido
+   con el caché vacío: 86 de 86 imágenes en 5,7 s, y la API respondiendo en 61 ms a la vez.
 
 6. **Escrituras desde la app web:** *Ajustes* (y el «No es esta» del detalle de una carta, los
    veredictos de *Buscar carta*) escriben **solo** a través de los helpers de `src/db/`
@@ -217,6 +224,12 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   con el caché de imágenes frío: un pedido a la API lanzado al aparecer el mazo esperó 2,5 s
   (las imágenes visibles ocupan las conexiones del navegador) y después 12 ms; las de más
   abajo se piden al bajar (`loading="lazy"`).
+  **Tierras a todo el ancho, por el color que dan** (monocolor en WUBRG, varios colores,
+  utilidad, básicas), y la vista **Plano** (`PlanoDeCartas.tsx`, idea del usuario): cada
+  hechizo en su casilla por valor de maná y por símbolos de color (`simbolos_de_color` en
+  `analisis_mazo.py`: {B}{B}{B} son 3, un híbrido o un phyrexiano uno), con la intensidad de un
+  solo tono por cuántas hay. Muestra dónde se carga el mazo (arriba a la izquierda: baratas que
+  piden mucho color). Está en armar y como modo *Plano* de la curva de cada mazo.
 * **Los símbolos de maná llevan la sombra de Scryfall** (abajo a la izquierda): los círculos
   claros se perdían sobre el fondo claro.
 * **Se verifica mirando**, no solo con pruebas: capturas en oscuro, claro y a 390 px de ancho
@@ -241,7 +254,8 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
 | `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Sondeos, Evolución, WhatsApp, Mazos, Colección, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
 | `marca/` | Logo: el medallón (`medallon.svg`, y `medallon-1024.png` para la foto del bot). El sello chico es `web/public/sello.svg` |
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
-| `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta, también por impresión exacta |
+| `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta (del catálogo local primero), también por impresión exacta, y los 429 |
+| `web/src/componentes/PlanoDeCartas.tsx` | El plano de un mazo: valor de maná contra símbolos de color |
 | `web/src/componentes/ManoDePrueba.tsx`, `web/src/lib/mano.ts` | Mano de prueba del mazo (barajar, mulligan, robar) |
 | `web/src/componentes/Carpeta.tsx`, `web/src/lib/carpeta.ts` | La colección como carpeta de nueve bolsillos |
 | `web/src/componentes/PilaDeCartas.tsx` | Las cartas de un mazo en pilas por tipo (armar un mazo) |

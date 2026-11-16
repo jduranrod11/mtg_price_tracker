@@ -13,14 +13,37 @@ import type { DatoEdhrec, MazoArmadoNuevo } from '../api/tipos'
 import { clp } from '../lib/formato'
 import { CartaAsomada } from './CartaAsomada'
 import { PilaDeCartas, type CartaDePila } from './PilaDeCartas'
+import { PlanoDeCartas } from './PlanoDeCartas'
+import { SimboloMana } from './Mana'
 import { Identidad } from './Mana'
 import { Aviso, Boton, Insignia, Segmentado, Tarjeta } from './ui/base'
 
 const BRACKETS = [1, 2, 3, 4, 5]
 
+type Vista = 'visual' | 'plano' | 'lista'
+
 /** La vista de las cartas se recuerda en el navegador (no es configuración del sistema). */
-function vistaGuardada(): 'visual' | 'lista' {
-  try { return localStorage.getItem('armar.vista') === 'lista' ? 'lista' : 'visual' } catch { return 'visual' }
+function vistaGuardada(): Vista {
+  try {
+    const v = localStorage.getItem('armar.vista')
+    return v === 'lista' || v === 'plano' ? v : 'visual'
+  } catch { return 'visual' }
+}
+
+/** Las tierras por el color que dan: monocolor en WUBRG, después las de varios colores, las que no
+ *  dan color (utilidad) y las básicas al final (son las que más se repiten). */
+function tierrasPorColor(tierras: MazoArmadoNuevo['tierras']) {
+  const grupos: { clave: string; nombre: string; simbolo?: string; tierras: MazoArmadoNuevo['tierras'] }[] = []
+  const agregar = (clave: string, nombre: string, ts: MazoArmadoNuevo['tierras'], simbolo?: string) => {
+    if (ts.length) grupos.push({ clave, nombre, simbolo, tierras: [...ts].sort((a, b) => a.nombre.localeCompare(b.nombre)) })
+  }
+  const noBasicas = tierras.filter((t) => !t.basica)
+  const nombres: Record<string, string> = { W: 'Blancas', U: 'Azules', B: 'Negras', R: 'Rojas', G: 'Verdes' }
+  for (const c of 'WUBRG') agregar(c, nombres[c], noBasicas.filter((t) => t.da === c), c)
+  agregar('varios', 'De varios colores', noBasicas.filter((t) => t.da.length > 1))
+  agregar('incoloras', 'Utilidad', noBasicas.filter((t) => !t.da))
+  agregar('basicas', 'Básicas', tierras.filter((t) => t.basica))
+  return grupos
 }
 const claseEntrada = 'h-9 rounded-lg border border-borde bg-superficie px-2 text-sm'
 
@@ -120,7 +143,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
 }) {
   const [copiado, setCopiado] = useState(false)
   const [nombre, setNombre] = useState(`${mazo.comandantes[0]} (armado)`)
-  const [vista, setVista] = useState<'visual' | 'lista'>(vistaGuardada)
+  const [vista, setVista] = useState<Vista>(vistaGuardada)
   const guardar = useGuardarMazoArmado()
   const grupos = useMemo(() => porTipo(mazo.hechizos), [mazo.hechizos])
   if (!mazo.ok) return <Aviso tono="medio" titulo="Sin mazo">{mazo.motivo}</Aviso>
@@ -128,7 +151,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
   const propias = mazo.hechizos.filter((h) => h.propia).length
   const total = mazo.hechizos.length
   const cuentaTierras = mazo.tierras.reduce((s, t) => s + t.cantidad, 0)
-  const cambiarVista = (v: 'visual' | 'lista') => {
+  const cambiarVista = (v: Vista) => {
     setVista(v)
     try { localStorage.setItem('armar.vista', v) } catch { /* sin almacenamiento: no se recuerda */ }
   }
@@ -224,7 +247,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
           <span className="font-medium text-texto">Las 99</span> · el puntero (o Tab y las flechas) sube cada carta; su porqué, en Lista
         </p>
         <Segmentado etiqueta="Ver las cartas como" valor={vista} alCambiar={cambiarVista}
-                    opciones={[{ valor: 'visual', etiqueta: 'Visual' }, { valor: 'lista', etiqueta: 'Lista' }]} />
+                    opciones={[{ valor: 'visual', etiqueta: 'Visual' }, { valor: 'plano', etiqueta: 'Plano' }, { valor: 'lista', etiqueta: 'Lista' }]} />
       </div>
 
       {vista === 'visual' ? (
@@ -233,9 +256,24 @@ function Resultado({ mazo, alPedir, presupuesto }: {
             <PilaDeCartas key={g.nombre} titulo={<>{g.nombre} <span className="cifra text-tenue">({g.cartas.length})</span></>}
                           cartas={g.cartas.map((h) => cartasDe(h, mazo.dueno))} />
           ))}
-          <PilaDeCartas titulo={<>Tierras <span className="cifra text-tenue">({cuentaTierras})</span></>}
-                        cartas={mazo.tierras.map((t) => ({ nombre: t.nombre, cantidad: t.cantidad, titulo: `${t.nombre} · ${t.motivo}` }))} />
+          {/* Las tierras, el tipo con más cartas, a todo el ancho y por el color que dan. */}
+          <section className="col-span-full space-y-2">
+            <h3 className="text-sm font-medium">Tierras <span className="cifra text-tenue">({cuentaTierras})</span></h3>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] items-start gap-x-4 gap-y-6">
+              {tierrasPorColor(mazo.tierras).map((g) => (
+                <PilaDeCartas key={g.clave}
+                              titulo={<span className="inline-flex items-center gap-1 text-suave">
+                                {g.simbolo && <SimboloMana color={g.simbolo} tamano="size-3.5" />}{g.nombre}{' '}
+                                <span className="cifra text-tenue">({g.tierras.reduce((s, t) => s + t.cantidad, 0)})</span>
+                              </span>}
+                              cartas={g.tierras.map((t) => ({ nombre: t.nombre, cantidad: t.cantidad, titulo: `${t.nombre} · ${t.motivo}` }))} />
+              ))}
+            </div>
+          </section>
         </div>
+      ) : vista === 'plano' ? (
+        <PlanoDeCartas cartas={mazo.hechizos.map((h) => ({ nombre: h.nombre, valor: Math.min(Math.floor(h.valor_mana), 7),
+                                                           pips: h.pips, destacada: !h.propia }))} />
       ) : (
         <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
           {grupos.map((g) => (

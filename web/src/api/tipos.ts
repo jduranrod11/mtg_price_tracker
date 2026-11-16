@@ -720,6 +720,8 @@ export interface CartaCurva {
   cantidad: number
   /** Valor de maná, con 7 o más juntos en el 7. */
   valor: number
+  /** Símbolos de color que pide su coste (el plano del mazo). */
+  pips: number
   /** Los colores de la carta en WUBRG; "" es incolora. */
   colores: string
   tipo: string
@@ -801,10 +803,10 @@ export interface MazoArmadoNuevo {
   bracket_objetivo: number
   comandantes: string[]
   temas: { clave: string; nombre: string; peso: number }[]
-  hechizos: { nombre: string; valor_mana: number; tipo: string; puntaje: number; roles: string[]; motivo: string;
+  hechizos: { nombre: string; valor_mana: number; tipo: string; pips: number; colores: string; puntaje: number; roles: string[]; motivo: string;
               propia: boolean; precio_clp: number | null; origen_precio: string; tienda: string | null;
               game_changer: boolean; edhrec?: DatoEdhrec | null }[]
-  tierras: { nombre: string; cantidad: number; propia: boolean; basica: boolean; motivo: string; edhrec?: DatoEdhrec | null }[]
+  tierras: { nombre: string; cantidad: number; propia: boolean; basica: boolean; da: string; motivo: string; edhrec?: DatoEdhrec | null }[]
   cartas: number
   costo_clp: number
   roles: { rol: string; piso: number; promedio: number; cuenta: number }[]

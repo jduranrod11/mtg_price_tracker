@@ -41,6 +41,7 @@ from src.analytics.analisis_mazo import (
     Ficha,
     _colores_que_busca,
     _simbolos,
+    simbolos_de_color,
 )
 from src.analytics.constructor import (
     PESO_BAJO_PROMEDIO,
@@ -292,14 +293,20 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
             motivos.append("la pediste")
         lista_hechizos.append({
             "nombre": c.ficha.nombre, "valor_mana": c.ficha.valor_mana, "tipo": c.ficha.tipo.split("—")[0].strip(),
+            "pips": simbolos_de_color(c.ficha.coste), "colores": "".join(x for x in COLORES if x in c.ficha.colores),
             "puntaje": p, "roles": sorted(rs), "motivo": "; ".join(motivos) or "eficiencia",
             "propia": c.propia, "precio_clp": None if c.propia else c.precio_clp, "origen_precio": c.origen_precio,
             "tienda": c.tienda, "game_changer": c.ficha.game_changer,
         })
-    lista_tierras = ([{"nombre": f.nombre, "cantidad": 1, "propia": True, "basica": False,
-                       "motivo": "da " + "".join(sorted(colores_que_da(f, identidad), key="WUBRG".index)) if colores_que_da(f, identidad)
-                       else "utilidad"} for f in no_basicas]
-                     + [{"nombre": nombre, "cantidad": q, "propia": True, "basica": True, "motivo": "básica"}
+    def da(f: Ficha) -> str:
+        return "".join(c for c in COLORES if c in colores_que_da(f, identidad))
+
+    # `da`: los colores que da cada tierra (las básicas, el suyo; Wastes, ninguno): la vista las
+    # agrupa por eso.
+    lista_tierras = ([{"nombre": f.nombre, "cantidad": 1, "propia": True, "basica": False, "da": da(f),
+                       "motivo": f"da {da(f)}" if da(f) else "utilidad"} for f in no_basicas]
+                     + [{"nombre": nombre, "cantidad": q, "propia": True, "basica": True,
+                         "da": next((c for c, b in BASICAS.items() if b == nombre and c != "C"), ""), "motivo": "básica"}
                         for nombre, q in reparto.items()])
     texto = "\n".join(["Commander"] + [f"1 {c.nombre}" for c in comandantes] + ["", "Deck"]
                       + [f"1 {h['nombre']}" for h in lista_hechizos]

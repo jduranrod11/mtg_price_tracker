@@ -13,6 +13,16 @@ Resolverla acá y no en el navegador tiene tres motivos:
 * la URL resuelta es estable, así que se guarda en disco
   (`cache_imagenes.json`, fuera de git) y sobrevive a reiniciar el servidor.
 
+**Desde el 2026-11-16 el catálogo local va primero** (`catalogo_scryfall.db`): si se sabe la
+impresión (su id, su set y número, o la más reciente con ese nombre), la URL del CDN se arma
+con su id (`cards.scryfall.io/<versión>/front/<a>/<b>/<id>.jpg`, el mismo camino que devuelve
+la API, comprobado con una carta normal, una de dos caras y la K'rrik Phyrexian) sin pedirle
+nada a la API. Armar un mazo pedía 99 imágenes en fila; Scryfall respondió 429, eso se tomaba
+por "no encontrada" y se guardaba 30 días un respaldo que apunta a su API, así que el
+navegador seguía pidiéndole y Buscar carta también fallaba. Ahora un 429 o un 5xx no se
+guarda, se respeta su `Retry-After` y, mientras dura la pausa, la ruta responde 503 en vez de
+mandar al navegador a la API.
+
 Es `requests` síncrono a propósito: no es extracción de precios (Arquitectura
 #3) y FastAPI corre las rutas síncronas en su pool de hilos.
 """
@@ -26,8 +36,10 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import requests
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import RedirectResponse
+
+from src.db import catalogo as db_catalogo
 
 from src.utils.logger import get_logger
 from src.utils.tokens import consulta_token, es_token
@@ -54,6 +66,47 @@ _lock_cache = threading.Lock()
 _lock_ritmo = threading.Lock()
 _ultimo_pedido = [0.0]
 _resueltas: Optional[Dict[str, Tuple[float, str]]] = None
+# Hasta cuándo no se le pide nada a la API (un 429 o un 5xx con su Retry-After).
+_pausa_hasta = [0.0]
+PAUSA_MAXIMA = 300
+CDN = "https://cards.scryfall.io/{version}/front/{a}/{b}/{id}.jpg"
+# El respaldo por nombre apunta a la API: no vale como "resuelta" (ver el docstring).
+RESPALDO = "https://api.scryfall.com/cards/named"
+
+
+class ScryfallEnPausa(requests.RequestException):
+    """Scryfall pidió esperar (429) o falló (5xx): no se le pide nada hasta `_pausa_hasta`."""
+
+
+def url_del_cdn(scryfall_id: str, version: str) -> str:
+    return CDN.format(version=version, a=scryfall_id[0], b=scryfall_id[1], id=scryfall_id)
+
+
+def en_pausa() -> bool:
+    return time.monotonic() < _pausa_hasta[0]
+
+
+def _id_del_catalogo(carta: str, edicion: Optional[str], scryfall_id: Optional[str], numero: Optional[str],
+                     idioma: Optional[str]) -> Optional[str]:
+    """El id de la impresión según el catálogo local (sin red), o None si no la sabe."""
+    if scryfall_id:
+        return scryfall_id
+    if es_token(carta):
+        return None   # los tokens no están en el catálogo: van por la API
+    sesion = db_catalogo.sesion_si_hay_catalogo()
+    if sesion is None:
+        return None
+    try:
+        impresiones = db_catalogo.impresiones_de(sesion, carta)   # la más reciente primero
+    finally:
+        sesion.close()
+    if edicion:
+        impresiones = [i for i in impresiones if i.set_code == edicion]
+    if numero:
+        impresiones = [i for i in impresiones if i.numero == numero]
+    if idioma:
+        impresiones = [i for i in impresiones if i.idioma == idioma] or impresiones
+    return impresiones[0].scryfall_id if impresiones else None
 
 
 def _clave(carta: str, edicion: Optional[str], version: str, impresion: Optional[str] = None) -> str:
@@ -82,13 +135,26 @@ def _guardar(resueltas: Dict[str, Tuple[float, str]]) -> None:
 
 
 def _pedir(url: str) -> Optional[dict]:
-    """Un pedido a la API de Scryfall, respetando su ritmo. None si no hay resultado."""
+    """Un pedido a la API de Scryfall, respetando su ritmo. None si no hay resultado.
+
+    Un 429 o un 5xx no es "no hay resultado": levanta `ScryfallEnPausa` y deja la API en pausa
+    lo que diga `Retry-After` (antes se tomaba por "no encontrada" y se guardaba el respaldo).
+    """
+    if en_pausa():
+        raise ScryfallEnPausa("Scryfall pidió esperar")
     with _lock_ritmo:
         espera = PAUSA_ENTRE_PEDIDOS - (time.monotonic() - _ultimo_pedido[0])
         if espera > 0:
             time.sleep(espera)
         _ultimo_pedido[0] = time.monotonic()
     respuesta = _sesion.get(url, timeout=TIMEOUT)
+    if respuesta.status_code == 429 or respuesta.status_code >= 500:
+        try:
+            segundos = float(respuesta.headers.get("Retry-After") or 60)
+        except ValueError:
+            segundos = 60.0
+        _pausa_hasta[0] = time.monotonic() + min(max(segundos, 1.0), PAUSA_MAXIMA)
+        raise ScryfallEnPausa(f"Scryfall respondió {respuesta.status_code}")
     if respuesta.status_code != 200:
         return None
     return respuesta.json()
@@ -196,12 +262,17 @@ def url_imagen(carta: str, edicion: Optional[str] = None, version: str = "normal
     La usa también la foto para el móvil (`src/movil.py`), que no tiene este
     servidor detrás y necesita las URLs ya resueltas.
     """
+    # Primero el catálogo local: sin red ni ritmo que respetar.
+    sid = _id_del_catalogo(carta, edicion, scryfall_id, numero, idioma)
+    if sid:
+        return url_del_cdn(sid, version)
     impresion = "|".join(x or "" for x in (scryfall_id, numero, idioma)) if (scryfall_id or numero) else None
     clave = _clave(carta, edicion, version, impresion)
     ahora = time.time()
     with _lock_cache:
         guardada = _cargar().get(clave)
-    if guardada is not None and ahora - guardada[0] <= SEGUNDOS_CACHE:
+    # Un respaldo por nombre guardado (de antes de respetar los 429) no cuenta: se vuelve a resolver.
+    if guardada is not None and ahora - guardada[0] <= SEGUNDOS_CACHE and not guardada[1].startswith(RESPALDO):
         url = guardada[1]
     else:
         url, definitiva = resolver_imagen(carta, edicion, version, scryfall_id, numero, idioma)
@@ -225,5 +296,8 @@ def imagen(
     # La impresión se valida campo a campo y lo inválido se ignora: la imagen cae al nombre.
     sid, _, num, lang = impresion_valida(id, edicion, numero, idioma)
     url = url_imagen(carta, edicion, version, sid, num, lang)
+    if url.startswith(RESPALDO) and en_pausa():
+        # Mandar al navegador a la API en plena pausa empeora el 429: mejor una imagen que falla.
+        raise HTTPException(status_code=503, detail="Scryfall pidió esperar", headers={"Retry-After": "60"})
     # El navegador también la recuerda: la misma carta no vuelve a pasar por acá.
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=86400"})

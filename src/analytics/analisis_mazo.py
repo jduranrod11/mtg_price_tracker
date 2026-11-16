@@ -117,9 +117,18 @@ def _tipo_principal(tipo: str) -> str:
     return _NOMBRE_TIPO[next((t for t in _TIPOS_PRINCIPALES if t in tipos), "Otro")]
 
 
+def simbolos_de_color(coste: str) -> int:
+    """Cuántos símbolos de color pide un coste (la cara de adelante): {B}{B}{B} son 3, un
+    híbrido ({W/U}) o uno phyrexiano ({B/P}) son 1, lo genérico y X no cuentan. Es el eje del
+    plano de un mazo: lo barato que pide mucho color es difícil de lanzar temprano."""
+    return sum(1 for s in _SIMBOLO.findall((coste or "").split(" // ")[0]) if any(c in COLORES for c in s.split("/")))
+
+
 def cartas_de_la_curva(fichas: List[Ficha]) -> List[dict]:
-    """Cada carta que no es tierra con lo que la curva puede separar: color, tipo, si es permanente."""
+    """Cada carta que no es tierra con lo que la curva puede separar: color, tipo, si es permanente
+    y cuántos símbolos de color pide (el plano)."""
     return [{"nombre": f.nombre, "cantidad": f.cantidad, "valor": min(int(f.valor_mana), 7),
+             "pips": simbolos_de_color(f.coste),
              "colores": "".join(c for c in COLORES if c in f.colores), "tipo": _tipo_principal(f.tipo),
              "permanente": bool(set(f.tipo.split("//")[0].split("—")[0].split()) & _PERMANENTES),
              "comandante": f.seccion == "comandante"}

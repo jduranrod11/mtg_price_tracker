@@ -60,11 +60,11 @@ const ANALISIS: AnalisisMazo = {
   curva: {
     barras: [0, 9, 18, 16, 15, 1, 1, 1].map((cartas, valor) => ({ valor, cartas })), promedio: 2.76, tierras: 38,
     cartas: [
-      { nombre: 'Sol Ring', cantidad: 1, valor: 1, colores: '', tipo: 'Artefacto', permanente: true, comandante: false },
-      { nombre: 'Dramatic Reversal', cantidad: 1, valor: 2, colores: 'U', tipo: 'Instantáneo', permanente: false, comandante: false },
-      { nombre: 'Isochron Scepter', cantidad: 1, valor: 2, colores: '', tipo: 'Artefacto', permanente: true, comandante: false },
-      { nombre: 'Kitchen Finks', cantidad: 1, valor: 3, colores: 'WG', tipo: 'Criatura', permanente: true, comandante: false },
-      { nombre: "Atraxa, Praetors' Voice", cantidad: 1, valor: 4, colores: 'WUBG', tipo: 'Criatura', permanente: true, comandante: true },
+      { nombre: 'Sol Ring', cantidad: 1, valor: 1, pips: 0, colores: '', tipo: 'Artefacto', permanente: true, comandante: false },
+      { nombre: 'Dramatic Reversal', cantidad: 1, valor: 2, pips: 1, colores: 'U', tipo: 'Instantáneo', permanente: false, comandante: false },
+      { nombre: 'Isochron Scepter', cantidad: 1, valor: 2, pips: 0, colores: '', tipo: 'Artefacto', permanente: true, comandante: false },
+      { nombre: 'Kitchen Finks', cantidad: 1, valor: 3, pips: 2, colores: 'WG', tipo: 'Criatura', permanente: true, comandante: false },
+      { nombre: "Atraxa, Praetors' Voice", cantidad: 1, valor: 4, pips: 4, colores: 'WUBG', tipo: 'Criatura', permanente: true, comandante: true },
     ],
   },
   colores: [{ color: 'W', simbolos: 20, porcentaje: 22, fuentes: 32 }, { color: 'U', simbolos: 36, porcentaje: 40, fuentes: 34 }],
