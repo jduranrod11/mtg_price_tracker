@@ -1,0 +1,18 @@
+{
+ "header": "Chandler (Commander) - cEDH",
+ "bracket_counts": {
+  "1": 13,
+  "2": 10,
+  "4": 8,
+  "3": 5
+ },
+ "container": {
+  "json_dict": {
+   "card": {
+    "name": "Chandler",
+    "sanitized": "chandler",
+    "num_decks": 0
+   }
+  }
+ }
+}

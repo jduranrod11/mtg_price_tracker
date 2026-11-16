@@ -49,7 +49,7 @@ const claseEntrada = 'h-9 rounded-lg border border-borde bg-superficie px-2 text
 function Edhrec({ dato }: { dato?: DatoEdhrec | null }) {
   if (!dato || dato.inclusion === null) return null
   return (
-    <span className="cifra text-xs text-tenue" title="EDHREC: a la vista, no entra al puntaje">
+    <span className="cifra text-xs text-tenue" title="EDHREC: en cuántos mazos de su comandante y bracket va">
       {' · '}EDHREC {Math.round(dato.inclusion * 100)}%
     </span>
   )
@@ -161,6 +161,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
     } catch { /* sin portapapeles: el texto sigue en "Guardar" */ }
   }
   const avisos = [
+    mazo.juego?.aviso,
     mazo.sin_curva && 'Con estas cartas no alcanzó para la curva (pocas baratas o muchas caras): se armó sin ella.',
     mazo.fijas_fuera.length > 0 && `No entraron: ${mazo.fijas_fuera.map((f) => `${f.nombre} (${f.motivo})`).join('; ')}.`,
     mazo.game_changers_fuera.length > 0 && `Fuera por el tope de Game Changers: ${mazo.game_changers_fuera.join(', ')}.`,
@@ -222,7 +223,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
                 <span><span className="mr-1 inline-block size-2 rounded-full bg-acento" />por comprar</span>
                 {mazo.edhrec && (
                   <a href={mazo.edhrec.enlace} target="_blank" rel="noreferrer" className="ml-auto text-acento hover:underline"
-                     title="EDHREC: a la vista y fuera del puntaje">
+                     title={mazo.juego?.fuente ? `Señal de juego: ${mazo.juego.fuente}` : 'EDHREC, a la vista'}>
                     EDHREC: {mazo.edhrec.mazos.toLocaleString('es-CL')} mazos en bracket {mazo.edhrec.bracket}
                   </a>
                 )}
@@ -265,7 +266,8 @@ function Resultado({ mazo, alPedir, presupuesto }: {
                                 {g.simbolo && <SimboloMana color={g.simbolo} tamano="size-3.5" />}{g.nombre}{' '}
                                 <span className="cifra text-tenue">({g.tierras.reduce((s, t) => s + t.cantidad, 0)})</span>
                               </span>}
-                              cartas={g.tierras.map((t) => ({ nombre: t.nombre, cantidad: t.cantidad, titulo: `${t.nombre} · ${t.motivo}` }))} />
+                              cartas={g.tierras.map((t) => ({ nombre: t.nombre, cantidad: t.cantidad, destacada: !t.propia,
+                                                               titulo: `${t.nombre} · ${t.propia ? t.motivo : `${clp(t.precio_clp ?? 0)} · ${t.motivo}`}` }))} />
               ))}
             </div>
           </section>
@@ -297,6 +299,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
                 <li key={t.nombre} title={t.motivo}>
                   {t.cantidad > 1 && <span className="cifra mr-1">{t.cantidad}</span>}
                   {t.basica ? t.nombre : <CartaAsomada nombre={t.nombre} enfocable={false} />}
+                  {!t.propia && <span className="cifra ml-1 text-xs text-suave">{clp(t.precio_clp ?? 0)}</span>}
                   <Edhrec dato={t.edhrec} />
                 </li>
               ))}

@@ -3,6 +3,9 @@ paths:
   - "src/analytics/constructor.py"
   - "src/analytics/armar_mazo.py"
   - "src/edhrec.py"
+  - "src/edhtop16.py"
+  - "src/analytics/senal_juego.py"
+  - "tests/test_edhtop16.py"
   - "web/src/componentes/MejorarMazo*"
   - "web/src/componentes/ArmarMazo*"
   - "tests/test_constructor.py"
@@ -16,10 +19,10 @@ paths:
 # Constructor de Commander (F5)
 
 La F5 del plan de `coleccion-mazos.md`: **mejorar un mazo** (hasta N cambios) y **armar uno
-desde cero** (las 99), con el puntaje sin popularidad, cuotas por rol, los límites del bracket
-y un presupuesto en pesos. El diseño lo aprobó el usuario el 2026-11-16 (está en el plan);
-acá van lo hecho, lo medido y la deuda. EDHREC **nunca entra al puntaje** (decisión del
-usuario en el plan): solo se muestra y amplía las candidatas.
+desde cero** (las 99), con cuotas por rol, los límites del bracket y un presupuesto en pesos.
+El diseño lo aprobó el usuario el 2026-11-16 (está en el plan); acá van lo hecho, lo medido y
+la deuda. **Popularidad en el puntaje solo en los brackets 3-5** (decisión del usuario del
+2026-11-16, abajo, *Poder por bracket*): en el 1 y el 2 el puntaje sigue sin popularidad.
 
 ## F5: mejorar un mazo (2026-11-16)
 
@@ -32,7 +35,8 @@ de la vista. **No escribe nada**: propone, y el usuario decide.
   los otros mazos** (moverlos rompería ese mazo). Se puntúan todas y se optimiza sobre las 300
   mejores; solo esas se tasan (el precio local que gana o Card Kingdom × tasa, como
   "para completarlo").
-* **Puntaje sin popularidad** (`constructor.py`): sinergia por los **temas** del mazo leídos
+* **Puntaje** (`constructor.py`; sin popularidad en los brackets 1-2, con la señal de juego
+  en el 3-5, ver *Poder por bracket*): sinergia por los **temas** del mazo leídos
   del texto (contadores, fichas, sacrificio, cementerio, reanimar, artefactos, equipos, vida,
   hechizos, el color o los tipos que nombra el comandante...: los que nombra el comandante
   pesan 3, los que el mazo juega en densidad, hasta 6), a la mitad; 1 punto por rol de la
@@ -64,7 +68,8 @@ no lo restringe) y lo guarda resumido una semana en `cache_edhrec.json`, como Co
 * **Página del bracket objetivo** (`/exhibition`, `/core`, `/upgraded`, `/optimized`, `/cedh`):
   como los pisos de Commander Salt, se compara con los mazos del mismo comandante y bracket.
   Medido: K'rrik en el 4, 1.913 mazos; Atraxa en el 3, 4.171; ~280 cartas por página.
-* **Nunca entra al puntaje.** Dos usos: (1) **a la vista**, cada carta que entra o sale dice en
+* **Al principio no entraba al puntaje; desde el 2026-11-16 entra en los brackets 3-5** (ver
+  *Poder por bracket*, que revierte esa decisión). Los dos usos originales siguen: (1) **a la vista**, cada carta que entra o sale dice en
   qué % de esos mazos va y su synergy (en k'rrik irl el modelo propuso sacar Jet Medallion,
   que va en el **85 %** de los mazos de K'rrik en el 4: el dato para apretar "Mantener"); (2)
   **amplía las candidatas**: las 60 de mayor synergy positiva entran al grupo del modelo
@@ -73,6 +78,10 @@ no lo restringe) y lo guarda resumido una semana en `cache_edhrec.json`, como Co
 * **Nombres**: el slug es el nombre sin acentos ni signos, con guiones, y los compañeros
   juntos en orden alfabético; una carta de dos caras se busca también por su primera cara.
   Tergrid (dos caras) no aparece en la página de K'rrik: su dato sale vacío.
+* **Página vacía** (2026-11-16): una página que existe sin cardlists (trae `header` y
+  `container.json_dict.card`) es "0 mazos", no un fallo de red. Antes se tomaba por fallo y
+  bloqueaba EDHREC 10 minutos para todos los comandantes (medido con Chandler en cEDH).
+  Fixture: `tests/fixtures/edhrec/chandler_cedh_vacia.json`.
 
 ## F5: armar un mazo desde cero (2026-11-16)
 
@@ -84,13 +93,10 @@ escribe nada**: *Guardar como mazo* pasa la lista por el importador de listas pe
 `src/analytics/armar_mazo.py` reutiliza el puntaje, los roles, la preselección y EDHREC de
 *mejorar*. Decisiones de esta primera versión, medidas con la colección del usuario:
 
-* **Tierras fuera del modelo**: 36 (la plantilla). Las no básicas, **solo las que el dueño
-  tiene**, las que más colores de la identidad dan primero (también las que los buscan: fetch),
-  hasta una parte que crece con los colores (40 % con uno, 85 % con cinco); a igual color, las
-  que además tienen un rol (Cabal Coffers). **EDHREC no elige tierras**: no pasan por el
-  puntaje, así que la popularidad decidiría sola (la primera versión desempataba por EDHREC;
-  lo encontró `revisor-reglas`). El resto, básicas por los símbolos de los hechizos elegidos.
-  Lo que las tierras aportan a un rol se descuenta de su cuota. Comprar tierras, después.
+* **Tierras dentro del modelo** (2026-11-16, *Poder por bracket*; la primera versión las
+  dejaba fuera: 36 fijas, solo las del dueño, elegidas por colores). Hoy las no básicas entran
+  al MILP, comprables con presupuesto, y el resto se completa con básicas por los símbolos de
+  los hechizos elegidos. Lo que las tierras aportan a un rol se descuenta de su cuota.
 * **Los temas son los que nombra el comandante** (un mazo vacío no tiene densidad) y cada carta
   cuenta a lo más sus 2 temas de más peso. Con todos, Teysa Karlov con $60.000 se llenaba de
   cartas que nombran cuatro o cinco temas a la vez (The Measure of a Man...); una segunda
@@ -120,22 +126,82 @@ escribe nada**: *Guardar como mazo* pasa la lista por el importador de listas pe
   (símbolos de color, para el plano) y cada tierra con `da` (los colores que da, para agruparlas
   por color a lo ancho); el promedio de la curva con el valor de maná real.
 
+## Poder por bracket (2026-11-16)
+
+Sale de la investigación `reports/Construcción de mazos Commander por bracket.md`. El usuario
+aprobó el plan (plantillas por bracket, tierras dentro del modelo y comprables, optimizar al
+máximo con presupuesto amplio) y **autorizó datos de juego (popularidad) en el puntaje para
+los brackets 4 y 5 "y hasta quizás 3"**, con EDHTop16 para el 5 ("no todos los comandantes
+sirven para bracket 5"). **Esto revierte "EDHREC nunca entra al puntaje" en los brackets 3-5**;
+en el 1 y el 2 sigue sin popularidad.
+
+* **Señal de juego** (`src/analytics/senal_juego.py`): `PESO_JUEGO` {3: 3, 4: 6, 5: 8} × tasa
+  × n/(n+10), con n = mazos (o entradas en torneos) de esa fuente; una tasa bajo 5 % no cuenta.
+  Los motivos dicen "se juega (mucho) con este comandante en el bracket". Lo usan `puntaje`,
+  `preseleccionar` y `mejorar` en `constructor.py`.
+* **Bracket 5**: EDHREC cedh (o optimized si cedh tiene menos de 10 mazos) + EDHTop16. Si el
+  comandante no está en EDHTop16, promedia los staples de hasta 3 comandantes cEDH de sus
+  colores (ponderados por entradas) y las tierras de sus páginas cEDH de EDHREC, con el aviso
+  "no se espera que compita en un torneo". Si EDHTop16 no responde, el aviso es "no
+  respondió", sin decir que la carta no se juega.
+* **EDHTop16** (`src/edhtop16.py`): su GraphQL solo acepta consultas registradas por su sitio,
+  así que se leen las páginas públicas (su `robots.txt` no restringe):
+  `/commander/<nombre>?tab=staples` (100 cartas más jugadas el último año, `playRateLastYear`,
+  sin tierras; `count` = entradas del último año, uno solo en la página) y la portada
+  (comandantes con 20+ entradas en 6 meses, con su identidad). Caché semanal
+  `cache_edhtop16.json` (en `.gitignore`) y 1 s de pausa entre pedidos de red. Sin página o con
+  0 entradas se guarda vacío (Chandler: la página trae igual 100 cartas con 0 entradas).
+* **Plantillas** (`armar_mazo.py`): `PLANTILLA_POR_BRACKET` (B4 ramp 11/14, barridas 1/3; B5
+  ramp 15/19, barridas 0/1), `TIERRAS_POR_BRACKET` 37/36/36/34/29 (medianas de EDHTuner, 18.504
+  mazos de Moxfield, y ScrollVault, 6.532 de Archidekt; tierras + ramp ≈ 49) y
+  `VALOR_MANA_MAXIMO` 3,4/3,4/3,3/2,9/2,3 (algo sobre las medianas 3,18/2,80/2,10).
+* **Tierras no básicas en el MILP** (comprables con presupuesto, cobradas en el pedido,
+  Reglas #7): valen lo que suman sobre una básica. Señal + temas a la mitad (sin el del color)
+  + 2,5 por color extra (con 2+ colores) - 2 de costo de oportunidad de una básica (1 si tiene
+  rol de la plantilla y queda si su rol hace falta) - 1 si entra girada (B1-3; en B4-5 ninguna
+  girada: Evolving Wilds, Terramorphic, guildgates) - 0,5 si no da color. Sin bono de
+  eficiencia ni de Game Changer. Tope de no básicas sin color: 30 %. Las pedidas en *¿Falta
+  alguna?* entran con +100 (o se dice por qué no). `elegir_tierras` y `PARTE_NO_BASICAS`
+  desaparecieron.
+* **Medido** (copia de la base, antes -> después): Chandler B5 con $10M, de 36 tierras (14 no
+  básicas de cualquier color en monorrojo: Evolving Wilds, Terramorphic, City of Brass, Mana
+  Confluence, Command Tower; promedio 1,63-1,9; sin Sol Ring) a 29 (18 no básicas y 11 básicas:
+  Ancient Tomb, Urza's Saga, Gemstone Caverns, Cavern of Souls) con Sol Ring, Mana Vault,
+  Chrome Mox, Mox Diamond, Jeska's Will y Goblin Welder, y el aviso de que Chandler no se
+  juega en cEDH (referencia Magda). Magda B5: 29 tierras (21/8, con sus tierras de girar
+  criaturas, Holdout Settlement 93 %), Sol Ring, Lotus Petal, Deflecting Swat; promedio 2,21.
+  K'rrik B4 con $300k: 34 tierras (8 no básicas/26 básicas; antes 14 con Evolving Wilds),
+  Necropotence, Vampiric, Demonic, Bolas's Citadel. Chandler B3 con la colección: 36 básicas
+  (antes 14 no básicas de cualquier color).
+* **Iteraciones descartadas**: sin costo de oportunidad, Magda quedaba con 29 no básicas y 0
+  básicas; con costo 1, entraban las de 16-19 % (Arena of Glory, Dwarven Mine); el tema del
+  color llenaba a K'rrik de tierras que dicen {B}; el bono de Game Changer metía Glacial Chasm
+  en Chandler.
+* **Mejorar en el B4** (colección): k'rrik irl ya no propone sacar Jet Medallion (85 % de sus
+  mazos); atraxa irl suma Vampiric, Enlightened y Mystical Tutor y Force of Will; sigue
+  sacando Karn y Oko (poco jugados en Atraxa optimized): Mantener.
+* **Pruebas**: 1585 pytest y 90 vitest el 2026-11-16.
+
 ## Deuda conocida
 
 * **F5**: el presupuesto del modelo usa unitarios con la entrega prorrateada (el costo que se
   muestra sí es el de los pedidos); la destrucción masiva de tierras y los turnos extra solo
   se filtran en lo que entra (una Armageddon que ya está no se obliga a salir). El puntaje no mide el poder de una carta (Karn, Oko) y el paquete de una estrategia
-  sin tema declarado se lee como "no aporta"; las candidatas no incluyen tierras; los combos
-  que una candidata completaría y su efecto en el bracket no se calculan todavía; armar desde
-  cero quedó hecho (2026-11-16, abajo); los pesos ajustables desde la app, pendientes.
+  sin tema declarado se lee como "no aporta"; *mejorar* no toca tierras; los combos
+  que una candidata completaría y su efecto en el bracket no se calculan todavía; los pesos
+  ajustables desde la app, pendientes.
+* **Poder por bracket**: robo y removal quedan sobre el promedio sin señal fuerte (Chandler
+  B5: robo 34 y removal 47, quemas baratas); no hay rol de condición de victoria ni combos
+  como paquetes; un comandante sin cEDH toma cartas propias de su referencia (los Shapeshifter
+  de Magda); las fuentes de color de Karsten no se modelan (solo el tope de incoloras); no se
+  revisaron videos de YouTube (pendiente ofrecido al usuario).
 * **EDHREC**: un fallo de red bloquea las consultas de todos los comandantes 10 minutos
   (`_ultimo_fallo` es uno solo, como en Commander Salt). Las cartas de dos caras se cruzan
   por nombre completo o primera cara; no se ha visto todavía cómo las nombra EDHREC (ni
   K'rrik ni Atraxa traen una), y Tergrid no aparece en la página de K'rrik.
 
-* **Armar desde cero**: un solo comandante (los compañeros, después); las tierras solo de la
-  colección (no se compran); la curva y la parte de no básicas son valores de partida, no
-  medidos contra mazos ganadores; los pisos son la plantilla de The Command Zone (Commander
+* **Armar desde cero**: un solo comandante (los compañeros, después); la curva y los pesos
+  de las tierras son valores de partida, no medidos contra mazos ganadores; los pisos son la plantilla de The Command Zone (Commander
   Salt pide el id interno de un mazo ya importado, que un mazo nuevo no tiene). El costo con
   presupuesto se muestra con los pedidos reales y puede pasar el presupuesto (el modelo
   reparte la entrega por carta): la interfaz lo avisa. La ruta con presupuesto no tiene prueba
@@ -148,5 +214,8 @@ escribe nada**: *Guardar como mazo* pasa la lista por el importador de listas pe
 | `src/analytics/constructor.py`, `web/src/componentes/MejorarMazo.tsx` | F5: mejorar un mazo (temas, puntaje, modelo) y su sección |
 | `tests/test_constructor.py`, `web/src/componentes/MejorarMazo.test.tsx` | F5: con textos reales de K'rrik, Atraxa y las cartas que el modelo sacaba de más |
 | `src/edhrec.py`, `tests/test_edhrec.py`, `tests/fixtures/edhrec/` | EDHREC en *mejorar un mazo*, con su respuesta real recortada (K'rrik en el 4) |
+| `src/edhtop16.py`, `tests/test_edhtop16.py`, `tests/fixtures/edhtop16/` | EDHTop16 (staples de torneo y comandantes) para el bracket 5, con páginas reales recortadas |
+| `src/analytics/senal_juego.py` | La señal de juego (EDHREC + EDHTop16) que entra al puntaje en los brackets 3-5 |
+| `tests/fixtures/edhrec/chandler_cedh_vacia.json` | Página de EDHREC que existe sin cardlists (0 mazos) |
 | `src/analytics/armar_mazo.py`, `web/src/componentes/ArmarMazo.tsx` | F5: armar un mazo desde cero (tierras, modelo, básicas) y su panel |
 | `tests/test_armar_mazo.py`, `web/src/componentes/ArmarMazo.test.tsx` | F5: con los textos reales de K'rrik, Teysa y Zulaport, y lo que destapó medirlo |

@@ -98,3 +98,21 @@ def test_consulta_con_cache_y_sin_red_devuelve_lo_guardado(tmp_path: Path, monke
     assert len(pedidas) == 2
     # Lo que nunca respondió: nada.
     assert edhrec.consultar(["Atraxa, Praetors' Voice"], 3, ahora=vencido + 2) is None
+
+
+
+def test_una_pagina_sin_mazos_en_ese_bracket_es_un_dato_y_no_un_fallo(monkeypatch, tmp_path) -> None:
+    """Chandler en cEDH: EDHREC responde 200 con la página (header, card) y sin `cardlists`. Se
+    guarda como 0 mazos y no bloquea a los demás comandantes (antes contaba como fallo de red)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    respuesta = _json.loads((_Path(__file__).parent / "fixtures" / "edhrec" / "chandler_cedh_vacia.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(edhrec, "ARCHIVO_CACHE", tmp_path / "cache_edhrec.json")
+    monkeypatch.setattr(edhrec, "_ultimo_fallo", [float("-inf")])
+    monkeypatch.setattr(edhrec.requests, "get", lambda url, headers, timeout: _Respuesta(respuesta))
+    resumen = edhrec.consultar(["Chandler"], 5, ahora=1000.0)
+    assert resumen["mazos"] == 0 and resumen["cartas"] == {} and edhrec._ultimo_fallo[0] == float("-inf")
+    # Un cambio de esquema (sin "card") sí es un fallo.
+    monkeypatch.setattr(edhrec.requests, "get", lambda url, headers, timeout: _Respuesta({"header": "x", "container": {}}))
+    assert edhrec.consultar(["Otro"], 5, ahora=1000.0) is None and edhrec._ultimo_fallo[0] == 1000.0

@@ -3,8 +3,10 @@
 
 Propone hasta N cambios (qué sale y qué entra) con su porqué y su costo:
 
-* **Puntaje sin popularidad** (decisión del usuario: ni EDHREC ni la inclusión de Commander
-  Salt, que tienen el mismo ciclo de retroalimentación). Sale de los **temas** del mazo,
+* **Puntaje**: en los brackets 1 y 2, sin popularidad (ni EDHREC ni la inclusión de Commander
+  Salt, por su ciclo de retroalimentación); en los 3 a 5 suma además la **señal de juego**
+  (`senal_juego.py`: EDHREC de su bracket y EDHTop16 en el 5; decisión del usuario del
+  2026-11-16, porque el texto no ve el poder de una carta). Sale de los **temas** del mazo,
   leídos del texto (los que nombra el comandante pesan más, y los que el mazo ya juega en
   densidad también), a la mitad; un punto por rol de la plantilla (hasta 2), un cuarto por
   rol informativo, eficiencia y Game Changer. Las pesos están abajo, con lo que se midió.
@@ -24,6 +26,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
 
+from src.analytics.senal_juego import de_carta
 from src.analytics.analisis_mazo import (
     ETIQUETA_TIERRAS_MASIVAS,
     ETIQUETA_TURNO_EXTRA,
@@ -138,8 +141,11 @@ def temas_de(f: Ficha, pesos: Dict[str, float]) -> List[str]:
     return tocados
 
 
-def puntaje(f: Ficha, pesos: Dict[str, float], max_temas: Optional[int] = None) -> Tuple[float, List[str], Set[str]]:
-    """(puntaje, temas que toca, roles). Sin popularidad: texto, tipos, roles y Game Changer.
+def puntaje(f: Ficha, pesos: Dict[str, float], max_temas: Optional[int] = None,
+            juego: Optional[Dict[str, float]] = None) -> Tuple[float, List[str], Set[str]]:
+    """(puntaje, temas que toca, roles). Texto, tipos, roles y Game Changer y, en los brackets 3
+    a 5, la **señal de juego** (`juego`, de `senal_juego.py`: cuánto se juega con su comandante en
+    ese bracket; decisión del usuario del 2026-11-16). Sin `juego`, como antes: solo el texto.
 
     `max_temas` cuenta solo los temas de más peso que toca (armar desde cero usa 2): sin tope,
     una carta que nombra cinco temas a la vez sumaba más que una buena para el comandante.
@@ -150,7 +156,8 @@ def puntaje(f: Ficha, pesos: Dict[str, float], max_temas: Optional[int] = None) 
     eficiencia = PESO_EFICIENCIA * max(0.0, 3 - f.valor_mana) if roles else 0.0
     de_plantilla = len(roles & {rol.clave for rol in PLANTILLA})
     valor = (PESO_SINERGIA * sum(pesos[t] for t in tocados) + PESO_ROL * min(de_plantilla, ROLES_CON_TOPE)
-             + PESO_ROL_INFORMATIVO * (len(roles) - de_plantilla) + eficiencia + extra)
+             + PESO_ROL_INFORMATIVO * (len(roles) - de_plantilla) + eficiencia + extra
+             + (de_carta(juego, f.nombre) if juego else 0.0))
     return round(valor, 2), tocados, roles
 
 
@@ -177,7 +184,7 @@ class Restricciones:
 
 def preseleccionar(candidatas: List[Candidata], pesos: Dict[str, float], deficit: Set[str],
                    maximo: int = CANDIDATAS_MAXIMO, aseguradas: Optional[Set[str]] = None,
-                   max_temas: Optional[int] = None) -> List[Candidata]:
+                   max_temas: Optional[int] = None, juego: Optional[Dict[str, float]] = None) -> List[Candidata]:
     """Las mejores candidatas para optimizar: por puntaje y por los roles que faltan (el valor
     se calcula una vez: son ~25 mil cartas con ~20 expresiones cada una).
 
@@ -186,7 +193,7 @@ def preseleccionar(candidatas: List[Candidata], pesos: Dict[str, float], deficit
     """
     valores = []
     for c in candidatas:
-        p, _, roles = puntaje(c.ficha, pesos, max_temas)
+        p, _, roles = puntaje(c.ficha, pesos, max_temas, juego)
         valor = p + PESO_FALTA_ROL * len(roles & deficit) + (0.5 if c.propia else 0)
         if valor > 0:
             valores.append((-valor, c.ficha.nombre, c))
@@ -205,8 +212,9 @@ Tasador = Callable[[List[str]], Dict[str, dict]]
 
 def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, tasar: Optional[Tasador] = None,
             excluidas: Optional[Set[str]] = None, extra_mazo: Optional[Dict[str, float]] = None,
-            aseguradas: Optional[Set[str]] = None) -> dict:
+            aseguradas: Optional[Set[str]] = None, juego: Optional[Dict[str, float]] = None) -> dict:
     """Los cambios que propone el modelo, con su porqué. `mazo` trae el comandante y las tierras.
+    `juego`: la señal de juego del bracket objetivo (`senal_juego.py`), o None.
 
     `tasar(nombres)` da `{nombre: {precio_clp, origen_precio, tienda}}` y se llama solo con
     las candidatas preseleccionadas que no se tienen (tasar 25 mil no tiene sentido).
@@ -244,7 +252,7 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
             return False
         return r.admite_turnos_extra or ETIQUETA_TURNO_EXTRA not in f.etiquetas
 
-    elegibles = preseleccionar([c for c in candidatas if admitida(c)], pesos, deficit, aseguradas=aseguradas)
+    elegibles = preseleccionar([c for c in candidatas if admitida(c)], pesos, deficit, aseguradas=aseguradas, juego=juego)
     if tasar is not None:
         precios = tasar([c.ficha.nombre for c in elegibles if not c.propia])
         for c in elegibles:
@@ -259,8 +267,8 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
         return {"ok": True, "temas": _temas_salida(pesos), "salen": [], "entran": [], "costo_clp": 0, "roles": [],
                 "candidatas": 0}
     n = nd + nc + 2 * nr     # dos holguras por rol: bajo el piso y bajo el promedio
-    puntajes_d = [puntaje(f, pesos) for f in salibles]
-    puntajes_c = [puntaje(c.ficha, pesos) for c in elegibles]
+    puntajes_d = [puntaje(f, pesos, juego=juego) for f in salibles]
+    puntajes_c = [puntaje(c.ficha, pesos, juego=juego) for c in elegibles]
     escala_precio = max(r.presupuesto_clp or 0, 1.0)
     costo = np.zeros(n)
     extra_mazo = extra_mazo or {}
@@ -313,8 +321,8 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
                 "motivo": "No hay una propuesta que cumpla todo: faltan reemplazos para lo que tiene que salir. "
                           "Prueba con más cambios, con presupuesto o con otro bracket objetivo."}
     x = np.round(resultado.x).astype(int)
-    salen = [_salida(f, p) for f, p, v in zip(salibles, puntajes_d, x[:nd]) if v == 0]
-    entran = [_entrada(c, p, deficit) for c, p, v in zip(elegibles, puntajes_c, x[nd:nd + nc]) if v == 1]
+    salen = [_salida(f, p, juego) for f, p, v in zip(salibles, puntajes_d, x[:nd]) if v == 0]
+    entran = [_entrada(c, p, deficit, juego) for c, p, v in zip(elegibles, puntajes_c, x[nd:nd + nc]) if v == 1]
     quedan = [f for f, v in zip(salibles, x[:nd]) if v == 1] + [c.ficha for c, v in zip(elegibles, x[nd:nd + nc]) if v == 1]
     roles_antes = {rol: conteo_fijo[rol] + sum(f.cantidad for f in salibles if rol in roles_de(f)) for rol in roles}
     roles_despues = {rol: conteo_fijo[rol] + sum(f.cantidad for f in quedan if rol in roles_de(f)) for rol in roles}
@@ -336,19 +344,32 @@ def _temas_salida(pesos: Dict[str, float]) -> List[dict]:
     return [{"clave": k, "nombre": _nombre_tema(k), "peso": v} for k, v in sorted(pesos.items(), key=lambda kv: -kv[1])]
 
 
-def _salida(f: Ficha, p: Tuple[float, List[str], Set[str]]) -> dict:
+def motivo_de_juego(juego: Optional[Dict[str, float]], nombre: str) -> Optional[str]:
+    """El porqué de la señal de juego, para la vista."""
+    valor = de_carta(juego or {}, nombre)
+    if valor >= 4:
+        return "se juega mucho con este comandante en el bracket"
+    if valor >= 1:
+        return "se juega con este comandante en el bracket"
+    return None
+
+
+def _salida(f: Ficha, p: Tuple[float, List[str], Set[str]], juego: Optional[Dict[str, float]] = None) -> dict:
     puntos, temas, roles = p
     partes = [f"toca poco del mazo ({', '.join(_nombre_tema(t) for t in temas)})" if temas
               else "no toca ningún tema del mazo"]
+    if juego is not None and not de_carta(juego, f.nombre):
+        partes.append("casi no se juega con este comandante en el bracket")
     if roles:
         partes.append(f"su rol ({', '.join(sorted(roles))}) sobra o lo cubren mejor las que entran")
     motivo = "; ".join(partes)
     return {"nombre": f.nombre, "puntaje": puntos, "roles": sorted(roles), "motivo": motivo}
 
 
-def _entrada(c: Candidata, p: Tuple[float, List[str], Set[str]], deficit: Set[str]) -> dict:
+def _entrada(c: Candidata, p: Tuple[float, List[str], Set[str]], deficit: Set[str],
+             juego: Optional[Dict[str, float]] = None) -> dict:
     puntos, temas, roles = p
-    motivos = []
+    motivos = [m for m in [motivo_de_juego(juego, c.ficha.nombre)] if m]
     if temas:
         motivos.append("sinergia: " + ", ".join(_nombre_tema(t) for t in temas))
     if roles & deficit:

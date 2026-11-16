@@ -56,14 +56,17 @@ tiendas". Ese es el diferencial, y el constructor lo usa como restricción de pr
   ya existe: una etiqueta por persona, **"Pepe" y "Mari"** (el usuario era "Yo" hasta la
   migración de la F2a). Separarlas cuesta poco y sirve: el constructor puede armar
   "con lo mío", "con lo de ella" o "con lo de los dos".
-* **EDHREC no entra al puntaje del constructor.** Su sinergia tiene un sesgo de
+* **EDHREC no entraba al puntaje del constructor (revertido el 2026-11-16 en los brackets
+  3-5: el usuario autorizó datos de juego, con EDHTop16 para el 5; ver *Poder por bracket* en
+  `constructor.md`; en el 1 y el 2 sigue sin popularidad).** Su sinergia tiene un sesgo de
   retroalimentación: una carta que ya está en muchos mazos se recomienda, y por eso entra en
   los mazos nuevos, lo que sube su porcentaje. El *lift* que publicaron corrige el sesgo de
   popularidad en la cuenta, pero no el ciclo. La sinergia sale de fuentes que no dependen de
   qué juega la gente: el texto y los tipos de las cartas (Scryfall), los roles funcionales
   (etiquetas `otag:` de Scryfall) y los combos (Commander Spellbook). Si algún día se muestra
-  la popularidad de EDHREC, va como dato informativo, nunca en el puntaje. **Hecho el
-  2026-11-16** (ver *EDHREC* en `constructor.md`): a la vista y para ampliar las candidatas, no en el puntaje.
+  la popularidad de EDHREC, va como dato informativo. **Hecho el 2026-11-16** (ver *EDHREC*
+  en `constructor.md`): a la vista y para ampliar las candidatas; en los brackets 3-5 también
+  en el puntaje, por la decisión de arriba.
 
 ## Cómo se ve un mazo (visión del usuario)
 
@@ -86,7 +89,7 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 | F2 | Colección de verdad + importar ManaBox | **F2a hecha** (2026-11-15: copias, importador, Pepe y Mari); **F2b hecha** (2026-11-15: página *Colección*, valor en CLP) |
 | F3 | Mazos completos (100 cartas, comandante, costo de completar) | **Hecha** (2026-11-15, ver *F3 hecha*) |
 | F4 | Análisis de mazo y bracket con varias fuentes | **Hecha** (2026-11-15; detalle en `analisis-mazos.md`) |
-| F5 | Constructor (optimización con restricciones) | **Hecha** (2026-11-16): mejorar un mazo (con EDHREC a la vista) y armar uno desde cero; el detalle está en `constructor.md` |
+| F5 | Constructor (optimización con restricciones) | **Hecha** (2026-11-16): mejorar un mazo (con EDHREC a la vista) y armar uno desde cero, con poder por bracket (señal de juego de EDHREC y EDHTop16 en los brackets 3-5); el detalle está en `constructor.md` |
 | F6 | Escáner propio | Baja prioridad: ManaBox cumple |
 
 * **F1. Catálogo local de Scryfall.** El archivo masivo *Oracle Cards* (una fila por carta,
@@ -142,8 +145,8 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
   - **Candidatas**: cartas legales en Commander dentro de la identidad del comandante (catálogo
     de Scryfall), sin las prohibidas, y con al menos un rol o sinergia; el grupo se acota a
     unas pocas centenas antes de optimizar.
-  - **Puntaje sin popularidad** (decisión del usuario sobre EDHREC, que vale igual para la
-    inclusión de Commander Salt): sinergia por texto y tipos con el comandante y el mazo
+  - **Puntaje** (sin popularidad en los brackets 1-2; con la señal de juego en el 3-5, por la
+    decisión del 2026-11-16 en `constructor.md`): sinergia por texto y tipos con el comandante y el mazo
     (palabras clave, tipos de criatura, disparadores que el mazo alimenta), rol que le falta
     contra el promedio de su comandante y bracket (F4), combos de Spellbook que completa, y
     si ya se tiene (colección del dueño, copias compartidas por impresión).
@@ -360,7 +363,8 @@ El usuario armó sus 7 mazos reales ("atraxa irl", "jin irl"...) y pidió tres c
 |---|---|---|
 | Scryfall (archivos *Oracle Cards*, *Default Cards* y *Oracle Tags*; `/cards/collection` para lo que falte) | Catálogo, impresiones, roles, Game Changer | Archivos masivos una vez al día (F1); `requests` fuera de la extracción (como `identidad_tokens.py`) |
 | Commander Spellbook (`find-my-combos`, `estimate-bracket`) | Combos de dos cartas y un bracket externo | API abierta |
-| EDHREC (páginas de comandante por bracket) | Inclusión y synergy por carta: a la vista y para ampliar las candidatas de *mejorar*, nunca en el puntaje | El JSON de su sitio, `src/edhrec.py` |
+| EDHREC (páginas de comandante por bracket) | Inclusión y synergy por carta: a la vista, para ampliar las candidatas y, en los brackets 3-5, en el puntaje | El JSON de su sitio, `src/edhrec.py` |
+| EDHTop16 (staples y comandantes de torneo) | Cartas más jugadas el último año con cada comandante: señal del bracket 5 | Sus páginas públicas, `src/edhtop16.py` |
 | Commander Salt y otros estimadores | Columna de brackets, razones y roles por comandante | Ver `analisis-mazos.md` (estado del arte del 2026-11-15) |
 | ManaBox | Escanear la colección | CSV exportado por el usuario |
 | Moxfield / Archidekt | Mazos ya armados | El importador que existe (`src/mazos.py`) |

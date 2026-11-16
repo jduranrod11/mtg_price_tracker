@@ -90,3 +90,5 @@ respaldo.env
 .claude/settings.local.json
 # Memoria local de subagentes (memory: local)
 .claude/agent-memory-local/
+cache_edhtop16.json
+cache_edhtop16.parcial

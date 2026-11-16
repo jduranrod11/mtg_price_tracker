@@ -1,8 +1,10 @@
 """EDHREC: en cuántos mazos del mismo comandante (y bracket) va cada carta, y su *synergy*.
 
-**Nunca entra al puntaje del constructor** (decisión del usuario, `coleccion-mazos.md`): su
-sinergia tiene un ciclo de retroalimentación (lo que se recomienda se juega, y lo que se juega
-se recomienda). Se usa de dos maneras, aprobadas el 2026-11-16:
+En los brackets 1 y 2 **no entra al puntaje del constructor**: su sinergia tiene un ciclo de
+retroalimentación (lo que se recomienda se juega, y lo que se juega se recomienda). Desde el
+2026-11-16, en los brackets 3 a 5 su inclusión sí entra, como **señal de juego**
+(`senal_juego.py`; decisión del usuario tras la investigación de `reports/`). Además se usa de
+dos maneras, aprobadas el 2026-11-16:
 
 * **Como dato a la vista** en *Mejorar este mazo*: en qué % de los mazos de ese comandante en
   el bracket va cada carta que entra o sale, y su synergy.
@@ -145,7 +147,18 @@ def consultar(comandantes: List[str], bracket: Optional[int], ahora: Optional[fl
     try:
         respuesta = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
         respuesta.raise_for_status()
-        resumen = resumir(respuesta.json(), bracket if bracket in BRACKETS else None)
+        datos = respuesta.json()
+        try:
+            resumen = resumir(datos, bracket if bracket in BRACKETS else None)
+        except KeyError:
+            # La página existe pero ese comandante no tiene mazos en ese bracket (Chandler en cEDH:
+            # 200 con "header" y sin cartas). Es un dato, no un fallo: no bloquea las consultas
+            # de los demás comandantes, y se guarda como cualquier otro.
+            pagina = ((datos.get("container") or {}).get("json_dict") if isinstance(datos, dict) else None) or {}
+            if not (isinstance(datos, dict) and datos.get("header") and "card" in pagina and "cardlists" not in pagina):
+                raise
+            resumen = {"comandante": None, "slug": nombre, "mazos": 0,
+                       "bracket": bracket if bracket in BRACKETS else None, "cartas": {}}
         resumen["slug"] = resumen.get("slug") or nombre   # sin el suyo, el enlace decía "None"
     except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
         logger.warning(f"EDHREC no respondió ({nombre}, bracket {bracket}): {e}")
@@ -155,5 +168,5 @@ def consultar(comandantes: List[str], bracket: Optional[int], ahora: Optional[fl
         cache = _leer_cache()
         cache[clave] = {"consultado": ahora, "resumen": resumen}
         _guardar_cache(cache)
-    logger.info(f"EDHREC: {resumen['mazos']} mazos de {resumen['comandante']} (bracket {bracket}).")
+    logger.info(f"EDHREC: {resumen['mazos']} mazos de {resumen['comandante'] or nombre} (bracket {bracket}).")
     return resumen

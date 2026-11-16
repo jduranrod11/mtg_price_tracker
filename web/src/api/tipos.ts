@@ -806,7 +806,9 @@ export interface MazoArmadoNuevo {
   hechizos: { nombre: string; valor_mana: number; valor: number; tipo: string; pips: number; puntaje: number; roles: string[]; motivo: string;
               propia: boolean; precio_clp: number | null; origen_precio: string; tienda: string | null;
               game_changer: boolean; edhrec?: DatoEdhrec | null }[]
-  tierras: { nombre: string; cantidad: number; propia: boolean; basica: boolean; da: string; motivo: string; edhrec?: DatoEdhrec | null }[]
+  tierras: { nombre: string; cantidad: number; propia: boolean; basica: boolean; da: string; motivo: string;
+             precio_clp?: number | null; origen_precio?: string; tienda?: string | null; game_changer?: boolean;
+             edhrec?: DatoEdhrec | null }[]
   cartas: number
   costo_clp: number
   roles: { rol: string; piso: number; promedio: number; cuenta: number }[]
@@ -820,6 +822,8 @@ export interface MazoArmadoNuevo {
   candidatas: number
   texto: string
   edhrec?: { mazos: number; bracket: number | null; enlace: string } | null
+  /** La señal de juego del bracket objetivo (3-5): de dónde sale y su aviso, o null. */
+  juego?: SenalDeJuego | null
 }
 
 export interface MejoraMazo {
@@ -832,9 +836,14 @@ export interface MejoraMazo {
   entran: { nombre: string; puntaje: number; roles: string[]; motivo: string; propia: boolean;
             precio_clp: number | null; origen_precio: string; tienda: string | null; edhrec?: DatoEdhrec | null }[]
   salen: { nombre: string; puntaje: number; roles: string[]; motivo: string; edhrec?: DatoEdhrec | null }[]
-  /** Los mazos de su comandante en EDHREC: solo informativo, nunca entra al puntaje. */
+  /** Los mazos de su comandante en EDHREC (en los brackets 3-5 también es la señal de juego). */
   edhrec?: { mazos: number; bracket: number | null; enlace: string } | null
+  /** La señal de juego del bracket objetivo (3-5): de dónde sale y su aviso, o null. */
+  juego?: SenalDeJuego | null
   costo_clp: number
   roles: { rol: string; piso: number; promedio: number; antes: number; despues: number }[]
   candidatas: number
 }
+
+/** De dónde sale la señal de juego del constructor y, si aplica, por qué no es la del comandante. */
+export interface SenalDeJuego { fuente: string | null; aviso: string | null }

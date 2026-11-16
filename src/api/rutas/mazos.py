@@ -13,10 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 
-from src import commander_salt, edhrec, spellbook
+from src import commander_salt, edhrec, edhtop16, spellbook
 from src.analytics.consistencia import probabilidades
 from src.analytics import analisis_mazo, constructor
 from src.analytics import armar_mazo as desde_cero
+from src.analytics import senal_juego
 from src.analytics.brackets import VERSIONES, VIGENTE
 from src.analytics.costo_mazo import costo_de_completar
 from src.analytics.valor_coleccion import cargar_indice
@@ -110,6 +111,29 @@ def comandantes(q: str = "") -> dict:
         sesion_catalogo.close()
 
 
+def _senal_de_juego(comandantes: List[str], identidad: str, bracket: int, resumen_edhrec: Optional[dict],
+                    tierras: Optional[set] = None) -> Optional[dict]:
+    """La señal de juego del bracket objetivo (`senal_juego.py`): EDHREC de su bracket y, en el 5,
+    EDHTop16. En el 5, si EDHREC casi no tiene mazos cEDH del comandante, su página optimizada
+    (las tierras, que EDHTop16 no lista); si EDHTop16 no lo tiene, los comandantes de cEDH de sus
+    colores."""
+    if bracket not in senal_juego.PESO_JUEGO:
+        return None
+    pagina = resumen_edhrec
+    if bracket == 5 and (not pagina or pagina.get("mazos", 0) < senal_juego.CONFIANZA):
+        pagina = edhrec.consultar(comandantes, 4) or pagina
+    staples = referencias = paginas = None
+    if bracket == 5:
+        staples = edhtop16.staples(comandantes)
+        portada = edhtop16.comandantes_cedh() if staples is not None and not staples.get("cartas") else None
+        if portada is not None:
+            nombres = senal_juego.referencias_de_colores(portada, identidad, edhtop16.nombre_de(comandantes))
+            referencias = [edhtop16.staples([n]) for n in nombres]
+            # Las tierras (que EDHTop16 no lista) de sus páginas cEDH en EDHREC; solo al armar.
+            paginas = [edhrec.consultar(n.split(" / "), 5) for n in nombres] if tierras else None
+    return senal_juego.senal(bracket, " / ".join(comandantes), pagina, staples, referencias, paginas, tierras)
+
+
 class PedidoArmar(BaseModel):
     comandante: str = Field(min_length=1, max_length=200)
     dueno: str = Field(min_length=1, max_length=100)
@@ -147,24 +171,29 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
                                      propia=c.nombre in propias)
 
     reglas = VERSIONES[VIGENTE][pedido.bracket_objetivo]
-    restricciones = desde_cero.RestriccionesArmado(
-        presupuesto_clp=pedido.presupuesto_clp, tope_game_changers=reglas.max_game_changers,
+    resumen_edhrec = edhrec.consultar([carta.nombre], pedido.bracket_objetivo)
+    juego = _senal_de_juego([carta.nombre], identidad, pedido.bracket_objetivo, resumen_edhrec,
+                            tierras={c.nombre for c in tierras})
+    restricciones = desde_cero.restricciones_del_bracket(
+        pedido.bracket_objetivo, presupuesto_clp=pedido.presupuesto_clp, tope_game_changers=reglas.max_game_changers,
         admite_tierras_masivas=reglas.destruccion_masiva_de_tierras, admite_turnos_extra=reglas.turnos_extra != "ninguno",
-        fijas=set(pedido.fijas))
+        fijas=set(pedido.fijas), juego=(juego or {}).get("valores", {}))
     con_plata = pedido.presupuesto_clp is not None
     pedido_de, tasar = _tasadores(cache, con_plata)
-    resumen_edhrec = edhrec.consultar([carta.nombre], pedido.bracket_objetivo)
     resultado = desde_cero.armar([comandante], identidad, [candidata(c) for c in hechizos], [candidata(c) for c in tierras],
                                  restricciones, tasar if con_plata else None, excluidas=comandantes_ajenos,
                                  aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)))
     for c in resultado.get("hechizos", []) + resultado.get("tierras", []):
         c["edhrec"] = None if c.get("basica") else edhrec.dato_de(resumen_edhrec, c["nombre"])
-    compras = [h["nombre"] for h in resultado.get("hechizos", []) if not h["propia"]]
+    # Las no básicas también se compran ahora (las básicas se dan por tenidas).
+    compras = [x["nombre"] for x in resultado.get("hechizos", []) + resultado.get("tierras", [])
+               if not x.get("propia", True)]
     if con_plata and compras:
         costo = pedido_de(compras)   # lo que se paga es el pedido (Reglas #7)
         resultado["costo_clp"], resultado["pedidos"] = costo["total_clp"], costo["pedidos"]
     resultado["edhrec"] = ({"mazos": resumen_edhrec["mazos"], "bracket": resumen_edhrec["bracket"],
                             "enlace": edhrec.enlace(resumen_edhrec)} if resumen_edhrec else None)
+    resultado["juego"] = {"fuente": juego["fuente"], "aviso": juego["aviso"]} if juego else None
     if resultado.get("ok"):
         # El bracket estimado del resultado, con las reglas de la F4 (sin combos: Spellbook pide
         # un mazo; se estima de nuevo al guardarlo y abrirlo).
@@ -505,9 +534,12 @@ def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_ca
     # EDHREC (los mazos de su comandante en el bracket objetivo): las de mayor synergy se aseguran
     # entre las candidatas y cada carta que entra o sale lleva su dato. Nunca entra al puntaje.
     resumen_edhrec = edhrec.consultar([n for n, _ in comandantes_q], pedido.bracket_objetivo)
+    juego = _senal_de_juego([n for n, _ in comandantes_q], identidad, pedido.bracket_objetivo, resumen_edhrec)
     resultado = constructor.mejorar(fichas, candidatas, restricciones, tasar if con_plata else None,
                                     excluidas=comandantes_ajenos, extra_mazo=extra_mazo,
-                                    aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)))
+                                    aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)),
+                                    juego=juego["valores"] if juego else None)
+    resultado["juego"] = {"fuente": juego["fuente"], "aviso": juego["aviso"]} if juego else None
     for carta in resultado.get("entran", []) + resultado.get("salen", []):
         carta["edhrec"] = edhrec.dato_de(resumen_edhrec, carta["nombre"])
     resultado["edhrec"] = ({"mazos": resumen_edhrec["mazos"], "bracket": resumen_edhrec["bracket"],

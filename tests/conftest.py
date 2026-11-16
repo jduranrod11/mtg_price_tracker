@@ -43,3 +43,15 @@ def sin_catalogo_real(monkeypatch):
 
     monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
     monkeypatch.setattr(imagenes, "_pausa_hasta", [0.0])
+
+
+@pytest.fixture(autouse=True)
+def sin_edhtop16_real(monkeypatch, tmp_path):
+    """EDHTop16 nunca sale a la red ni toca el caché de la máquina: su sitio apunta a un puerto
+    cerrado (las pruebas que lo necesitan reemplazan `requests.get`)."""
+    from src import edhtop16
+
+    monkeypatch.setattr(edhtop16, "ARCHIVO_CACHE", tmp_path / "cache_edhtop16.json")
+    monkeypatch.setattr(edhtop16, "SITIO", "http://127.0.0.1:9")
+    monkeypatch.setattr(edhtop16, "PAUSA_ENTRE_PEDIDOS", 0)
+    monkeypatch.setattr(edhtop16, "_ultimo_fallo", [float("-inf")])

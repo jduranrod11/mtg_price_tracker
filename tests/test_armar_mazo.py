@@ -2,7 +2,15 @@
 Teysa Karlov, Zulaport Cutthroat, tierras de verdad) y lo que destapó medirlo con la colección del
 usuario el 2026-11-16."""
 from src.analytics.analisis_mazo import Ficha
-from src.analytics.armar_mazo import RestriccionesArmado, armar, basicas, colores_que_da, elegir_tierras
+from src.analytics.armar_mazo import (
+    RestriccionesArmado,
+    armar,
+    basicas,
+    colores_que_da,
+    entra_girada,
+    restricciones_del_bracket,
+    valor_de_tierra,
+)
 from src.analytics.constructor import Candidata, temas_del_mazo
 from src.mazos import parsear_texto
 
@@ -37,20 +45,81 @@ def test_teysa_reconoce_las_muertes_y_zulaport_las_toca() -> None:
     assert "sacrificio" in temas_de(ZULAPORT, pesos)
 
 
-def test_tierras_por_colores_que_dan_y_solo_las_propias() -> None:
-    godless = _ficha("Godless Shrine", "Land — Plains Swamp", produce="W,B")
-    marsh = _ficha("Marsh Flats", "Land", texto="{T}, Pay 1 life, Sacrifice Marsh Flats: Search your library for a "
-                                                "Plains or Swamp card, put it onto the battlefield.")
-    bog = _ficha("Bojuka Bog", "Land", produce="B", texto="When Bojuka Bog enters, exile target player's graveyard.")
-    vault = _ficha("Volcanic Island", "Land — Island Mountain", produce="U,R")
-    assert colores_que_da(marsh, "WB") == {"W", "B"}
-    elegidas, _ = elegir_tierras([Candidata(godless, True), Candidata(marsh, True), Candidata(bog, True),
-                                  Candidata(vault, True), Candidata(_ficha("Scrubland", "Land", produce="W,B"), False)],
-                                 "WB", 36, None)
-    nombres = [f.nombre for f in elegidas]
-    # Las de dos colores antes que la de uno; la ajena a la identidad no; la que no se tiene, tampoco.
-    assert nombres[:2] == ["Godless Shrine", "Marsh Flats"] and "Bojuka Bog" in nombres
-    assert "Volcanic Island" not in nombres and "Scrubland" not in nombres
+# Textos reales de Scryfall.
+GODLESS = _ficha("Godless Shrine", "Land — Plains Swamp", produce="W,B",
+                 texto="({T}: Add {W} or {B}.)\nAs Godless Shrine enters, you may pay 2 life. If you don't, it enters tapped.")
+MARSH = _ficha("Marsh Flats", "Land", texto="{T}, Pay 1 life, Sacrifice Marsh Flats: Search your library for a "
+                                            "Plains or Swamp card, put it onto the battlefield, then shuffle.")
+WILDS = _ficha("Evolving Wilds", "Land", texto="{T}, Sacrifice Evolving Wilds: Search your library for a basic land "
+                                               "card, put it onto the battlefield tapped, then shuffle.")
+ORZHOV = _ficha("Orzhov Guildgate", "Land — Gate", produce="W,B", texto="This land enters tapped.\n{T}: Add {W} or {B}.")
+CONCEALED = _ficha("Concealed Courtyard", "Land", produce="W,B",
+                   texto="This land enters tapped unless you control two or fewer other lands.\n{T}: Add {W} or {B}.")
+CITY = _ficha("City of Brass", "Land", produce="W,U,B,R,G",
+              texto="Whenever City of Brass becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.")
+
+
+def test_cuales_entran_giradas() -> None:
+    """Las shock, las fast y las fetch pueden entrar enderezadas; la guildgate y la básica que
+    trae Evolving Wilds, no (lo que no va en los brackets 4 y 5)."""
+    assert entra_girada(ORZHOV) and entra_girada(WILDS)
+    assert not entra_girada(GODLESS) and not entra_girada(CONCEALED) and not entra_girada(MARSH)
+
+
+def test_tierras_valen_por_sobre_una_basica() -> None:
+    """Con dos colores, las de dos colores valen; en monocolor, City of Brass no vale nada (era
+    una de las siete de cualquier color del mazo de Chandler). La girada pesa menos en el 3 y no
+    puede ir en el 4."""
+    assert colores_que_da(MARSH, "WB") == {"W", "B"}
+    r3, r4 = RestriccionesArmado(bracket=3), RestriccionesArmado(bracket=4)
+    assert valor_de_tierra(Candidata(GODLESS, True), "WB", {}, r3) > 0
+    # La guildgate en dos colores vale menos que una básica (la guía de EDHREC 2026 las deja
+    # fuera); una de tres colores girada sí vale en el 3, y en el 4 ninguna girada.
+    triome = _ficha("Zagoth Triome", "Land — Swamp Forest Island", produce="B,G,U",
+                    texto="({T}: Add {B}, {G}, or {U}.)\nThis land enters tapped.\nCycling {3}")
+    assert valor_de_tierra(Candidata(ORZHOV, True), "WB", {}, r3) is None
+    assert valor_de_tierra(Candidata(triome, True), "BGU", {}, r3) > 0
+    assert valor_de_tierra(Candidata(triome, True), "BGU", {}, r4) is None
+    assert valor_de_tierra(Candidata(WILDS, True), "B", {}, r4) is None
+    assert valor_de_tierra(Candidata(CITY, True), "R", {}, r4) is None
+    # Con señal de juego, la de cualquier color sí puede valer en monocolor.
+    assert valor_de_tierra(Candidata(CITY, True), "R", {}, RestriccionesArmado(bracket=4, juego={"City of Brass": 3.0})) > 0
+
+
+def test_tierras_en_el_modelo_compran_y_respetan_colores() -> None:
+    """Con presupuesto, la no básica que vale se compra; la ajena a la identidad no se ofrece (no
+    viene en las candidatas) y las básicas completan."""
+    candidatas = [Candidata(_relleno(i, coste="{W}{B}"), propia=True) for i in range(20)]
+    tierras = [Candidata(GODLESS, False), Candidata(ORZHOV, True), Candidata(MARSH, False)]
+
+    def tasar(nombres: list) -> dict:
+        return {n: {"precio_clp": 1000.0, "origen_precio": "local"} for n in nombres}
+    r = RestriccionesArmado(tierras=79, pisos={}, promedios={}, presupuesto_clp=100000.0, bracket=4)
+    mazo = armar([TEYSA], "WB", candidatas, tierras, r, tasar)
+    nombres = {t["nombre"] for t in mazo["tierras"]}
+    assert mazo["ok"] and mazo["cartas"] == 100
+    assert {"Godless Shrine", "Marsh Flats"} <= nombres and "Orzhov Guildgate" not in nombres
+    assert next(t for t in mazo["tierras"] if t["nombre"] == "Godless Shrine")["propia"] is False
+    assert mazo["costo_clp"] == 2000
+
+
+def test_la_plantilla_cambia_con_el_bracket() -> None:
+    r3, r5 = restricciones_del_bracket(3), restricciones_del_bracket(5)
+    assert r3.tierras == 36 and r5.tierras == 29
+    assert r5.promedios["ramp"] > r3.promedios["ramp"] and r5.pisos["barridas"] == 0
+
+
+def test_la_senal_de_juego_elige_y_el_promedio_de_maná_tiene_tope() -> None:
+    """En el bracket 5 la señal manda (Chandler: sin temas, el puntaje era solo eficiencia) y el
+    promedio del valor de maná de los hechizos queda bajo el tope del bracket."""
+    caras = [Candidata(_ficha(f"Cara {i}", "Sorcery", 6, "{5}{B}", "Draw two cards.", "B"), True) for i in range(5)]
+    baratas = [Candidata(_relleno(i, mv=1, coste="{B}"), True) for i in range(20)]
+    r = RestriccionesArmado(tierras=79, pisos={}, promedios={}, bracket=5, juego={"Cara 0": 8.0, "Cara 1": 8.0})
+    mazo = armar([KRRIK], "B", caras + baratas, [], r)
+    nombres = {h["nombre"] for h in mazo["hechizos"]}
+    assert mazo["ok"] and {"Cara 0", "Cara 1"} <= nombres
+    assert mazo["curva_promedio"] <= 2.3
+    assert "se juega mucho" in next(h for h in mazo["hechizos"] if h["nombre"] == "Cara 0")["motivo"]
 
 
 def test_las_basicas_siguen_a_los_simbolos_y_la_incolora_es_wastes() -> None:
@@ -112,14 +181,19 @@ def test_una_pedida_que_no_puede_entrar_se_dice_y_el_nombre_no_distingue_mayuscu
     assert "Zulaport Cutthroat" in {h["nombre"] for h in mazo["hechizos"]}
     fuera = {f["nombre"]: f["motivo"] for f in mazo["fijas_fuera"]}
     assert "Game Changer" in fuera["Necropotence"]
-    assert "las tierras se eligen aparte" in fuera["Command Tower"]
+    assert "no es una carta legal" in fuera["Command Tower"]   # sin tierras candidatas: no la hay
 
 
 def test_las_tierras_con_rol_descuentan_de_su_cuota() -> None:
-    """Cabal Coffers es ramp: con el piso de ramp en 1, ningún hechizo tiene que serlo."""
+    """Cabal Coffers es ramp: con el piso de ramp en 1, ningún hechizo tiene que serlo.
+
+    Cambió el 2026-11-16 (las no básicas compiten con las básicas dentro del modelo): sin señal ni
+    tema, Coffers vale -1 frente a una básica y un hechizo barato con el mismo rol le gana. Antes
+    las rocas eran de valor 1 (eficiencia 1) y ahora de 3: con las de 1 entra una roca y no Coffers
+    (caso de abajo), que es lo esperado sin datos de juego."""
     coffers = _ficha("Cabal Coffers", "Land", produce="B", texto="{2}, {T}: Add {B} for each Swamp you control.",
                      etiquetas=("mana-producer",))
-    rocas = [Candidata(_ficha(f"Roca {i}", "Artifact", 1, "{1}", "{T}: Add {C}.", etiquetas=("mana-producer",)), True)
+    rocas = [Candidata(_ficha(f"Roca {i}", "Artifact", 3, "{3}", "{T}: Add {C}.", etiquetas=("mana-producer",)), True)
              for i in range(3)]
     candidatas = rocas + [Candidata(_relleno(10 + i, mv=1), True) for i in range(5)]
     r = RestriccionesArmado(tierras=94, pisos={"ramp": 1.0}, promedios={"ramp": 1.0})
@@ -137,3 +211,31 @@ def test_simbolos_de_color_del_plano() -> None:
     assert simbolos_de_color("{2}{W/U}{W/U}") == 2         # híbrido, uno por símbolo
     assert simbolos_de_color("{X}{1}") == 0 and simbolos_de_color("") == 0
     assert simbolos_de_color("{1}{G} // {3}{G}{G}") == 1   # solo la cara de adelante
+
+
+
+def test_sin_senal_una_roca_barata_le_gana_a_cabal_coffers() -> None:
+    """El caso viejo con el resultado nuevo: rocas de valor 1 (eficiencia) contra Coffers (-1)."""
+    coffers = _ficha("Cabal Coffers", "Land", produce="B", texto="{2}, {T}: Add {B} for each Swamp you control.",
+                     etiquetas=("mana-producer",))
+    rocas = [Candidata(_ficha(f"Roca {i}", "Artifact", 1, "{1}", "{T}: Add {C}.", etiquetas=("mana-producer",)), True)
+             for i in range(3)]
+    candidatas = rocas + [Candidata(_relleno(10 + i, mv=1), True) for i in range(5)]
+    r = RestriccionesArmado(tierras=94, pisos={"ramp": 1.0}, promedios={"ramp": 1.0})
+    mazo = armar([KRRIK], "B", candidatas, [Candidata(coffers, True)], r)
+    assert mazo["ok"] and not any(t["nombre"] == "Cabal Coffers" for t in mazo["tierras"])
+    # Con señal de juego (la juegan sus mazos), Coffers sí entra.
+    r = RestriccionesArmado(tierras=94, pisos={"ramp": 1.0}, promedios={"ramp": 1.0}, juego={"Cabal Coffers": 4.0})
+    assert any(t["nombre"] == "Cabal Coffers" for t in armar([KRRIK], "B", candidatas, [Candidata(coffers, True)], r)["tierras"])
+
+
+def test_una_tierra_pedida_entra_aunque_no_le_gane_a_una_basica() -> None:
+    """¿Falta alguna? también pide tierras: la guildgate entra en el 3 (vale menos que una básica)
+    y en el 4 se dice por qué no (entra girada)."""
+    candidatas = [Candidata(_relleno(i, coste="{W}{B}"), propia=True) for i in range(20)]
+    r3 = RestriccionesArmado(tierras=79, pisos={}, promedios={}, bracket=3, fijas={"orzhov guildgate"})
+    mazo = armar([TEYSA], "WB", candidatas, [Candidata(ORZHOV, True)], r3)
+    assert any(t["nombre"] == "Orzhov Guildgate" for t in mazo["tierras"]) and mazo["fijas_fuera"] == []
+    r4 = RestriccionesArmado(tierras=79, pisos={}, promedios={}, bracket=4, fijas={"Orzhov Guildgate"})
+    mazo = armar([TEYSA], "WB", candidatas, [Candidata(ORZHOV, True)], r4)
+    assert mazo["fijas_fuera"] == [{"nombre": "Orzhov Guildgate", "motivo": "entra girada, y en este bracket no va ninguna"}]

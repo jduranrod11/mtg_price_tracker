@@ -1,6 +1,6 @@
 // Mejorar un mazo (F5, `.claude/rules/constructor.md`): hasta N cambios con su porqué
-// y su costo, sin popularidad en el puntaje. El modelo no ve el poder de una carta que no
-// toca los temas del mazo (Karn, Oko): por eso cada carta que propone sacar se puede
+// y su costo. En los brackets 3-5 el puntaje suma la señal de juego (EDHREC, EDHTop16); aun así
+// el modelo puede no ver el poder de una carta (Karn, Oko): por eso cada carta que propone sacar se puede
 // "mantener", y el modelo vuelve a proponer sin tocarla. No escribe nada.
 
 import { ArrowDownRight, ArrowUpRight, Lock, Sparkles } from 'lucide-react'
@@ -99,13 +99,15 @@ function Resultado({ mejora, alMantener }: { mejora: MejoraMazo; alMantener: (no
         Temas que el mazo juega: {mejora.temas.map((t) => t.nombre).join(', ') || 'ninguno claro'} · pisos según {mejora.fuente_pisos}
         {mejora.modo === 'presupuesto' && <> · comprar lo que entra cuesta <strong className="text-texto">{clp(mejora.costo_clp)}</strong></>}
         {mejora.edhrec && (
-          <> · EDHREC, a la vista y fuera del puntaje:{' '}
+          <> · EDHREC{mejora.juego ? '' : ', a la vista y fuera del puntaje'}:{' '}
             <a href={mejora.edhrec.enlace} target="_blank" rel="noreferrer" className="text-acento hover:underline">
               {mejora.edhrec.mazos.toLocaleString('es-CL')} mazos{mejora.edhrec.bracket ? ` en bracket ${mejora.edhrec.bracket}` : ''}
             </a>
           </>
         )}
+        {mejora.juego?.fuente && <> · señal de juego: {mejora.juego.fuente}</>}
       </p>
+      {mejora.juego?.aviso && <p className="text-xs text-medio">{mejora.juego.aviso}</p>}
       <div className="grid gap-3 lg:grid-cols-2">
         <div>
           <p className="mb-1 flex items-center gap-1 text-sm font-medium"><ArrowUpRight className="size-4 text-bueno" /> Entran ({mejora.entran.length})</p>

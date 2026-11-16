@@ -62,7 +62,7 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 | `src/api/`, `web/` | App web: FastAPI (`rutas/` por área) y front React (`src/paginas/`, `src/componentes/`) |
 | `src/movil.py`, `web/movil/`, `web/src/movil/` | Foto y PWA de solo lectura para el móvil |
 | `src/alertas.py`, `src/imagenes_telegram.py`, `src/bot_telegram.py` | Telegram: alertas, imágenes y bot |
-| `src/busqueda.py`, `src/sondeo_set.py`, `src/mazos.py`, `src/identidad_tokens.py`, `src/catalogo_scryfall.py`, `src/spellbook.py`, `src/commander_salt.py`, `src/edhrec.py` | Búsqueda puntual y sondeo de un set (sin escribir precios), mazos, tokens, el catálogo de Scryfall y las fuentes del bracket y de EDHREC (`coleccion-mazos.md`, `analisis-mazos.md`, `constructor.md`) |
+| `src/busqueda.py`, `src/sondeo_set.py`, `src/mazos.py`, `src/identidad_tokens.py`, `src/catalogo_scryfall.py`, `src/spellbook.py`, `src/commander_salt.py`, `src/edhrec.py`, `src/edhtop16.py` | Búsqueda puntual y sondeo de un set (sin escribir precios), mazos, tokens, el catálogo de Scryfall y las fuentes del bracket, de EDHREC y de EDHTop16 (`coleccion-mazos.md`, `analisis-mazos.md`, `constructor.md`) |
 | `src/whatsapp.py`, `src/listas_venta.py`, `src/importar_whatsapp.py`, `src/correo_whatsapp.py` | Ofertas de WhatsApp |
 | `src/runner.py`, `src/progreso.py`, `src/programacion.py`, `src/consola_corrida.py` | Subprocesos, avance del tablero, tarea diaria y su ventana |
 | `src/utils/` | `parsers.py` (atributos del título), `tokens.py`, `logger.py`, `energia.py` (no suspender en corrida) |
@@ -194,6 +194,6 @@ carta comprada va a la colección de su dueño (`dim_coleccion`), nunca se borra
   anti-bloqueo y las reglas de negocio se documentan en el punto donde viven.
 * **Higiene del repositorio:** no versionar artefactos que se regeneran en cada corrida
   (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `respaldos/`, `tracker.log`, `ultima_corrida_programada.log`,
-  `ultima_renovacion.log`, `ultimo_sondeo.log`, `sondeo_en_curso.json`, `cache_imagenes.json`, `cache_spellbook.json`, `cache_commandersalt.json`, `cache_edhrec.json`, `catalogo_scryfall.db`, `cache_scryfall/`, HTML de depuración,
+  `ultima_renovacion.log`, `ultimo_sondeo.log`, `sondeo_en_curso.json`, `cache_imagenes.json`, `cache_spellbook.json`, `cache_commandersalt.json`, `cache_edhrec.json`, `cache_edhtop16.json`, `catalogo_scryfall.db`, `cache_scryfall/`, HTML de depuración,
   `publicacion_movil/`, y en `web/` `dist/`, `dist-movil/` y `node_modules/`). Van en `.gitignore`.
   Tampoco `chats_whatsapp/`, que no se regenera pero trae nombres y teléfonos de terceros.
