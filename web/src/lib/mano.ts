@@ -1,10 +1,13 @@
 // Mano de prueba: barajar el mazo y robar siete, como en la mesa, con el mulligan de Londres
-// (se roban siete otra vez y se dejan tantas al fondo como mulligans se hayan hecho).
+// (se roban siete otra vez y se dejan tantas al fondo como mulligans se hayan hecho). Commander
+// es multijugador: el primer mulligan es gratis (regla 103.5c) y se roba en el primer turno.
 // Todo en el navegador: no toca la base ni la red, salvo las imágenes.
 
 import type { EntradaMazo } from '../api/tipos'
 
 export const MANO_INICIAL = 7
+/** El mulligan más allá del cual no queda mano: el primero es gratis (regla 103.5c, multijugador). */
+export const MULLIGANS_MAXIMO = MANO_INICIAL + 1
 
 export interface CartaDeMano {
   /** Única por copia: un mazo con 30 Swamp tiene 30 claves distintas. */
@@ -30,15 +33,19 @@ export interface EstadoMano {
 }
 
 /**
- * La biblioteca: comandante y principal sin el comandante (está en la zona de mando), una
- * carta por copia. `jugables` son los nombres que no son tierra según el análisis (la curva);
- * sin él, solo las básicas se saben tierras.
+ * La biblioteca: el principal (el comandante está en la zona de mando), una carta por copia.
+ * `jugables` son los nombres que no son tierra según el análisis (la curva); sin él, solo las
+ * básicas se saben tierras. `sinCatalogo` son las que el análisis no pudo leer: la curva no
+ * las trae, pero no por eso son tierras, así que quedan sin saberse.
  */
-export function bibliotecaDe(entradas: EntradaMazo[], jugables: Set<string> | null): CartaDeMano[] {
+export function bibliotecaDe(entradas: EntradaMazo[], jugables: Set<string> | null,
+                             sinCatalogo: Set<string> = new Set()): CartaDeMano[] {
   const cartas: CartaDeMano[] = []
   for (const e of entradas) {
     if (e.seccion !== 'mainboard') continue
-    const tierra = e.basica ? true : jugables ? !jugables.has(e.carta_nombre) : null
+    const tierra = e.basica ? true
+      : !jugables || sinCatalogo.has(e.carta_nombre) ? null
+      : !jugables.has(e.carta_nombre)
     for (let i = 0; i < e.cantidad; i++) {
       cartas.push({
         clave: `${e.id}-${i}`, nombre: e.carta_nombre, tierra, set_code: e.set_code,
@@ -65,13 +72,13 @@ export function repartir(cartas: CartaDeMano[], mulligans = 0, tirada = 0,
   const n = Math.min(MANO_INICIAL, biblioteca.length)
   return {
     biblioteca: biblioteca.slice(n), mano: biblioteca.slice(0, n), mulligans,
-    porDevolver: Math.min(mulligans, n), robadas: 0, tirada: tirada + 1,
+    porDevolver: Math.min(Math.max(mulligans - 1, 0), n), robadas: 0, tirada: tirada + 1,
   }
 }
 
 /** Mulligan: todo vuelve a la biblioteca, se baraja y se roban siete de nuevo. */
 export function mulligan(estado: EstadoMano, cartas: CartaDeMano[], aleatorio: () => number = Math.random): EstadoMano {
-  return repartir(cartas, Math.min(estado.mulligans + 1, MANO_INICIAL), estado.tirada, aleatorio)
+  return repartir(cartas, Math.min(estado.mulligans + 1, MULLIGANS_MAXIMO), estado.tirada, aleatorio)
 }
 
 /** Deja una carta de la mano al fondo de la biblioteca (lo que pide el mulligan). */

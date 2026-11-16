@@ -31,6 +31,11 @@ export interface MarcaWhatsapp {
 }
 
 /** "WhatsApp $X": la carta también está en venta en un grupo, en verde si sale más barata. */
+/** El precio de hoy es el mínimo de los últimos 30 días (con medio punto de holgura por redondeo). */
+export function enSuMinimo(vsMinimo: number | null): boolean {
+  return vsMinimo !== null && vsMinimo <= 0.005
+}
+
 export function InsigniaWhatsapp({ marca }: { marca: MarcaWhatsapp | undefined }) {
   if (!marca) return null
   const masBarata = (marca.ahorro ?? 0) > 0
@@ -222,7 +227,7 @@ export function TablaCarrito({ cartas, tasa, alElegir, seleccionada, whatsapp }:
               <td className="cifra hidden px-3 py-2 text-right md:table-cell">
                 {c.vs_minimo === null ? (
                   <span className="text-tenue">—</span>
-                ) : c.vs_minimo <= 0.005 ? (
+                ) : enSuMinimo(c.vs_minimo) ? (
                   <Insignia tono="bueno">mínimo</Insignia>
                 ) : (
                   <span className="text-suave">{porcentaje(c.vs_minimo)}</span>

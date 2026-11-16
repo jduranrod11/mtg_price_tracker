@@ -137,7 +137,8 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   carta de Magic, el acento es el azul de su óvalo y el latón del logo (`--marca`) queda para
   la marca. `--info` pasó de azul a verde azulado para no confundirse con el acento (lo
   encontró `revisor-reglas`). La PWA del móvil (`theme-color`, manifiesto) y la imagen de
-  Telegram (`imagenes_telegram.py`) copian los mismos tokens. Antes: gris azulado con turquesa, el tablero oscuro de cualquier producto. Los
+  Telegram (`imagenes_telegram.py`) copian los mismos tokens. Antes: gris azulado con
+  turquesa, el tablero oscuro de cualquier producto. Los
   colores de estado y la paleta de los gráficos (`--serie-N`) **no cambiaron**: son
   información. Validada contra las superficies nuevas: la paleta de los gráficos pasa igual que
   antes (en claro, las mismas tres bajo 3:1); el texto tenue sube de 3,9 a 4,2:1 en oscuro y de
@@ -155,8 +156,13 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
 * **Un elemento entretenido por página**, que además sirva (pedido del usuario al aprobar la
   paleta). En el mazo, la **mano de prueba** (`ManoDePrueba.tsx`, lógica en `lib/mano.ts`):
   baraja el principal, roba siete en abanico, mulligan de Londres (se eligen las que van al
-  fondo) y robo por turno (en Commander se roba también en el primero). Las tierras se cuentan
+  fondo; el primero es gratis, regla 103.5c de multijugador) y robo por turno (en Commander
+  se roba también en el primero). Las cartas sin catálogo no se cuentan como tierra ni hechizo. Las tierras se cuentan
   con la curva del análisis; sin él, no se dicen. El reparto es la única animación sin clic.
+  En **Comprar**, las cinco mejores que hoy están en su **mínimo de 30 días** (`enSuMinimo`,
+  el mismo criterio de la columna "vs. mín. 30d") brillan como foil: un arcoíris quieto, y con
+  el mouse la carta se inclina y el brillo lo sigue. Lo dicen también en texto ("mínimo 30
+  días"): el efecto no es la única señal.
 * **Los símbolos de maná llevan la sombra de Scryfall** (abajo a la izquierda): los círculos
   claros se perdían sobre el fondo claro.
 * **Se verifica mirando**, no solo con pruebas: capturas en oscuro, claro y a 390 px de ancho

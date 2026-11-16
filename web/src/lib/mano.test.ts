@@ -65,10 +65,23 @@ describe('mano de prueba', () => {
     expect(cuenta.tierras + cuenta.hechizos).toBe(7)
   })
 
-  it('mulligan de Londres: siete otra vez y se dejan tantas al fondo como mulligans', () => {
+  it('una carta sin catálogo no se cuenta como tierra (la curva no la trae)', () => {
+    const cartas = bibliotecaDe([...ENTRADAS, entrada(11, 'Carta Nueva De 2027')], JUGABLES, new Set(['Carta Nueva De 2027']))
+    expect(cartas.find((c) => c.nombre === 'Carta Nueva De 2027')?.tierra).toBeNull()
+    expect(contarTierras(cartas.filter((c) => c.nombre === 'Carta Nueva De 2027'))).toBeNull()
+  })
+
+  it('el primer mulligan es gratis (multijugador); el segundo deja una al fondo', () => {
     const cartas = bibliotecaDe(ENTRADAS, JUGABLES)
-    let e = mulligan(mulligan(repartir(cartas, 0, 0, semilla(5)), cartas, semilla(6)), cartas, semilla(8))
-    expect(e.mulligans).toBe(2)
+    const uno = mulligan(repartir(cartas, 0, 0, semilla(5)), cartas, semilla(6))
+    expect(uno.mulligans).toBe(1)
+    expect(uno.porDevolver).toBe(0)
+  })
+
+  it('mulligan de Londres: siete otra vez y se dejan tantas al fondo como mulligans pagados', () => {
+    const cartas = bibliotecaDe(ENTRADAS, JUGABLES)
+    let e = mulligan(mulligan(mulligan(repartir(cartas, 0, 0, semilla(5)), cartas, semilla(6)), cartas, semilla(8)), cartas, semilla(4))
+    expect(e.mulligans).toBe(3)
     expect(e.mano).toHaveLength(7)
     expect(e.porDevolver).toBe(2)
     expect(robar(e)).toBe(e)  // no se roba con cartas por devolver

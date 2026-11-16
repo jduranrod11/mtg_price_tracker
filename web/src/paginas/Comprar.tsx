@@ -4,7 +4,7 @@
 
 import clsx from 'clsx'
 import { Clock, Download, Search, SlidersHorizontal, Tag } from 'lucide-react'
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState, type PointerEvent } from 'react'
 
 import { urlCatalogo, useCarrito, useEstado, useWhatsapp } from '../api/consultas'
 import { ErrorApi, urlImagen } from '../api/cliente'
@@ -13,7 +13,7 @@ import { DetalleCarta } from '../componentes/DetalleCarta'
 import { FlujoDiario } from '../componentes/FlujoDiario'
 import { Optimizador } from '../componentes/Optimizador'
 import { Pedidos } from '../componentes/Pedidos'
-import { TONO_EVALUACION, TablaCarrito, type MarcaWhatsapp } from '../componentes/TablaCarrito'
+import { TONO_EVALUACION, TablaCarrito, enSuMinimo, type MarcaWhatsapp } from '../componentes/TablaCarrito'
 import { AvisoExportar } from '../componentes/Whatsapp'
 import { Aviso, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { Desplegable, SeleccionMultiple } from '../componentes/ui/desplegable'
@@ -33,7 +33,28 @@ export function Kpi({ etiqueta, valor, detalle, tono }: {
 }
 
 /**
+ * El brillo foil sigue al puntero y la carta se inclina hacia él. Se escribe en variables CSS
+ * (sin estado de React): mover el mouse no vuelve a dibujar la portada.
+ */
+function inclinar(e: PointerEvent<HTMLElement>) {
+  if (e.pointerType !== 'mouse') return
+  const caja = e.currentTarget.getBoundingClientRect()
+  const x = (e.clientX - caja.left) / caja.width
+  const y = (e.clientY - caja.top) / caja.height
+  e.currentTarget.style.setProperty('--foil-x', `${x * 100}%`)
+  e.currentTarget.style.setProperty('--foil-y', `${y * 100}%`)
+  e.currentTarget.style.setProperty('--inclina-x', `${(0.5 - y) * 10}deg`)
+  e.currentTarget.style.setProperty('--inclina-y', `${(x - 0.5) * 12}deg`)
+}
+
+function enderezar(e: PointerEvent<HTMLElement>) {
+  for (const v of ['--foil-x', '--foil-y', '--inclina-x', '--inclina-y']) e.currentTarget.style.removeProperty(v)
+}
+
+/**
  * Las cinco de mejor Dólar Efectivo, con su carta a la vista: lo primero que se mira.
+ * Las que hoy están en su mínimo de 30 días brillan como una carta foil (y lo dicen en texto):
+ * el brillo es información, no adorno.
  * En el teléfono van en `carrusel`: en grilla ocupaban una pantalla entera antes de la lista.
  */
 export function Mejores({ cartas, alElegir, carrusel = false }: {
@@ -48,18 +69,27 @@ export function Mejores({ cartas, alElegir, carrusel = false }: {
         ? '-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none]'
         : 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5'}
     >
-      {top.map((c, i) => (
+      {top.map((c, i) => {
+        const foil = enSuMinimo(c.vs_minimo)
+        return (
         <button
           key={c.carta} type="button" onClick={() => alElegir(c)}
+          onPointerMove={foil ? inclinar : undefined} onPointerLeave={foil ? enderezar : undefined}
           className={clsx(
             'group overflow-hidden rounded-xl border border-borde bg-superficie text-left transition hover:border-acento/50 hover:shadow-md',
+            foil && 'carta-foil',
             carrusel && 'w-36 shrink-0 snap-start',
           )}
         >
           <div className="relative aspect-[5/4] overflow-hidden bg-superficie-2">
             <img src={urlImagen(c.carta, c.edicion, 'normal')} alt="" loading="lazy" className="w-full object-cover object-top transition group-hover:scale-[1.03]" />
+            {foil && <span aria-hidden className="brillo-foil" />}
             {/* Abajo: arriba tapaba el nombre impreso en la carta. */}
             <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-1.5 text-xs font-semibold text-white">#{i + 1}</span>
+            {foil && (
+              <span className="absolute right-2 bottom-2 rounded-md bg-black/60 px-1.5 text-xs font-medium text-white"
+                    title="El precio de hoy es el más bajo de los últimos 30 días">mínimo 30 días</span>
+            )}
           </div>
           <div className="space-y-0.5 p-3">
             <p className="truncate text-sm font-medium">{c.carta}</p>
@@ -70,7 +100,8 @@ export function Mejores({ cartas, alElegir, carrusel = false }: {
             </div>
           </div>
         </button>
-      ))}
+        )
+      })}
     </section>
   )
 }

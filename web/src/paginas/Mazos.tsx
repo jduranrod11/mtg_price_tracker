@@ -335,6 +335,7 @@ export function Mazo() {
   // Lo que no es tierra, según la curva del análisis: la mano de prueba cuenta tierras con esto.
   const jugables = useMemo(() => analisis.data ? new Set(analisis.data.curva.cartas.map((c) => c.nombre)) : null,
                            [analisis.data])
+  const sinCatalogo = useMemo(() => new Set(analisis.data?.sin_catalogo ?? []), [analisis.data])
 
   if (isLoading) return <Cargando texto="Cargando el mazo…" />
   if (error) return <Aviso tono="malo" titulo="No se pudo cargar el mazo">{error.message}</Aviso>
@@ -424,7 +425,7 @@ export function Mazo() {
             <PanelBracket analisis={analisis.data} cargando={analisis.isLoading} error={analisis.error} />
           )}
           {analisis.data && <div className="animate-aparecer"><AnalisisDelMazo analisis={analisis.data} /></div>}
-          {!mazo.sin_lista && <ManoDePrueba entradas={mazo.entradas} jugables={jugables} />}
+          {!mazo.sin_lista && <ManoDePrueba entradas={mazo.entradas} jugables={jugables} sinCatalogo={sinCatalogo} />}
           {!mazo.sin_lista && <MejorarMazo mazoId={mazo.id}
                                            bracketPropio={analisis.data?.bracket.bracket} />}
         </div>

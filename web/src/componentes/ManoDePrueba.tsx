@@ -9,7 +9,7 @@ import { useMemo, useState, type CSSProperties } from 'react'
 import { urlImagen } from '../api/cliente'
 import type { EntradaMazo } from '../api/tipos'
 import {
-  MANO_INICIAL, alFondo, bibliotecaDe, contarTierras, mulligan, repartir, robar,
+  MANO_INICIAL, MULLIGANS_MAXIMO, alFondo, bibliotecaDe, contarTierras, mulligan, repartir, robar,
   type CartaDeMano, type EstadoMano,
 } from '../lib/mano'
 import { Boton, Tarjeta } from './ui/base'
@@ -52,8 +52,10 @@ function Abanico({ cartas, tirada, alElegir }: {
   )
 }
 
-export function ManoDePrueba({ entradas, jugables }: { entradas: EntradaMazo[]; jugables: Set<string> | null }) {
-  const cartas = useMemo(() => bibliotecaDe(entradas, jugables), [entradas, jugables])
+export function ManoDePrueba({ entradas, jugables, sinCatalogo }: {
+  entradas: EntradaMazo[]; jugables: Set<string> | null; sinCatalogo?: Set<string>
+}) {
+  const cartas = useMemo(() => bibliotecaDe(entradas, jugables, sinCatalogo), [entradas, jugables, sinCatalogo])
   const [estado, setEstado] = useState<EstadoMano | null>(null)
   if (!cartas.length) return null
 
@@ -73,7 +75,7 @@ export function ManoDePrueba({ entradas, jugables }: { entradas: EntradaMazo[]; 
           </Boton>
           {estado && (
             <>
-              <Boton tamano="sm" icono={<RotateCcw className="size-4" />} disabled={estado.mulligans >= MANO_INICIAL}
+              <Boton tamano="sm" icono={<RotateCcw className="size-4" />} disabled={estado.mulligans >= MULLIGANS_MAXIMO}
                      onClick={() => setEstado(mulligan(estado, cartas))}>Mulligan</Boton>
               <Boton tamano="sm" icono={<Layers className="size-4" />} disabled={devolviendo || !estado.biblioteca.length}
                      onClick={() => setEstado(robar(estado))}>Robar</Boton>
@@ -91,7 +93,7 @@ export function ManoDePrueba({ entradas, jugables }: { entradas: EntradaMazo[]; 
               ? <span className="text-medio">Mulligan {estado.mulligans}: elige {estado.porDevolver === 1 ? 'una carta' : `${estado.porDevolver} cartas`} para dejar al fondo.</span>
               : <>
                   {cuenta ? `${cuenta.tierras} ${cuenta.tierras === 1 ? 'tierra' : 'tierras'} y ${cuenta.hechizos} ${cuenta.hechizos === 1 ? 'hechizo' : 'hechizos'}` : `${estado.mano.length} cartas`}
-                  {estado.mulligans > 0 && ` · ${estado.mulligans} mulligan${estado.mulligans > 1 ? 's' : ''}`}
+                  {estado.mulligans > 0 && ` · ${estado.mulligans} mulligan${estado.mulligans > 1 ? 's' : ''}${estado.mulligans === 1 ? ' (gratis)' : ''}`}
                   {estado.robadas > 0 && ` · turno ${estado.robadas}`}
                   {` · quedan ${estado.biblioteca.length} en la biblioteca`}
                 </>}
