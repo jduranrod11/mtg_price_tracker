@@ -18,17 +18,19 @@ paths:
 
 ## Reglas de Negocio Críticas (¡NO MODIFICAR SIN AUTORIZACIÓN!)
 
-5. **Imágenes:** las imágenes de las cartas se obtienen desde la API pública de Scryfall. En la
-   app web las resuelve el **servidor** (`/api/imagen`, que redirige al CDN `cards.scryfall.io`):
-   los tokens y la impresión exacta necesitan una búsqueda, y la API de Scryfall pide no pasar de
-   ~10 pedidos/s, que una tabla de 150 cartas pidiendo desde el navegador superaría. Van en fila
-   con `PAUSA_ENTRE_PEDIDOS` (0,1 s) y quedan en `cache_imagenes.json` 30 días; una respuesta de
-   respaldo por falla de red no se guarda.
+5. **Imágenes:** las imágenes de las cartas son las del CDN de Scryfall (`cards.scryfall.io`).
+   En la app web las resuelve el **servidor** (`/api/imagen`, que redirige al CDN), nunca el
+   navegador contra la API: primero con el **catálogo local** (el id de la impresión arma la URL
+   del CDN, sin red), y si el catálogo no la sabe (tokens, un idioma que no tiene), con la API
+   pública de Scryfall, que pide no pasar de ~10 pedidos/s: van en fila con
+   `PAUSA_ENTRE_PEDIDOS` (0,1 s) y quedan en `cache_imagenes.json` 30 días; una respuesta de
+   respaldo por falla de red, 429 o 5xx no se guarda.
    La carta de un mazo pide su impresión exacta (`id`, `numero`, `idioma`), que va primero en
    las búsquedas (`analisis-mazos.md`).
-   **Desde el 2026-11-16 el catálogo local va primero**: si se sabe la impresión (su id, su set
-   y número o la más reciente con ese nombre), la URL del CDN se arma con su id, sin pedirle
-   nada a la API (los tokens siguen por la API). Armar un mazo pedía 99 imágenes en fila,
+   **Desde el 2026-11-16 el catálogo local va primero** (cambio a Reglas #5 pendiente de autorización; ver
+   *Deuda conocida*): si se sabe la impresión (su id, su set y número o, con ese nombre, la
+   inglesa más reciente; con un idioma que el catálogo no tiene sigue a la API), la URL del CDN
+   se arma con su id, sin pedirle nada a la API (los tokens siguen por la API). Armar un mazo pedía 99 imágenes en fila,
    Scryfall respondió 429 y eso se guardaba 30 días como un respaldo que apunta a su API:
    faltaban imágenes y Buscar carta fallaba. Ahora un 429 o un 5xx pone la API en pausa
    (`Retry-After`, hasta 5 min), no se guarda, y mientras dura la ruta responde 503. Medido
@@ -241,6 +243,14 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
 * **Al integrar un cambio de diseño** hay que recompilar en producción (`npm ci`, `npm run
   build` y `build:movil` en `web/`): `integrar-worktree` no lo hace, y sin `npm ci` las fuentes
   nuevas no están y `build:movil` falla.
+
+## Deuda conocida
+
+* **El camino del CDN no es un contrato de Scryfall** (`cards.scryfall.io/<versión>/front/<a>/<b>/<id>.jpg`):
+  se dedujo de lo que devuelve su API (comprobado el 2026-11-16 con una carta normal, una de dos
+  caras y la K'rrik Phyrexian) y pierde el `?<timestamp>` con que Scryfall renueva su caché. Si
+  Scryfall lo cambia, las imágenes del catálogo darían 404 (la pila muestra el marco con el
+  nombre); una carta recién anunciada sin imagen da 404 en vez del dorso de Scryfall.
 
 ## Archivos de este tema
 

@@ -117,7 +117,8 @@ se valida (`impresion_valida`) y lo inválido se ignora; van escapados enteros, 
   objetivo. Ramp por etiquetas son las hijas de `ramp` salvo `ritual` y `combat-ramp`: la madre
   metía Dark Ritual y Mana Drain y subía el ramp de todos (jin irl 15 → 11, k'rrik irl 18 → 12).
 * **Curva** (sin tierras, 7+ juntas), separable por **color** (mono, multicolor, incoloro),
-  **tipo** y **permanentes**, con las cartas de cada segmento y vista de tabla. Colores de la
+  **tipo**, **permanentes** y el **plano** (2026-11-16: valor de maná contra símbolos de color,
+  `pips` de `simbolos_de_color`; ver *Diseño* en `app-web.md`), con las cartas de cada segmento y vista de tabla. Colores de la
   paleta `--serie-N` de la app, validada para daltonismo (`dataviz`): cada maná a la ranura de
   tono más parecido, en el orden de las ranuras, y el incoloro en el gris de texto tenue, como
   categoría "otro"; la identidad la lleva la leyenda con los símbolos. Los colores reales de

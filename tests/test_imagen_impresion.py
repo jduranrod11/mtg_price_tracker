@@ -103,7 +103,9 @@ def test_un_respaldo_guardado_de_antes_no_cuenta_como_resuelto(monkeypatch, tmp_
     import json
 
     archivo = tmp_path / "cache_imagenes.json"
-    archivo.write_text(json.dumps({"Bird Token||normal": [9e12, imagenes.RESPALDO + "?exact=Bird+Token"]}), encoding="utf-8")
+    antes = imagenes.CORTE_RESPALDOS - 3600   # pudo ser un 429 disfrazado
+    archivo.write_text(json.dumps({"Bird Token||normal": [antes, imagenes.RESPALDO + "?exact=Bird+Token"]}), encoding="utf-8")
+    monkeypatch.setattr(imagenes, "SEGUNDOS_CACHE", 10 ** 12)
 
     class _Respuesta:
         status_code = 200
@@ -116,3 +118,37 @@ def test_un_respaldo_guardado_de_antes_no_cuenta_como_resuelto(monkeypatch, tmp_
     monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", archivo)
     monkeypatch.setattr(imagenes, "_resueltas", None)
     assert imagenes.url_imagen("Bird Token") == "https://cards.scryfall.io/bird.jpg"
+
+
+
+def test_un_no_existe_de_ahora_no_se_vuelve_a_pedir(monkeypatch, tmp_path) -> None:
+    """Scryfall respondió y no la tiene: el respaldo guardado después del corte sí cuenta."""
+    pedidos = []
+
+    class _Respuesta:
+        status_code = 404
+
+    monkeypatch.setattr(imagenes._sesion, "get", lambda url, timeout: pedidos.append(url) or _Respuesta())
+    monkeypatch.setattr(imagenes, "PAUSA_ENTRE_PEDIDOS", 0)
+    monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", tmp_path / "cache_imagenes.json")
+    monkeypatch.setattr(imagenes, "_resueltas", None)
+    primera = imagenes.url_imagen("Carta Que No Existe Token")
+    pedidos_primera = len(pedidos)
+    assert primera.startswith(imagenes.RESPALDO) and pedidos_primera >= 1
+    assert imagenes.url_imagen("Carta Que No Existe Token") == primera and len(pedidos) == pedidos_primera
+
+
+def test_sin_idioma_la_inglesa_y_con_uno_que_no_hay_sigue_a_la_api(monkeypatch) -> None:
+    """Force of Will: la más reciente del catálogo es SOA #149 en japonés (medido en producción)."""
+    from src.db import catalogo as db_catalogo
+
+    impresiones = [_Impresion("aaaaaaaa-0000-4000-8000-000000000001", "soa", "149", "ja"),
+                   _Impresion("bbbbbbbb-0000-4000-8000-000000000002", "soa", "149", "en"),
+                   _Impresion("cccccccc-0000-4000-8000-000000000003", "all", "28a", "en")]
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: _Sesion())
+    monkeypatch.setattr(db_catalogo, "impresiones_de", lambda s, nombre: impresiones)
+    assert imagenes._id_del_catalogo("Force of Will", None, None, None, None).startswith("bbbbbbbb")
+    assert imagenes._id_del_catalogo("Force of Will", "SOA", None, "149", "ja").startswith("aaaaaaaa")   # mayúsculas
+    assert imagenes._id_del_catalogo("Force of Will", "soa", None, "149", "de") is None                 # a la API
+    # El número sin set no elige: sería otra carta con ese número en otro set.
+    assert imagenes._id_del_catalogo("Force of Will", None, None, "28a", None).startswith("bbbbbbbb")

@@ -9,10 +9,10 @@ const MAZO: MazoArmadoNuevo = {
   ok: true, modo: 'coleccion', dueno: 'Pepe', identidad: 'B', bracket_objetivo: 4,
   comandantes: ["K'rrik, Son of Yawgmoth"], temas: [{ clave: 'color:B', nombre: 'hechizos negros', peso: 3 }],
   hechizos: [
-    { nombre: 'Necropotence', valor_mana: 3, tipo: 'Enchantment', pips: 3, colores: 'B', puntaje: 5.5, roles: ['robo'], motivo: 'sinergia: hechizos negros',
+    { nombre: 'Necropotence', valor_mana: 3, valor: 3, tipo: 'Enchantment', pips: 3, puntaje: 5.5, roles: ['robo'], motivo: 'sinergia: hechizos negros',
       propia: true, precio_clp: null, origen_precio: 'sin_precio', tienda: null, game_changer: true,
       edhrec: { inclusion: 0.6357, synergy: 0.498, mazos: 1216 } },
-    { nombre: 'Blood Pet', valor_mana: 1, tipo: 'Creature', pips: 1, colores: 'B', puntaje: 3.5, roles: ['ramp'], motivo: 'rol: ramp',
+    { nombre: 'Blood Pet', valor_mana: 1, valor: 1, tipo: 'Creature', pips: 1, puntaje: 3.5, roles: ['ramp'], motivo: 'rol: ramp',
       propia: true, precio_clp: null, origen_precio: 'sin_precio', tienda: null, game_changer: false, edhrec: null },
   ],
   tierras: [{ nombre: 'Cabal Coffers', cantidad: 1, propia: true, basica: false, da: 'B', motivo: 'da B', edhrec: null },
@@ -65,8 +65,13 @@ describe('Armar un mazo', () => {
     expect(localStorage.getItem('armar.vista')).toBe('lista')
     // El plano: cada carta por valor de maná y símbolos de color.
     fireEvent.click(screen.getByRole('radio', { name: 'Plano' }))
-    expect(screen.getByRole('gridcell', { name: '3 de maná, 3 de color: 1 carta' })).toBeInTheDocument()
-    expect(screen.getByRole('gridcell', { name: '1 de maná, 1 de color: 1 carta' })).toBeInTheDocument()
+    // Una sola parada: las flechas recorren y el lector oye la casilla; y tiene su tabla.
+    const plano = screen.getByRole('group', { name: /Plano: valor de maná/ })
+    fireEvent.focus(plano)
+    fireEvent.keyDown(plano, { key: 'ArrowRight' })
+    expect(await screen.findByText(/de maná, \d\+? de color: \d+ carta/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver tabla' }))
+    expect(screen.getByRole('table', { name: /Cartas por valor de maná/ })).toBeInTheDocument()
     const armado = llamadas(fetchFalso).find((l) => l.url.endsWith('/api/mazos/armar'))!
     expect(armado.cuerpo).toEqual({ comandante: "K'rrik, Son of Yawgmoth", dueno: 'Pepe', bracket_objetivo: 4,
                                     presupuesto_clp: null, fijas: [] })

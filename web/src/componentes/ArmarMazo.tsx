@@ -14,8 +14,7 @@ import { clp } from '../lib/formato'
 import { CartaAsomada } from './CartaAsomada'
 import { PilaDeCartas, type CartaDePila } from './PilaDeCartas'
 import { PlanoDeCartas } from './PlanoDeCartas'
-import { SimboloMana } from './Mana'
-import { Identidad } from './Mana'
+import { Identidad, SimboloMana } from './Mana'
 import { Aviso, Boton, Insignia, Segmentado, Tarjeta } from './ui/base'
 
 const BRACKETS = [1, 2, 3, 4, 5]
@@ -261,7 +260,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
             <h3 className="text-sm font-medium">Tierras <span className="cifra text-tenue">({cuentaTierras})</span></h3>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] items-start gap-x-4 gap-y-6">
               {tierrasPorColor(mazo.tierras).map((g) => (
-                <PilaDeCartas key={g.clave}
+                <PilaDeCartas key={g.clave} encabezado="h4"
                               titulo={<span className="inline-flex items-center gap-1 text-suave">
                                 {g.simbolo && <SimboloMana color={g.simbolo} tamano="size-3.5" />}{g.nombre}{' '}
                                 <span className="cifra text-tenue">({g.tierras.reduce((s, t) => s + t.cantidad, 0)})</span>
@@ -272,7 +271,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
           </section>
         </div>
       ) : vista === 'plano' ? (
-        <PlanoDeCartas cartas={mazo.hechizos.map((h) => ({ nombre: h.nombre, valor: Math.min(Math.floor(h.valor_mana), 7),
+        <PlanoDeCartas cartas={mazo.hechizos.map((h) => ({ nombre: h.nombre, valor: h.valor,
                                                            pips: h.pips, destacada: !h.propia }))} />
       ) : (
         <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">

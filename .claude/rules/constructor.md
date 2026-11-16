@@ -116,6 +116,10 @@ escribe nada**: *Guardar como mazo* pasa la lista por el importador de listas pe
   distingue (Zulaport, Blood Artist quedan fuera): para eso está *¿Falta alguna?*, que las
   pide y vuelve a armar.
 
+* **Lo que manda para la vista** (2026-11-16): cada hechizo con `valor` (7+ juntos) y `pips`
+  (símbolos de color, para el plano) y cada tierra con `da` (los colores que da, para agruparlas
+  por color a lo ancho); el promedio de la curva con el valor de maná real.
+
 ## Deuda conocida
 
 * **F5**: el presupuesto del modelo usa unitarios con la entrega prorrateada (el costo que se

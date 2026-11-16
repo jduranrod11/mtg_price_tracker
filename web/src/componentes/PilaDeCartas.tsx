@@ -48,7 +48,9 @@ function Carta({ c, enfocable, alEnfocar, refCuerpo }: {
   )
 }
 
-export function PilaDeCartas({ titulo, cartas }: { titulo: ReactNode; cartas: CartaDePila[] }) {
+export function PilaDeCartas({ titulo, cartas, encabezado: Encabezado = 'h3' }: {
+  titulo: ReactNode; cartas: CartaDePila[]; encabezado?: 'h3' | 'h4'
+}) {
   const trozos = repartirEnColumnas(cartas)
   const [activa, setActiva] = useState(0)
   const cuerpos = useRef<(HTMLDivElement | null)[]>([])
@@ -63,7 +65,7 @@ export function PilaDeCartas({ titulo, cartas }: { titulo: ReactNode; cartas: Ca
   return (
     // En pantalla ancha las columnas van lado a lado; en el teléfono, una bajo otra (no caben).
     <section className="pila-seccion min-w-0" style={{ '--columnas': trozos.length || 1 } as CSSProperties}>
-      <h3 className="mb-2 text-sm font-medium">{titulo}</h3>
+      <Encabezado className="mb-2 text-sm font-medium">{titulo}</Encabezado>
       <div className="pila-trozos" onKeyDown={alTeclear}>
         {trozos.map((trozo, i) => (
           <ol key={i} className="pila-cartas">

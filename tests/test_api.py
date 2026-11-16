@@ -567,4 +567,4 @@ def test_con_scryfall_en_pausa_la_imagen_responde_503_y_no_manda_a_la_api(base, 
     monkeypatch.setattr(imagenes, "ARCHIVO_CACHE", base[2] / "cache_imagenes.json")
     with _cliente(base, entorno) as cliente:
         respuesta = cliente.get("/api/imagen", params={"carta": "Bird Token"}, follow_redirects=False)
-    assert respuesta.status_code == 503 and respuesta.headers["retry-after"] == "60"
+    assert respuesta.status_code == 503 and 55 <= int(respuesta.headers["retry-after"]) <= 60

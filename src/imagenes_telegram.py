@@ -862,7 +862,15 @@ def duracion(minutos: float) -> str:
 # --- Bajar las imágenes de las cartas ---------------------------------------------
 
 def bajar_imagen(url: str, transporte=None) -> Optional[Image.Image]:
-    """Una imagen de Scryfall. None si no se pudo: la tarjeta se dibuja igual."""
+    """Una imagen de Scryfall. None si no se pudo: la tarjeta se dibuja igual.
+
+    Si Scryfall pidió esperar (429) y la URL es el respaldo que apunta a su API, no se baja:
+    sería otro pedido a la API en plena pausa, desde la misma IP (`app-web.md`, Reglas #5)."""
+    from src.api.rutas import imagenes as rutas_imagenes   # diferido: arrastra FastAPI
+
+    if url.startswith(rutas_imagenes.RESPALDO) and rutas_imagenes.en_pausa():
+        logger.warning("Scryfall pidió esperar: la imagen va sin carta esta vez.")
+        return None
     try:
         with httpx.Client(timeout=TIEMPO_DESCARGA, follow_redirects=True,
                           headers=HEADERS_SCRYFALL, transport=transporte) as cliente:

@@ -293,7 +293,7 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
             motivos.append("la pediste")
         lista_hechizos.append({
             "nombre": c.ficha.nombre, "valor_mana": c.ficha.valor_mana, "tipo": c.ficha.tipo.split("—")[0].strip(),
-            "pips": simbolos_de_color(c.ficha.coste), "colores": "".join(x for x in COLORES if x in c.ficha.colores),
+            "valor": min(int(c.ficha.valor_mana), 7), "pips": simbolos_de_color(c.ficha.coste),
             "puntaje": p, "roles": sorted(rs), "motivo": "; ".join(motivos) or "eficiencia",
             "propia": c.propia, "precio_clp": None if c.propia else c.precio_clp, "origen_precio": c.origen_precio,
             "tienda": c.tienda, "game_changer": c.ficha.game_changer,

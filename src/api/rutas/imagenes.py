@@ -28,6 +28,7 @@ Es `requests` síncrono a propósito: no es extracción de precios (Arquitectura
 """
 
 import json
+import math
 import re
 import threading
 import time
@@ -70,8 +71,11 @@ _resueltas: Optional[Dict[str, Tuple[float, str]]] = None
 _pausa_hasta = [0.0]
 PAUSA_MAXIMA = 300
 CDN = "https://cards.scryfall.io/{version}/front/{a}/{b}/{id}.jpg"
-# El respaldo por nombre apunta a la API: no vale como "resuelta" (ver el docstring).
+# El respaldo por nombre apunta a la API (ver el docstring). Los guardados antes de respetar los
+# 429 pueden ser un 429 disfrazado: no cuentan. Los de después son un "no existe" de verdad
+# (Scryfall respondió y no la tiene) y sí cuentan: si no, se repetiría la consulta en cada visita.
 RESPALDO = "https://api.scryfall.com/cards/named"
+CORTE_RESPALDOS = 1794855135.0   # el momento del cambio (2026-11-16, UTC)
 
 
 class ScryfallEnPausa(requests.RequestException):
@@ -100,12 +104,19 @@ def _id_del_catalogo(carta: str, edicion: Optional[str], scryfall_id: Optional[s
         impresiones = db_catalogo.impresiones_de(sesion, carta)   # la más reciente primero
     finally:
         sesion.close()
+    # La edición de las tiendas llega en mayúsculas ("CMM"); el catálogo, en minúsculas. El número
+    # solo vale con su set (sin set calzaría otra carta con el mismo número en otro).
     if edicion:
-        impresiones = [i for i in impresiones if i.set_code == edicion]
-    if numero:
-        impresiones = [i for i in impresiones if i.numero == numero]
+        impresiones = [i for i in impresiones if i.set_code == edicion.lower()]
+        if numero:
+            impresiones = [i for i in impresiones if i.numero == numero.lower()]
+    # El idioma pedido o nada (sigue a la API, que sí lo tiene: la "impresión exacta"); sin
+    # pedir, el inglés: en 333 cartas la más reciente del catálogo no lo es (Force of Will de
+    # SOA sale en japonés), y la API por nombre daba la inglesa (lo midió revisor-reglas).
     if idioma:
-        impresiones = [i for i in impresiones if i.idioma == idioma] or impresiones
+        impresiones = [i for i in impresiones if i.idioma == idioma]
+    else:
+        impresiones = [i for i in impresiones if i.idioma == "en"] or impresiones
     return impresiones[0].scryfall_id if impresiones else None
 
 
@@ -271,8 +282,8 @@ def url_imagen(carta: str, edicion: Optional[str] = None, version: str = "normal
     ahora = time.time()
     with _lock_cache:
         guardada = _cargar().get(clave)
-    # Un respaldo por nombre guardado (de antes de respetar los 429) no cuenta: se vuelve a resolver.
-    if guardada is not None and ahora - guardada[0] <= SEGUNDOS_CACHE and not guardada[1].startswith(RESPALDO):
+    vieja = guardada is not None and guardada[1].startswith(RESPALDO) and guardada[0] < CORTE_RESPALDOS
+    if guardada is not None and ahora - guardada[0] <= SEGUNDOS_CACHE and not vieja:
         url = guardada[1]
     else:
         url, definitiva = resolver_imagen(carta, edicion, version, scryfall_id, numero, idioma)
@@ -298,6 +309,7 @@ def imagen(
     url = url_imagen(carta, edicion, version, sid, num, lang)
     if url.startswith(RESPALDO) and en_pausa():
         # Mandar al navegador a la API en plena pausa empeora el 429: mejor una imagen que falla.
-        raise HTTPException(status_code=503, detail="Scryfall pidió esperar", headers={"Retry-After": "60"})
+        queda = max(1, math.ceil(_pausa_hasta[0] - time.monotonic()))
+        raise HTTPException(status_code=503, detail="Scryfall pidió esperar", headers={"Retry-After": str(queda)})
     # El navegador también la recuerda: la misma carta no vuelve a pasar por acá.
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=86400"})

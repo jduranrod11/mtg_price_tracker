@@ -353,21 +353,24 @@ function Curva({ analisis }: { analisis: Analisis }) {
           ))}
         </div>
       )}
+      {/* El plano trae su leyenda, su tabla y su texto: lo de la curva sobra. */}
+      {modo !== 'plano' && (
       <div className="mt-2 flex items-start justify-between gap-2">
-        <p className="min-h-8 text-xs text-suave" aria-live="polite">
-          {seleccion ? (
-            <>
-              <span className="font-medium text-texto">
-                {etiqueta(seleccion.valor)} de maná{seleccion.serie ? ` · ${seleccion.serie.nombre}` : ''}: {seleccion.cartas.reduce((s, c) => s + c.cantidad, 0)}
-              </span>{' '}
-              {seleccion.cartas.map((c) => c.nombre + (c.comandante ? ' (comandante)' : '')).join(', ')}
-            </>
-          ) : 'Pasa sobre una barra para ver sus cartas.'}
-        </p>
-        <button type="button" className="shrink-0 text-xs text-acento hover:underline" onClick={() => setTabla(!tabla)}>
-          {tabla ? 'Ver gráfico' : 'Ver tabla'}
-        </button>
-      </div>
+          <p className="min-h-8 text-xs text-suave" aria-live="polite">
+            {seleccion ? (
+              <>
+                <span className="font-medium text-texto">
+                  {etiqueta(seleccion.valor)} de maná{seleccion.serie ? ` · ${seleccion.serie.nombre}` : ''}: {seleccion.cartas.reduce((s, c) => s + c.cantidad, 0)}
+                </span>{' '}
+                {seleccion.cartas.map((c) => c.nombre + (c.comandante ? ' (comandante)' : '')).join(', ')}
+              </>
+            ) : 'Pasa sobre una barra para ver sus cartas.'}
+          </p>
+          <button type="button" className="shrink-0 text-xs text-acento hover:underline" onClick={() => setTabla(!tabla)}>
+            {tabla ? 'Ver gráfico' : 'Ver tabla'}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
