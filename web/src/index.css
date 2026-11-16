@@ -199,6 +199,8 @@ body {
   box-shadow: inset 14px 0 18px -14px rgb(0 0 0 / 0.5);
 }
 .bolsillo {
+  /* El reflejo (::after) se ubica contra el bolsillo, también el vacío del final de la carpeta. */
+  position: relative;
   border-radius: 6px;
   padding: 3px;
   background: var(--superficie-2);

@@ -55,6 +55,7 @@ describe('Colección', () => {
     expect(await screen.findByRole('img', { name: 'Damn' })).toBeInTheDocument()
     expect(screen.getByText('etched')).toBeInTheDocument()
     expect(screen.getByText('Página 1 de 1')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /Carpeta: cartas 1 a 1 de 1/ })).toBeInTheDocument()
     expect(screen.getAllByText('$3.791').length).toBeGreaterThan(0)
 
     // Y la tabla, que se recuerda para la próxima visita.
@@ -135,6 +136,17 @@ describe('Colección', () => {
     expect(await screen.findByText('Damn: 2 en la lista «Sueltas» de Pepe.')).toBeInTheDocument()
     const [post] = fetchFalso.mock.calls.filter(([, o]) => o?.method === 'POST').map(([, o]) => JSON.parse(String(o?.body)))
     expect(post).toEqual({ dueno: 'Pepe', scryfall_id: impresiones[1].scryfall_id, acabado: 'etched', idioma: 'es', estado: 'NM', cantidad: 2 })
+  })
+
+  it('la carpeta marca el valor de otra impresión y la copia que se mueve entre mazos', async () => {
+    const tomb = { ...DAMN, id: 9, dueno: 'Pepe', origen: 'mazo', lista: '', carta_nombre: 'Ancient Tomb', set_code: 'uma',
+                   set_nombre: 'Ultimate Masters', numero: '236', acabado: 'nonfoil', origen_precio: 'nombre' as const,
+                   valor_clp: 111992, mazos: ['jin irl', "k'rrik irl", 'zhulodok irl'] }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(datos({ copias: [tomb] })), { status: 200 })))
+    renderizar(<Coleccion />)
+    const valor = await screen.findByText('≈ $111.992')
+    expect(valor).toHaveAttribute('title', expect.stringContaining('más barata con ese nombre'))
+    expect(screen.getByText('3 mazos')).toHaveAttribute('title', "Se mueve entre jin irl, k'rrik irl, zhulodok irl")
   })
 
   it('una copia que se mueve entre mazos armados aparece una vez, con sus mazos', async () => {

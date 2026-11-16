@@ -28,7 +28,13 @@ function useAncha(): boolean {
 
 function Bolsillo({ copia }: { copia: CopiaColeccion | undefined }) {
   if (!copia) return <div className="bolsillo aspect-[488/680]" aria-hidden />
-  const brilla = copia.acabado in ACABADO
+  const brilla = Object.prototype.hasOwnProperty.call(ACABADO, copia.acabado)
+  // Lo mismo que marca la tabla: sin esa impresión en Card Kingdom, el valor es el de la más barata.
+  const aproximado = copia.origen_precio === 'nombre'
+  // Lo primero que se dice al pie: que se mueve entre mazos (la misma copia física), el acabado,
+  // si es proxy, o el set.
+  const pie = copia.mazos.length > 1 ? `${copia.mazos.length} mazos`
+    : brilla ? ACABADO[copia.acabado] : copia.proxy ? 'proxy' : copia.set_code.toUpperCase()
   const titulo = `${copia.carta_nombre} · ${copia.set_code.toUpperCase()} #${copia.numero}`
     + `${brilla ? ` · ${ACABADO[copia.acabado]}` : ''} · ${copia.idioma.toUpperCase()} ${copia.estado}`
     + `${copia.mazos.length ? ` · en ${copia.mazos.join(', ')}` : copia.lista ? ` · ${copia.lista}` : ''}`
@@ -44,8 +50,12 @@ function Bolsillo({ copia }: { copia: CopiaColeccion | undefined }) {
         )}
       </div>
       <figcaption className="cifra mt-1 flex items-center justify-between gap-1 px-0.5 text-xs">
-        <span className="truncate text-suave">{brilla ? ACABADO[copia.acabado] : copia.proxy ? 'proxy' : copia.set_code.toUpperCase()}</span>
-        <span className={copia.valor_clp ? 'text-texto' : 'text-tenue'}>{copia.proxy ? '—' : clp(copia.valor_clp)}</span>
+        <span className="truncate text-suave"
+              title={copia.mazos.length > 1 ? `Se mueve entre ${copia.mazos.join(', ')}` : undefined}>{pie}</span>
+        <span className={copia.valor_clp ? 'text-texto' : 'text-tenue'}
+              title={aproximado ? 'Card Kingdom no tiene esta impresión: es la más barata con ese nombre' : undefined}>
+          {copia.proxy ? '—' : `${aproximado ? '≈ ' : ''}${clp(copia.valor_clp)}`}
+        </span>
       </figcaption>
     </figure>
   )
@@ -90,7 +100,7 @@ export function Carpeta({ copias }: { copias: CopiaColeccion[] }) {
   return (
     <div className="space-y-3">
       <div
-        tabIndex={0} onKeyDown={alTeclear} aria-roledescription="carpeta"
+        tabIndex={0} onKeyDown={alTeclear} role="region" aria-roledescription="carpeta"
         aria-label={`Carpeta: cartas ${desde} a ${hasta} de ${copias.length}. Flechas para pasar de página.`}
         // El ancho acotado hace que un pliego (dos páginas, 3 filas) quepa en una pantalla de 900 px.
         className="carpeta mx-auto max-w-[60rem] rounded-2xl p-2 outline-none focus-visible:ring-2 focus-visible:ring-acento sm:p-3"

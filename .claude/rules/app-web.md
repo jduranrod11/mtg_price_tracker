@@ -167,8 +167,10 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   En **Colección**, la **carpeta** (`Carpeta.tsx`, `lib/carpeta.ts`): nueve bolsillos por
   página, dos páginas abiertas en pantalla ancha y una en el teléfono, las más valiosas
   primero, cada carta en su impresión exacta con su valor debajo; las foil y etched brillan.
-  Se pasa de página con botones o flechas. La tabla sigue al lado (*Carpeta | Tabla*, se
-  recuerda en el navegador), con la misma búsqueda.
+  Se pasa de página con botones o flechas. Al pie, "N mazos" si la copia se mueve entre mazos
+  y "≈" si el valor es de otra impresión (como la insignia de la tabla). La tabla sigue al lado
+  (*Carpeta | Tabla*, se recuerda en el navegador), con la misma búsqueda, y **sacar una
+  suelta se hace desde la tabla**.
 * **Los símbolos de maná llevan la sombra de Scryfall** (abajo a la izquierda): los círculos
   claros se perdían sobre el fondo claro.
 * **Se verifica mirando**, no solo con pruebas: capturas en oscuro, claro y a 390 px de ancho
