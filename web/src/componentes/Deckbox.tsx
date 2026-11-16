@@ -27,13 +27,13 @@ export function Deckbox({ mazo }: { mazo: ResumenMazo }) {
   const comandante = mazo.comandantes[0]
   if (fraccion === null || !comandante) {
     // Sin lista (o sin comandante): la caja vacía, solo el contorno.
-    return <div aria-hidden className="deckbox-vacio h-48 w-36 shrink-0 rounded-md" />
+    return <div aria-hidden className="deckbox-vacio h-40 w-36 shrink-0 rounded-md" />
   }
   const colores = (mazo.identidad || 'C').split('').map((c) => COLOR_CAJA[c] ?? COLOR_CAJA.C)
   const tinte = colores.length === 1 ? `${colores[0]}, ${colores[0]}` : colores.join(', ')
   const estilo = { '--caja': `linear-gradient(135deg, ${tinte})`, '--lleno': fraccion } as CSSProperties
   return (
-    <div aria-hidden className="deckbox-escena h-48 w-36 shrink-0" style={estilo}>
+    <div aria-hidden className="deckbox-escena h-40 w-36 shrink-0" style={estilo}>
       <div className="deckbox-3d">
         {/* El cuerpo: de la línea de la tapa hacia abajo. */}
         <div className="cara-caja cuerpo frente">

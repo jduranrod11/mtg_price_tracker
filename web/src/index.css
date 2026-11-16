@@ -259,10 +259,9 @@ body {
   --fo: 64px;
   --ta: 26px;
   display: grid;
-  /* La caja apoyada abajo: arriba queda lugar para la tapa abierta, que si no pisaba la tarjeta
-     de la fila de arriba (lo encontró revisor-reglas). */
-  place-items: end center;
-  padding-bottom: 6px;
+  /* Centrada: abierta, la tapa se superpone a la tarjeta de arriba. Decisión del usuario
+     (2026-11-16): lo prefiere a bajar la caja dentro de la suya. */
+  place-items: center;
   perspective: 800px;
 }
 .deckbox-3d {
@@ -311,7 +310,7 @@ body {
   transform: rotateX(var(--giro-tapa, 0deg));
   transition: transform 0.55s cubic-bezier(0.3, 0.7, 0.25, 1.05);
 }
-.group:hover .tapa-3d, .group:focus-visible .tapa-3d { --giro-tapa: 96deg; }
+.group:hover .tapa-3d, .group:focus-visible .tapa-3d { --giro-tapa: 100deg; }
 .cara-caja.tapa { top: 0; height: var(--ta); }
 .cara-caja.tapa.frente { left: 0; width: var(--an); transform: translateZ(calc(var(--fo) / 2)); }
 .cara-caja.tapa.izquierda, .cara-caja.tapa.derecha { width: var(--fo); }

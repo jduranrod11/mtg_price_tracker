@@ -184,7 +184,8 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   caras ocultan su reverso, así que las paredes llevan forro por dentro (sin él, la tapa
   abierta parecía flotar). Descartadas por el usuario: la caja plana con el comandante
   saliendo (lo tapaba y lo mostraba dos veces) y la primera 3D (miraba lejos del nombre, era
-  delgada y su tapa no parecía tapa).
+  delgada y su tapa no parecía tapa). **La tapa abierta se superpone a la tarjeta de arriba**
+  a propósito: el usuario lo prefirió a bajar la caja dentro de su tarjeta.
   Sin lista (o sin comandante), la caja vacía.
   **Actualizar**: cada tienda del tablero es un dorso en miniatura que **se gira** al terminar
   (como una carta usada), y mientras busca dice qué carta (`ultima_carta`; leerla con su
