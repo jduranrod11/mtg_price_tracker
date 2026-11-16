@@ -371,10 +371,10 @@ def contra_su_comandante(categorias: Dict[str, List[str]], promedios: Dict[str, 
             continue
         cartas = categorias.get(categoria, []) if categoria else []
         cuenta = tierras if clave == "tierras" else len(cartas)
-        margen = margen(referencia, clave)
-        estado = "bajo" if cuenta < referencia - margen else "alto" if cuenta > referencia + margen else "ok"
+        holgura = margen(referencia, clave)
+        estado = "bajo" if cuenta < referencia - holgura else "alto" if cuenta > referencia + holgura else "ok"
         filas.append({"clave": clave, "nombre": nombre, "cuenta": cuenta, "objetivo": round(referencia, 1),
-                      "rango": f"{max(round(referencia - margen), 0)}–{round(referencia + margen)}", "estado": estado,
+                      "rango": f"{max(round(referencia - holgura), 0)}–{round(referencia + holgura)}", "estado": estado,
                       "cartas": sorted(set(cartas))})
     return filas
 
