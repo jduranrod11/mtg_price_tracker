@@ -809,6 +809,7 @@ export interface MazoArmadoNuevo {
   costo_clp: number
   roles: { rol: string; piso: number; promedio: number; cuenta: number }[]
   curva: number[]
+  curva_promedio: number
   sin_curva: boolean
   game_changers_fuera: string[]
   /** Las que pidió el usuario y no entraron, con su motivo. */

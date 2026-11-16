@@ -49,32 +49,33 @@ function porTipo(hechizos: MazoArmadoNuevo['hechizos']) {
 }
 
 /** Las cartas de mazo por tipo, como pilas o como lista. */
-function cartasDe(h: MazoArmadoNuevo['hechizos'][number]): CartaDePila {
+function cartasDe(h: MazoArmadoNuevo['hechizos'][number], dueno: string): CartaDePila {
   const edh = h.edhrec?.inclusion != null ? ` · EDHREC ${Math.round(h.edhrec.inclusion * 100)}%` : ''
   return {
     nombre: h.nombre, destacada: !h.propia,
-    marca: h.propia ? <Check className="size-3 text-bueno" aria-label="la tiene" /> : clp(h.precio_clp ?? 0),
-    titulo: `${h.nombre}${h.propia ? ' · la tienes' : ` · ${clp(h.precio_clp ?? 0)}`}${edh}\n${h.motivo}`,
+    marca: h.propia ? <Check className="size-3 text-bueno" /> : clp(h.precio_clp ?? 0),
+    titulo: `${h.nombre}${h.propia ? ` · la tiene ${dueno}` : ` · ${clp(h.precio_clp ?? 0)}`}${edh} · ${h.motivo}`,
   }
 }
 
 /** Cuántas de cada valor de maná: barras con su número, la más alta llena la altura. */
-function Curva({ curva, sinCurva }: { curva: number[]; sinCurva: boolean }) {
+const ALTO_BARRAS = 80   // px: la barra más alta; el número y el rótulo van aparte
+
+function Curva({ curva, promedio, sinCurva }: { curva: number[]; promedio: number; sinCurva: boolean }) {
   const mayor = Math.max(...curva, 1)
-  const total = curva.reduce((s, n) => s + n, 0)
-  const promedio = curva.reduce((s, n, i) => s + n * i, 0) / Math.max(total, 1)
   return (
     <figure className="space-y-2">
       <figcaption className="flex items-baseline justify-between text-sm">
         <span className="font-medium">Curva</span>
         <span className="cifra text-xs text-suave">promedio {promedio.toFixed(2).replace('.', ',')}{sinCurva && ' · sin topes'}</span>
       </figcaption>
-      <div className="flex h-28 items-end gap-1.5" role="img"
+      <div className="flex items-end gap-1.5" role="img"
            aria-label={`Curva: ${curva.map((n, i) => `${n} de valor ${i === 7 ? '7 o más' : i}`).join(', ')}`}>
         {curva.map((n, i) => (
-          <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+          <div key={i} className="flex flex-1 flex-col items-center gap-1">
             <span className="cifra text-[11px] text-suave">{n || ''}</span>
-            <div className="w-full rounded-t-[4px] bg-acento/80" style={{ height: `${(n / mayor) * 100}%`, minHeight: n ? 2 : 0 }} />
+            <div className="w-full rounded-t-[4px] bg-acento/80"
+                 style={{ height: Math.max(Math.round((n / mayor) * ALTO_BARRAS), n ? 2 : 0) }} />
             <span className="cifra text-[11px] text-tenue">{i === 7 ? '7+' : i}</span>
           </div>
         ))}
@@ -90,21 +91,22 @@ function Roles({ roles }: { roles: MazoArmadoNuevo['roles'] }) {
     <figure className="space-y-2">
       <figcaption className="flex items-baseline justify-between text-sm">
         <span className="font-medium">Roles</span>
-        <span className="text-xs text-suave">franja: piso – promedio</span>
+        <span className="text-xs text-suave">lleva · piso–promedio</span>
       </figcaption>
       <ul className="space-y-2.5">
         {roles.map((r) => (
-          <li key={r.rol} className="grid grid-cols-[4.5rem_1fr_3.5rem] items-center gap-2 text-xs">
+          <li key={r.rol} className="grid grid-cols-[4.5rem_1fr_6.5rem] items-center gap-2 text-xs">
             <span className="capitalize text-suave">{r.rol}</span>
-            <span className="relative h-2.5 rounded-full bg-superficie-2">
+            <span className="relative h-2.5 rounded-full bg-superficie-2" role="img"
+                  aria-label={`${r.rol}: ${r.cuenta}; piso ${r.piso}, promedio ${r.promedio}${r.cuenta < r.piso ? ', bajo el piso' : ''}`}>
               <span className="absolute inset-y-0 rounded-full bg-acento-suave ring-1 ring-acento/30"
                     style={{ left: `${(r.piso / tope) * 100}%`, width: `${((r.promedio - r.piso) / tope) * 100}%` }} />
               <span className={`absolute inset-y-[3px] left-0 rounded-full ${r.cuenta < r.piso ? 'bg-malo' : 'bg-bueno'}`}
                     style={{ width: `${(Math.min(r.cuenta, tope) / tope) * 100}%` }} />
             </span>
-            <span className="cifra text-right">
+            <span className="cifra text-right" aria-hidden>
               <strong className={r.cuenta < r.piso ? 'text-malo' : 'text-texto'}>{r.cuenta}</strong>
-              <span className="text-tenue"> /{r.promedio}</span>
+              <span className="text-tenue"> · {r.piso}–{r.promedio}</span>
             </span>
           </li>
         ))}
@@ -194,7 +196,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
                 <span className="bg-acento" style={{ width: `${((total - propias) / Math.max(total, 1)) * 100}%` }} />
               </div>
               <p className="flex gap-4 text-xs text-suave">
-                <span><span className="mr-1 inline-block size-2 rounded-full bg-bueno" />tuyas</span>
+                <span><span className="mr-1 inline-block size-2 rounded-full bg-bueno" />de {mazo.dueno}</span>
                 <span><span className="mr-1 inline-block size-2 rounded-full bg-acento" />por comprar</span>
                 {mazo.edhrec && (
                   <a href={mazo.edhrec.enlace} target="_blank" rel="noreferrer" className="ml-auto text-acento hover:underline"
@@ -209,7 +211,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_1fr_1.2fr]">
-        <Curva curva={mazo.curva} sinCurva={mazo.sin_curva} />
+        <Curva curva={mazo.curva} promedio={mazo.curva_promedio} sinCurva={mazo.sin_curva} />
         <Roles roles={mazo.roles} />
         <div className="space-y-3">
           <PedirCarta alPedir={alPedir} />
@@ -219,17 +221,17 @@ function Resultado({ mazo, alPedir, presupuesto }: {
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-borde pt-4">
         <p className="text-sm text-suave">
-          <span className="font-medium text-texto">Las 99</span> · pasa el puntero por una carta para verla entera
+          <span className="font-medium text-texto">Las 99</span> · el puntero (o Tab y las flechas) sube cada carta; su porqué, en Lista
         </p>
         <Segmentado etiqueta="Ver las cartas como" valor={vista} alCambiar={cambiarVista}
                     opciones={[{ valor: 'visual', etiqueta: 'Visual' }, { valor: 'lista', etiqueta: 'Lista' }]} />
       </div>
 
       {vista === 'visual' ? (
-        <div className="grid grid-flow-dense grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] items-start gap-x-4 gap-y-6">
+        <div className="isolate grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] items-start gap-x-4 gap-y-6">
           {grupos.map((g) => (
             <PilaDeCartas key={g.nombre} titulo={<>{g.nombre} <span className="cifra text-tenue">({g.cartas.length})</span></>}
-                          cartas={g.cartas.map(cartasDe)} />
+                          cartas={g.cartas.map((h) => cartasDe(h, mazo.dueno))} />
           ))}
           <PilaDeCartas titulo={<>Tierras <span className="cifra text-tenue">({cuentaTierras})</span></>}
                         cartas={mazo.tierras.map((t) => ({ nombre: t.nombre, cantidad: t.cantidad, titulo: `${t.nombre} · ${t.motivo}` }))} />
@@ -243,7 +245,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
                 {g.cartas.map((h) => (
                   <li key={h.nombre} title={h.motivo}>
                     <CartaAsomada nombre={h.nombre} enfocable={false} />
-                    {h.propia ? <Check className="ml-1 inline size-3.5 text-bueno" aria-label="la tiene" />
+                    {h.propia ? <Check className="ml-1 inline size-3.5 text-bueno" aria-label={`la tiene ${mazo.dueno}`} />
                       : <span className="cifra ml-1 text-xs text-suave">{clp(h.precio_clp ?? 0)}</span>}
                     <Edhrec dato={h.edhrec} />
                   </li>

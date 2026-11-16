@@ -18,7 +18,7 @@ const MAZO: MazoArmadoNuevo = {
   tierras: [{ nombre: 'Cabal Coffers', cantidad: 1, propia: true, basica: false, motivo: 'da B', edhrec: null },
             { nombre: 'Swamp', cantidad: 22, propia: true, basica: true, motivo: 'básica', edhrec: null }],
   cartas: 100, costo_clp: 0, roles: [{ rol: 'ramp', piso: 8, promedio: 10, cuenta: 11 }], curva: [3, 11, 16, 11, 10, 6, 2, 4],
-  sin_curva: false, game_changers_fuera: [], fijas_fuera: [], candidatas: 230, texto: "Commander\n1 K'rrik, Son of Yawgmoth\n\nDeck\n1 Necropotence",
+  curva_promedio: 3.09, sin_curva: false, game_changers_fuera: [], fijas_fuera: [], candidatas: 230, texto: "Commander\n1 K'rrik, Son of Yawgmoth\n\nDeck\n1 Necropotence",
   edhrec: { mazos: 1913, bracket: 4, enlace: 'https://edhrec.com/commanders/krrik-son-of-yawgmoth/optimized' },
 }
 
@@ -53,7 +53,7 @@ describe('Armar un mazo', () => {
     // Primero las pilas, por tipo, con la carta y su marca (✓ la tiene, o el precio).
     expect(await screen.findByRole('heading', { name: 'Encantamientos (1)' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Tierras (23)' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Necropotence' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /^Necropotence · la tiene Pepe · EDHREC 64%/ })).toBeInTheDocument()
     expect(screen.getByText('Ya las tiene Pepe')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '2 de 2 hechizos propios' })).toBeInTheDocument()
     // La lista, con el dato de EDHREC a la vista; se recuerda para la próxima.

@@ -316,6 +316,8 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
         "roles": [{"rol": rol, "piso": round(r.pisos[rol], 1), "promedio": round(r.promedios.get(rol, r.pisos[rol]), 1),
                    "cuenta": roles[rol]} for rol in r.pisos],
         "curva": curva,
+        # Con el valor de maná real (no el casillero: lo de 7+ no es 7), como `analisis_mazo.curva`.
+        "curva_promedio": round(sum(f.valor_mana for f in hechizos) / len(hechizos), 2) if hechizos else 0.0,
         "sin_curva": sin_curva,
         "game_changers_fuera": gc_fuera,
         "fijas_fuera": fijas_fuera,

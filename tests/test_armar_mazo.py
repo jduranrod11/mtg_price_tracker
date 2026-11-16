@@ -73,6 +73,7 @@ def test_arma_cien_con_las_pedidas_y_respeta_el_bracket() -> None:
     mazo = armar([KRRIK], "B", candidatas, [], r)
     nombres = {h["nombre"] for h in mazo["hechizos"]}
     assert mazo["ok"] and mazo["cartas"] == 100 and len(mazo["hechizos"]) == 7
+    assert mazo["curva_promedio"] == round(sum(h["valor_mana"] for h in mazo["hechizos"]) / 7, 2)
     assert "Zulaport Cutthroat" in nombres                          # la pedida entra
     assert "Necropotence" not in nombres and "Armageddon" not in nombres  # bracket 1-2: sin GC ni MLD
     assert mazo["tierras"] == [{"nombre": "Swamp", "cantidad": 92, "propia": True, "basica": True, "motivo": "básica"}]

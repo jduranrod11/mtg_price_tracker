@@ -211,6 +211,12 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   columnas (lado a lado en pantalla ancha, una bajo otra en el teléfono); mientras una
   imagen no llega, un marco con el nombre guarda su lugar (sin él la pila se desarmaba: las
   99 imágenes salen en fila por `/api/imagen`). *Visual | Lista* se recuerda en el navegador.
+  Con el teclado cada pila es una sola parada (Tab entra, las flechas recorren; `lib/pila.ts`).
+  La curva usa alturas en px (en % dentro de la columna se achataban: 10, 11 y 16 iguales, lo
+  midió `revisor-reglas`) y su promedio lo manda el servidor con el valor de maná real. Medido
+  con el caché de imágenes frío: un pedido a la API lanzado al aparecer el mazo esperó 2,5 s
+  (las imágenes visibles ocupan las conexiones del navegador) y después 12 ms; las de más
+  abajo se piden al bajar (`loading="lazy"`).
 * **Los símbolos de maná llevan la sombra de Scryfall** (abajo a la izquierda): los círculos
   claros se perdían sobre el fondo claro.
 * **Se verifica mirando**, no solo con pruebas: capturas en oscuro, claro y a 390 px de ancho
