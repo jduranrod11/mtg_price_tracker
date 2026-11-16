@@ -175,11 +175,16 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   (*Carpeta | Tabla*, se recuerda en el navegador), con la misma búsqueda, y **sacar una
   suelta se hace desde la tabla**.
   El resto (2026-11-16, ideas del usuario para el deckbox): **lista de Mazos**, cada mazo en
-  su deckbox **3D isométrico** (`Deckbox.tsx`, seis caras con CSS): el comandante de frente
-  tras una ventana de acrílico, la caja en los colores de su identidad y, por el costado, la
-  pila de cartas que ya tiene (`lleno`: lo que no falta, sin básicas). Con el puntero gira
-  hacia uno y la tapa se levanta. La primera versión (caja plana con el arte de etiqueta y el
-  comandante saliendo) la descartó el usuario: tapaba al comandante y lo mostraba dos veces.
+  su deckbox **3D** (`Deckbox.tsx`, caras con CSS), como una caja de Commander real (fotos
+  del usuario): casi cúbica, con el comandante tras una ventana de acrílico en el frente, que
+  **mira hacia el nombre**, la caja en los colores de su identidad y, por la ventana del
+  costado, la pila de cartas que ya tiene, de atrás hacia adelante (`lleno`: lo que no falta,
+  sin básicas). La tapa es abatible, con la bisagra en el borde de arriba de la pared trasera:
+  con el puntero se levanta hacia atrás y deja ver su forro de gamuza y el mazo enfundado. Las
+  caras ocultan su reverso, así que las paredes llevan forro por dentro (sin él, la tapa
+  abierta parecía flotar). Descartadas por el usuario: la caja plana con el comandante
+  saliendo (lo tapaba y lo mostraba dos veces) y la primera 3D (miraba lejos del nombre, era
+  delgada y su tapa no parecía tapa).
   Sin lista (o sin comandante), la caja vacía.
   **Actualizar**: cada tienda del tablero es un dorso en miniatura que **se gira** al terminar
   (como una carta usada), y mientras busca dice qué carta (`ultima_carta`; leerla con su
