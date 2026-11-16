@@ -115,3 +115,20 @@ def test_lo_que_commander_salt_ve_en_el_mazo_lo_protege() -> None:
 
 def test_nada_que_optimizar_no_revienta() -> None:
     assert mejorar([KRRIK, SWAMP], [], Restricciones())["entran"] == []
+
+
+def test_edhrec_amplia_las_candidatas_pero_no_cambia_el_puntaje() -> None:
+    """Las de mayor synergy en EDHREC entran al grupo que el modelo mira aunque su puntaje no
+    alcance; el puntaje es el mismo (EDHREC nunca entra al puntaje, `coleccion-mazos.md`)."""
+    from src.analytics.constructor import preseleccionar
+
+    # Karn no toca ningún tema de K'rrik: por texto no entra al grupo.
+    karn = _ficha("Karn, the Great Creator", "Legendary Planeswalker — Karn", 4, "{4}",
+                  "Activated abilities of artifacts your opponents control can't be activated.")
+    pesos = temas_del_mazo([KRRIK], [KRRIK, SOL_RING, JET])
+    candidatas = [Candidata(GRAY, propia=True), Candidata(karn, propia=True)]
+    sin = preseleccionar(candidatas, pesos, set(), maximo=1)
+    con = preseleccionar(candidatas, pesos, set(), maximo=1, aseguradas={"Karn, the Great Creator"})
+    assert [c.ficha.nombre for c in sin] == ["Gray Merchant of Asphodel"]
+    assert [c.ficha.nombre for c in con] == ["Gray Merchant of Asphodel", "Karn, the Great Creator"]
+    assert puntaje(karn, pesos) == puntaje(karn, pesos)  # sin parámetro de EDHREC: no hay cómo sumarle

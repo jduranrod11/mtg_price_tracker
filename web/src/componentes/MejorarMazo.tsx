@@ -7,7 +7,7 @@ import { ArrowDownRight, ArrowUpRight, Lock, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { useMejorarMazo } from '../api/consultas'
-import type { MejoraMazo } from '../api/tipos'
+import type { DatoEdhrec, MejoraMazo } from '../api/tipos'
 import { clp } from '../lib/formato'
 import { Aviso, Boton, Insignia, Segmentado, Tarjeta } from './ui/base'
 
@@ -76,6 +76,18 @@ export function MejorarMazo({ mazoId, bracketPropio }: { mazoId: number; bracket
   )
 }
 
+/** El dato de EDHREC de una carta: a la vista para decidir, no en el puntaje. */
+function Edhrec({ dato }: { dato?: DatoEdhrec | null }) {
+  if (!dato) return null
+  const pct = (x: number) => `${Math.round(x * 100)}%`
+  return (
+    <span className="cifra block text-xs text-suave" title="EDHREC: no entra al puntaje (su sinergia se retroalimenta con lo que se recomienda)">
+      EDHREC: {dato.inclusion !== null ? `en ${pct(dato.inclusion)} de los mazos` : `en ${dato.mazos} mazos`}
+      {' · '}sinergia {dato.synergy > 0 ? '+' : ''}{pct(dato.synergy)}
+    </span>
+  )
+}
+
 function Resultado({ mejora, alMantener }: { mejora: MejoraMazo; alMantener: (nombre: string) => void }) {
   if (!mejora.ok) return <Aviso tono="medio" titulo="Sin propuesta">{mejora.motivo}</Aviso>
   if (mejora.entran.length === 0) {
@@ -86,6 +98,13 @@ function Resultado({ mejora, alMantener }: { mejora: MejoraMazo; alMantener: (no
       <p className="text-xs text-suave">
         Temas que el mazo juega: {mejora.temas.map((t) => t.nombre).join(', ') || 'ninguno claro'} · pisos según {mejora.fuente_pisos}
         {mejora.modo === 'presupuesto' && <> · comprar lo que entra cuesta <strong className="text-texto">{clp(mejora.costo_clp)}</strong></>}
+        {mejora.edhrec && (
+          <> · EDHREC, a la vista y fuera del puntaje:{' '}
+            <a href={mejora.edhrec.enlace} target="_blank" rel="noreferrer" className="text-acento hover:underline">
+              {mejora.edhrec.mazos.toLocaleString('es-CL')} mazos{mejora.edhrec.bracket ? ` en bracket ${mejora.edhrec.bracket}` : ''}
+            </a>
+          </>
+        )}
       </p>
       <div className="grid gap-3 lg:grid-cols-2">
         <div>
@@ -97,6 +116,7 @@ function Resultado({ mejora, alMantener }: { mejora: MejoraMazo; alMantener: (no
                 {e.propia ? <Insignia tono="bueno">la tienes</Insignia>
                   : <span className="text-xs text-suave">{clp(e.precio_clp ?? 0)}{e.origen_precio === 'card_kingdom' && <Insignia tono="medio" className="ml-1">CK</Insignia>}</span>}
                 <p className="text-xs text-tenue">{e.motivo}</p>
+                <Edhrec dato={e.edhrec} />
               </li>
             ))}
           </ul>
@@ -109,6 +129,7 @@ function Resultado({ mejora, alMantener }: { mejora: MejoraMazo; alMantener: (no
                 <span>
                   <span className="font-medium">{s.nombre}</span>
                   <span className="block text-xs text-tenue">{s.motivo}</span>
+                  <Edhrec dato={s.edhrec} />
                 </span>
                 <Boton tamano="sm" variante="fantasma" icono={<Lock className="size-3.5" />} onClick={() => alMantener(s.nombre)}
                        title="El modelo no ve el poder de una carta que no toca los temas: fíjala y vuelve a proponer">

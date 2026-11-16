@@ -788,6 +788,9 @@ export interface AnalisisMazo {
 
 // --- Mejorar un mazo (F5) -------------------------------------------------------------------
 
+/** Una carta en EDHREC: en qué fracción de los mazos de su comandante va y su synergy. */
+export interface DatoEdhrec { inclusion: number | null; synergy: number; mazos: number }
+
 export interface MejoraMazo {
   ok: boolean
   motivo?: string
@@ -796,8 +799,10 @@ export interface MejoraMazo {
   fuente_pisos: string
   temas: { clave: string; nombre: string; peso: number }[]
   entran: { nombre: string; puntaje: number; roles: string[]; motivo: string; propia: boolean;
-            precio_clp: number | null; origen_precio: string; tienda: string | null }[]
-  salen: { nombre: string; puntaje: number; roles: string[]; motivo: string }[]
+            precio_clp: number | null; origen_precio: string; tienda: string | null; edhrec?: DatoEdhrec | null }[]
+  salen: { nombre: string; puntaje: number; roles: string[]; motivo: string; edhrec?: DatoEdhrec | null }[]
+  /** Los mazos de su comandante en EDHREC: solo informativo, nunca entra al puntaje. */
+  edhrec?: { mazos: number; bracket: number | null; enlace: string } | null
   costo_clp: number
   roles: { rol: string; piso: number; promedio: number; antes: number; despues: number }[]
   candidatas: number

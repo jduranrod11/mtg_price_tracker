@@ -1,0 +1,111 @@
+{
+ "header": "K'rrik, Son of Yawgmoth (Commander) - Optimized",
+ "container": {
+  "json_dict": {
+   "card": {
+    "name": "K'rrik, Son of Yawgmoth",
+    "sanitized": "krrik-son-of-yawgmoth",
+    "num_decks": 1913,
+    "color_identity": [
+     "B"
+    ]
+   },
+   "cardlists": [
+    {
+     "header": "Top Cards",
+     "tag": "topcards",
+     "cardviews": [
+      {
+       "name": "Gray Merchant of Asphodel",
+       "sanitized": "gray-merchant-of-asphodel",
+       "synergy": 0.4169966884694568,
+       "lift": 1.59680423924384,
+       "num_decks": 1764,
+       "potential_decks": 1913
+      },
+      {
+       "name": "Bolas's Citadel",
+       "sanitized": "bolass-citadel",
+       "synergy": 0.5542683013443522,
+       "lift": 1.5075048551233128,
+       "num_decks": 1584,
+       "potential_decks": 1913
+      },
+      {
+       "name": "Vilis, Broker of Blood",
+       "sanitized": "vilis-broker-of-blood",
+       "synergy": 0.660451264326205,
+       "lift": 4.042093956181974,
+       "num_decks": 1496,
+       "potential_decks": 1913
+      },
+      {
+       "name": "Necropotence",
+       "sanitized": "necropotence",
+       "synergy": 0.49760538286971606,
+       "lift": 1.7495211739905305,
+       "num_decks": 1216,
+       "potential_decks": 1913
+      }
+     ]
+    },
+    {
+     "header": "Creatures",
+     "tag": "creatures",
+     "cardviews": [
+      {
+       "name": "Orcish Bowmasters",
+       "sanitized": "orcish-bowmasters",
+       "synergy": 0.23264384273773897,
+       "lift": 1.0862860623972834,
+       "num_decks": 686,
+       "potential_decks": 1913
+      }
+     ]
+    },
+    {
+     "header": "Instants",
+     "tag": "instants",
+     "cardviews": [
+      {
+       "name": "Snuff Out",
+       "sanitized": "snuff-out",
+       "synergy": 0.09581252745858712,
+       "lift": 1.0726747135738723,
+       "num_decks": 458,
+       "potential_decks": 1913
+      }
+     ]
+    },
+    {
+     "header": "Sorceries",
+     "tag": "sorceries",
+     "cardviews": [
+      {
+       "name": "Peer into the Abyss",
+       "sanitized": "peer-into-the-abyss",
+       "synergy": 0.5339457490063233,
+       "lift": 3.116785478720763,
+       "num_decks": 1209,
+       "potential_decks": 1913
+      }
+     ]
+    },
+    {
+     "header": "Mana Artifacts",
+     "tag": "manaartifacts",
+     "cardviews": [
+      {
+       "name": "Sol Ring",
+       "sanitized": "sol-ring",
+       "synergy": 0.11591543874000176,
+       "lift": 1.0362648522449966,
+       "num_decks": 1855,
+       "potential_decks": 1913
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

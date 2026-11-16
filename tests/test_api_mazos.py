@@ -247,11 +247,15 @@ def test_el_analisis_no_se_cae_sin_commander_salt_ni_estadisticas(base, entorno,
 def test_mejorar_un_mazo_desde_la_api(base, entorno, catalogo, monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
-    from src import commander_salt, spellbook
+    from src import commander_salt, edhrec, spellbook
     from src.mazos import parsear_moxfield
 
     monkeypatch.setattr(spellbook, "consultar", lambda comandantes, principal: None)
     monkeypatch.setattr(commander_salt, "consultar_mazo", lambda url, clave: None)
+    # EDHREC sin red: su respuesta real recortada (K'rrik en el 4), para ver que el dato llega.
+    respuesta = json.loads((Path(__file__).parent / "fixtures" / "edhrec" / "krrik_optimized.json").read_text(encoding="utf-8"))
+    pedidos = []
+    monkeypatch.setattr(edhrec, "consultar", lambda comandantes, bracket: pedidos.append(bracket) or edhrec.resumir(respuesta, bracket))
     _, Sesion, _ = base
     with Sesion() as sesion:
         importar_a_wishlist(sesion, parsear_moxfield(json.loads((MOXFIELD / "mazo_priest.json").read_text(encoding="utf-8"))),
@@ -267,4 +271,8 @@ def test_mejorar_un_mazo_desde_la_api(base, entorno, catalogo, monkeypatch: pyte
     assert priest.status_code == 200
     datos = priest.json()
     assert datos["ok"] and datos["modo"] == "coleccion" and "Command Zone" in datos["fuente_pisos"]
+    # EDHREC del bracket objetivo, a la vista: cada carta que entra o sale trae su dato (o null).
+    assert pedidos[0] == 3 and datos["edhrec"]["mazos"] == 1913
+    assert datos["edhrec"]["enlace"].startswith("https://edhrec.com/commanders/")
+    assert all("edhrec" in c for c in datos["entran"] + datos["salen"])
     assert sin_comandante.status_code == 422 and fuera_de_rango.status_code == 422

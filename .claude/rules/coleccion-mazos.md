@@ -27,6 +27,7 @@ paths:
   - "tests/test_mazos_compartidos.py"
   - "web/src/componentes/Mana.tsx"
   - "src/analytics/constructor.py"
+  - "src/edhrec.py"
   - "web/src/componentes/MejorarMazo.tsx"
   - "tests/test_constructor.py"
 ---
@@ -65,7 +66,8 @@ tiendas". Ese es el diferencial, y el constructor lo usa como restricción de pr
   popularidad en la cuenta, pero no el ciclo. La sinergia sale de fuentes que no dependen de
   qué juega la gente: el texto y los tipos de las cartas (Scryfall), los roles funcionales
   (etiquetas `otag:` de Scryfall) y los combos (Commander Spellbook). Si algún día se muestra
-  la popularidad de EDHREC, va como dato informativo, nunca en el puntaje.
+  la popularidad de EDHREC, va como dato informativo, nunca en el puntaje. **Hecho el
+  2026-11-16** (ver *F5: EDHREC*): a la vista y para ampliar las candidatas, no en el puntaje.
 
 ## Cómo se ve un mazo (visión del usuario)
 
@@ -386,12 +388,33 @@ de la vista. **No escribe nada**: propone, y el usuario decide.
   carta que no toca los temas**. Por eso existe "Mantener" (fija la carta y vuelve a
   proponer). Una propuesta tarda ~1 s (7 s la primera vez: carga el catálogo y sus etiquetas).
 
+## F5: EDHREC en mejorar un mazo (2026-11-16)
+
+Pedido del usuario ("pueden ser relevantes, con la consideración del feedback loop"); la forma
+la aprobó al proponerla. `src/edhrec.py` lee el JSON que usa su sitio
+(`json.edhrec.com/pages/commanders/<slug>[/<bracket>].json`, sin API pública; su `robots.txt`
+no lo restringe) y lo guarda resumido una semana en `cache_edhrec.json`, como Commander Salt.
+
+* **Página del bracket objetivo** (`/exhibition`, `/core`, `/upgraded`, `/optimized`, `/cedh`):
+  como los pisos de Commander Salt, se compara con los mazos del mismo comandante y bracket.
+  Medido: K'rrik en el 4, 1.913 mazos; Atraxa en el 3, 4.171; ~280 cartas por página.
+* **Nunca entra al puntaje.** Dos usos: (1) **a la vista**, cada carta que entra o sale dice en
+  qué % de esos mazos va y su synergy (en k'rrik irl el modelo propuso sacar Jet Medallion,
+  que va en el **85 %** de los mazos de K'rrik en el 4: el dato para apretar "Mantener"); (2)
+  **amplía las candidatas**: las 60 de mayor synergy positiva entran al grupo del modelo
+  aunque su puntaje no alcance (`preseleccionar(aseguradas=...)`), y el modelo las juzga con
+  el mismo puntaje. En atraxa irl el grupo pasó de 300 a 301 (las demás ya estaban).
+* **Nombres**: el slug es el nombre sin acentos ni signos, con guiones, y los compañeros
+  juntos en orden alfabético; una carta de dos caras se busca también por su primera cara.
+  Tergrid (dos caras) no aparece en la página de K'rrik: su dato sale vacío.
+
 ## Fuentes de datos y cómo se usan
 
 | Fuente | Para qué | Cómo |
 |---|---|---|
 | Scryfall (archivos *Oracle Cards*, *Default Cards* y *Oracle Tags*; `/cards/collection` para lo que falte) | Catálogo, impresiones, roles, Game Changer | Archivos masivos una vez al día (F1); `requests` fuera de la extracción (como `identidad_tokens.py`) |
 | Commander Spellbook (`find-my-combos`, `estimate-bracket`) | Combos de dos cartas y un bracket externo | API abierta |
+| EDHREC (páginas de comandante por bracket) | Inclusión y synergy por carta: a la vista y para ampliar las candidatas de *mejorar*, nunca en el puntaje | El JSON de su sitio, `src/edhrec.py` |
 | Commander Salt y otros estimadores | Columna de brackets, razones y roles por comandante | Ver `analisis-mazos.md` (estado del arte del 2026-11-15) |
 | ManaBox | Escanear la colección | CSV exportado por el usuario |
 | Moxfield / Archidekt | Mazos ya armados | El importador que existe (`src/mazos.py`) |
@@ -455,5 +478,6 @@ acá y se pasan a `agentes.md` cuando se hacen.
 | `web/src/componentes/Mana.tsx`, `web/src/assets/mana/` | Los símbolos de maná y la identidad de color |
 | `src/analytics/constructor.py`, `web/src/componentes/MejorarMazo.tsx` | F5: mejorar un mazo (temas, puntaje, modelo) y su sección |
 | `tests/test_constructor.py`, `web/src/componentes/MejorarMazo.test.tsx` | F5: con textos reales de K'rrik, Atraxa y las cartas que el modelo sacaba de más |
+| `src/edhrec.py`, `tests/test_edhrec.py`, `tests/fixtures/edhrec/` | EDHREC en *mejorar un mazo*, con su respuesta real recortada (K'rrik en el 4) |
 | `tests/test_mazos_compartidos.py` | Copias compartidas entre mazos y corregir una carta, con las copias reales del usuario |
 | `tests/test_mazo_armado.py`, `tests/fixtures/moxfield/`, `tests/test_costo_mazo.py`, `tests/test_api_mazos.py`, `web/src/paginas/Mazos.test.tsx` | F3: con el mazo real de Moxfield y sus líneas de Scryfall |

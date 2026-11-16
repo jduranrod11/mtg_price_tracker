@@ -1,0 +1,158 @@
+"""EDHREC: en cuántos mazos del mismo comandante (y bracket) va cada carta, y su *synergy*.
+
+**Nunca entra al puntaje del constructor** (decisión del usuario, `coleccion-mazos.md`): su
+sinergia tiene un ciclo de retroalimentación (lo que se recomienda se juega, y lo que se juega
+se recomienda). Se usa de dos maneras, aprobadas el 2026-11-16:
+
+* **Como dato a la vista** en *Mejorar este mazo*: en qué % de los mazos de ese comandante en
+  el bracket va cada carta que entra o sale, y su synergy.
+* **Para ampliar las candidatas**, no para ordenarlas: las de mayor synergy entran sí o sí al
+  grupo que el modelo evalúa (el texto no ve el poder de Karn u Oko), y el modelo las juzga con
+  el mismo puntaje de siempre.
+
+**No tiene API pública**: es el JSON que usa su propio sitio, `json.edhrec.com/pages/
+commanders/<slug>[/<bracket>].json` (su `robots.txt` no lo restringe). Medido el 2026-11-16
+con K'rrik: ~110 KB, ~280 cartas, cada una con `num_decks`, `potential_decks` (los mazos que
+podrían llevarla), `synergy` y `lift`; la página por bracket (`/optimized`) trae los 1.913
+mazos de K'rrik en el 4. Se guarda **resumido** en `cache_edhrec.json` (fuera de git) una
+semana, como Commander Salt; sin red devuelve lo último que tenga. `requests`, fuera de la
+extracción de precios.
+"""
+import json
+import re
+import threading
+import time
+import unicodedata
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import requests
+
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+API = "https://json.edhrec.com/pages/commanders"
+ENLACE = "https://edhrec.com/commanders/{slug}{bracket}"
+RAIZ = Path(__file__).resolve().parent.parent
+ARCHIVO_CACHE = RAIZ / "cache_edhrec.json"
+SEGUNDOS_CACHE = 7 * 24 * 3600
+SEGUNDOS_ENTRE_INTENTOS = 10 * 60
+TIMEOUT = 20
+HEADERS = {"User-Agent": "MTGPriceTracker/1.0"}
+MAXIMO_EN_CACHE = 200
+# Los nombres de sus páginas por bracket (los de Wizards).
+BRACKETS = {1: "exhibition", 2: "core", 3: "upgraded", 4: "optimized", 5: "cedh"}
+
+_lock = threading.Lock()
+_ultimo_fallo = [float("-inf")]
+
+
+def slug(comandantes: List[str]) -> str:
+    """Su nombre de página: minúsculas, sin acentos ni signos, guiones; los compañeros (partner)
+    van juntos en orden alfabético. "K'rrik, Son of Yawgmoth" → "krrik-son-of-yawgmoth"."""
+    partes = []
+    for nombre in comandantes:
+        frente = nombre.split(" // ")[0]
+        llano = unicodedata.normalize("NFKD", frente).encode("ascii", "ignore").decode().lower()
+        llano = re.sub(r"[^a-z0-9\s-]", "", llano)
+        partes.append(re.sub(r"[\s-]+", "-", llano).strip("-"))
+    return "-".join(sorted(p for p in partes if p))
+
+
+def resumir(respuesta: dict, bracket: Optional[int]) -> dict:
+    """Lo que se usa: los mazos y, por carta, su inclusión (num_decks / potential_decks), su
+    synergy y en cuántos mazos va."""
+    pagina = respuesta["container"]["json_dict"]
+    cartas: Dict[str, dict] = {}
+    for lista in pagina.get("cardlists") or []:
+        for vista in lista.get("cardviews") or []:
+            nombre, posibles = vista.get("name"), vista.get("potential_decks") or 0
+            if not nombre or nombre in cartas:
+                continue
+            cartas[nombre] = {
+                "inclusion": round((vista.get("num_decks") or 0) / posibles, 4) if posibles else None,
+                "synergy": round(float(vista.get("synergy") or 0), 4),
+                "mazos": int(vista.get("num_decks") or 0),
+            }
+    if not cartas:
+        raise KeyError("sin cartas")
+    carta = pagina.get("card") or {}
+    return {"comandante": carta.get("name"), "slug": carta.get("sanitized"), "mazos": int(carta.get("num_decks") or 0),
+            "bracket": bracket, "cartas": cartas}
+
+
+def dato_de(resumen: Optional[dict], nombre: str) -> Optional[dict]:
+    """El dato de una carta, por su nombre o por su primera cara (las de dos caras)."""
+    if not resumen:
+        return None
+    cartas = resumen["cartas"]
+    return cartas.get(nombre) or cartas.get(nombre.split(" // ")[0])
+
+
+def mas_sinergicas(resumen: Optional[dict], maximo: int = 60) -> List[str]:
+    """Las de mayor synergy positiva: las que se aseguran entre las candidatas."""
+    if not resumen:
+        return []
+    positivas = [(d["synergy"], n) for n, d in resumen["cartas"].items() if d["synergy"] > 0]
+    return [n for _, n in sorted(positivas, key=lambda x: (-x[0], x[1]))[:maximo]]
+
+
+def enlace(resumen: dict) -> str:
+    bracket = resumen.get("bracket")
+    return ENLACE.format(slug=resumen["slug"], bracket=f"/{BRACKETS[bracket]}" if bracket in BRACKETS else "")
+
+
+# --- Caché y red ----------------------------------------------------------------------------
+
+def _leer_cache() -> Dict[str, dict]:
+    try:
+        datos = json.loads(ARCHIVO_CACHE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(datos, dict):
+        return {}
+    return {k: v for k, v in datos.items()
+            if isinstance(v, dict) and "resumen" in v and isinstance(v.get("consultado"), (int, float))}
+
+
+def _guardar_cache(cache: Dict[str, dict]) -> None:
+    temporal = ARCHIVO_CACHE.with_suffix(".parcial")
+    recortado = dict(sorted(cache.items(), key=lambda kv: kv[1]["consultado"])[-MAXIMO_EN_CACHE:])
+    try:
+        temporal.write_text(json.dumps(recortado, ensure_ascii=False), encoding="utf-8")
+        temporal.replace(ARCHIVO_CACHE)
+    except OSError as e:
+        logger.warning(f"No se pudo guardar el caché de EDHREC: {e}")
+        temporal.unlink(missing_ok=True)
+
+
+def consultar(comandantes: List[str], bracket: Optional[int], ahora: Optional[float] = None) -> Optional[dict]:
+    """La página de ese comandante en ese bracket (o la general si `bracket` es None).
+    `None` si no respondió y no hay nada guardado."""
+    nombre = slug(comandantes)
+    if not nombre:
+        return None
+    clave = f"{nombre}|{bracket or ''}"
+    ahora = time.time() if ahora is None else ahora
+    with _lock:
+        guardado = _leer_cache().get(clave)
+    if guardado and ahora - guardado["consultado"] < SEGUNDOS_CACHE:
+        return guardado["resumen"]
+    if ahora - _ultimo_fallo[0] < SEGUNDOS_ENTRE_INTENTOS:
+        return guardado["resumen"] if guardado else None
+    url = f"{API}/{nombre}{'/' + BRACKETS[bracket] if bracket in BRACKETS else ''}.json"
+    try:
+        respuesta = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+        respuesta.raise_for_status()
+        resumen = resumir(respuesta.json(), bracket if bracket in BRACKETS else None)
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
+        logger.warning(f"EDHREC no respondió ({nombre}, bracket {bracket}): {e}")
+        _ultimo_fallo[0] = ahora
+        return guardado["resumen"] if guardado else None
+    with _lock:
+        cache = _leer_cache()
+        cache[clave] = {"consultado": ahora, "resumen": resumen}
+        _guardar_cache(cache)
+    logger.info(f"EDHREC: {resumen['mazos']} mazos de {resumen['comandante']} (bracket {bracket}).")
+    return resumen

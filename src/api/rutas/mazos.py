@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 
-from src import commander_salt, spellbook
+from src import commander_salt, edhrec, spellbook
 from src.analytics.consistencia import probabilidades
 from src.analytics import analisis_mazo, constructor
 from src.analytics.brackets import VERSIONES, VIGENTE
@@ -415,8 +415,16 @@ def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_ca
     for categoria, valor in _VALOR_CATEGORIA_SALT.items():
         for nombre in (salt or {}).get("categorias", {}).get(categoria, []):
             extra_mazo[nombre] = max(extra_mazo.get(nombre, 0.0), valor)
+    # EDHREC (los mazos de su comandante en el bracket objetivo): las de mayor synergy se aseguran
+    # entre las candidatas y cada carta que entra o sale lleva su dato. Nunca entra al puntaje.
+    resumen_edhrec = edhrec.consultar([n for n, _ in comandantes_q], pedido.bracket_objetivo)
     resultado = constructor.mejorar(fichas, candidatas, restricciones, tasar if con_plata else None,
-                                    excluidas=comandantes_ajenos, extra_mazo=extra_mazo)
+                                    excluidas=comandantes_ajenos, extra_mazo=extra_mazo,
+                                    aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)))
+    for carta in resultado.get("entran", []) + resultado.get("salen", []):
+        carta["edhrec"] = edhrec.dato_de(resumen_edhrec, carta["nombre"])
+    resultado["edhrec"] = ({"mazos": resumen_edhrec["mazos"], "bracket": resumen_edhrec["bracket"],
+                            "enlace": edhrec.enlace(resumen_edhrec)} if resumen_edhrec else None)
     # Lo que se paga es el pedido: la entrega una vez por tienda (Reglas #7). El modelo usó los
     # unitarios con la entrega prorrateada para la restricción del presupuesto.
     compras = [e["nombre"] for e in resultado.get("entran", []) if not e["propia"]]

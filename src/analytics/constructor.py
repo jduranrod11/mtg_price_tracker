@@ -168,23 +168,32 @@ class Restricciones:
 
 
 def preseleccionar(candidatas: List[Candidata], pesos: Dict[str, float], deficit: Set[str],
-                   maximo: int = CANDIDATAS_MAXIMO) -> List[Candidata]:
+                   maximo: int = CANDIDATAS_MAXIMO, aseguradas: Optional[Set[str]] = None) -> List[Candidata]:
     """Las mejores candidatas para optimizar: por puntaje y por los roles que faltan (el valor
-    se calcula una vez: son ~25 mil cartas con ~20 expresiones cada una)."""
+    se calcula una vez: son ~25 mil cartas con ~20 expresiones cada una).
+
+    `aseguradas` (las de mayor synergy en EDHREC) entran al grupo aunque su puntaje no alcance:
+    amplían lo que el modelo mira, **no cambian cómo lo puntúa** (EDHREC no entra al puntaje).
+    """
     valores = []
     for c in candidatas:
         p, _, roles = puntaje(c.ficha, pesos)
         valor = p + PESO_FALTA_ROL * len(roles & deficit) + (0.5 if c.propia else 0)
         if valor > 0:
             valores.append((-valor, c.ficha.nombre, c))
-    return [c for _, _, c in sorted(valores, key=lambda v: (v[0], v[1]))[:maximo]]
+    elegidas = [c for _, _, c in sorted(valores, key=lambda v: (v[0], v[1]))[:maximo]]
+    ya = {c.ficha.nombre for c in elegidas}
+    extra = sorted((c for c in candidatas if c.ficha.nombre in (aseguradas or set()) and c.ficha.nombre not in ya),
+                   key=lambda c: c.ficha.nombre)
+    return elegidas + extra
 
 
 Tasador = Callable[[List[str]], Dict[str, dict]]
 
 
 def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, tasar: Optional[Tasador] = None,
-            excluidas: Optional[Set[str]] = None, extra_mazo: Optional[Dict[str, float]] = None) -> dict:
+            excluidas: Optional[Set[str]] = None, extra_mazo: Optional[Dict[str, float]] = None,
+            aseguradas: Optional[Set[str]] = None) -> dict:
     """Los cambios que propone el modelo, con su porqué. `mazo` trae el comandante y las tierras.
 
     `tasar(nombres)` da `{nombre: {precio_clp, origen_precio, tienda}}` y se llama solo con
@@ -223,7 +232,7 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
             return False
         return r.admite_turnos_extra or ETIQUETA_TURNO_EXTRA not in f.etiquetas
 
-    elegibles = preseleccionar([c for c in candidatas if admitida(c)], pesos, deficit)
+    elegibles = preseleccionar([c for c in candidatas if admitida(c)], pesos, deficit, aseguradas=aseguradas)
     if tasar is not None:
         precios = tasar([c.ficha.nombre for c in elegibles if not c.propia])
         for c in elegibles:
