@@ -375,7 +375,7 @@ de la vista. **No escribe nada**: propone, y el usuario decide.
 * **Modelo** (`scipy.optimize.milp`): mismo número de cartas, a lo más N salidas,
   presupuesto en pesos para lo que no se tiene (sin presupuesto: solo cartas propias, de la
   colección o de otro mazo), tope de Game Changers del bracket objetivo, sin destrucción
-  masiva de tierras ni turnos extra si el bracket no los admite, y cada rol con dos holguras
+  masiva de tierras ni turnos extra en lo que entra si el bracket no los admite, y cada rol con dos holguras
   penalizadas: bajo su piso (3) y bajo el promedio de su comandante (1), según Commander Salt
   si lo tiene o la plantilla. Fijos: comandante, tierras, **todas las piezas de los combos del
   mazo** y lo que el usuario marca **Mantener**.
@@ -419,7 +419,9 @@ acá y se pasan a `agentes.md` cuando se hacen.
   cotizan (son las que el usuario marcó antes de tener colección, ver F2a).
 * **Borrar un mazo armado deja su lista** en la colección (las cartas siguen siendo suyas):
   se saca desde *Colección* si hace falta.
-* **F5**: el puntaje no mide el poder de una carta (Karn, Oko) y el paquete de una estrategia
+* **F5**: el presupuesto del modelo usa unitarios con la entrega prorrateada (el costo que se
+  muestra sí es el de los pedidos); la destrucción masiva de tierras y los turnos extra solo
+  se filtran en lo que entra (una Armageddon que ya está no se obliga a salir). El puntaje no mide el poder de una carta (Karn, Oko) y el paquete de una estrategia
   sin tema declarado se lee como "no aporta"; las candidatas no incluyen tierras; los combos
   que una candidata completaría y su efecto en el bracket no se calculan todavía; armar desde
   cero (99 cartas) y los pesos ajustables desde la app, pendientes.

@@ -86,3 +86,32 @@ def test_un_rol_bajo_su_piso_se_cubre() -> None:
     assert [e["nombre"] for e in resultado["entran"]] == ["Night's Whisper"]
     assert "cubre lo que falta: robo" in resultado["entran"][0]["motivo"]
     assert resultado["roles"] == [{"rol": "robo", "piso": 1, "promedio": 1, "antes": 0, "despues": 1}]
+
+
+# --- Lo que destapó revisor-reglas -----------------------------------------------------------
+
+def test_bajar_de_bracket_con_un_game_changer_fijo_lo_dice_en_castellano() -> None:
+    resultado = mejorar(_mazo(SOL_RING, NECRO), [], Restricciones(cambios=2, tope_game_changers=0,
+                                                                  protegidas={"Necropotence"}))
+    assert resultado["ok"] is False and "Necropotence" in resultado["motivo"] and "admite 0" in resultado["motivo"]
+
+
+def test_sin_reemplazos_para_lo_que_tiene_que_salir_lo_dice() -> None:
+    # Bracket 2 (0 Game Changers) y nada propio con qué reemplazar a Necropotence.
+    resultado = mejorar(_mazo(SOL_RING, NECRO), [], Restricciones(cambios=2, tope_game_changers=0))
+    assert resultado["ok"] is False and "faltan reemplazos" in resultado["motivo"]
+
+
+def test_lo_que_commander_salt_ve_en_el_mazo_lo_protege() -> None:
+    # Lotus Petal no tiene etiqueta de rol ni tema: sin el valor de "maná rápido" sale por Kalitas.
+    petal = _ficha("Lotus Petal", "Artifact", 0, "{0}", "{T}, Sacrifice Lotus Petal: Add one mana of any color.")
+    kalitas = _ficha("Kalitas, Traitor of Ghet", "Legendary Creature — Vampire Warrior", 4, "{2}{B}{B}",
+                     "{2}{B}, Sacrifice another Vampire or Zombie: Put two +1/+1 counters on Kalitas, Traitor of Ghet.", "B")
+    sin = mejorar(_mazo(SOL_RING, petal), [Candidata(kalitas, propia=True)], Restricciones(cambios=1))
+    con = mejorar(_mazo(SOL_RING, petal), [Candidata(kalitas, propia=True)], Restricciones(cambios=1),
+                  extra_mazo={"Lotus Petal": 3.0})
+    assert [s["nombre"] for s in sin["salen"]] == ["Lotus Petal"] and con["salen"] == []
+
+
+def test_nada_que_optimizar_no_revienta() -> None:
+    assert mejorar([KRRIK, SWAMP], [], Restricciones())["entran"] == []

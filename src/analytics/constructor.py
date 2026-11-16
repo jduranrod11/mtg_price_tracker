@@ -5,13 +5,12 @@ Propone hasta N cambios (qué sale y qué entra) con su porqué y su costo:
 
 * **Puntaje sin popularidad** (decisión del usuario: ni EDHREC ni la inclusión de Commander
   Salt, que tienen el mismo ciclo de retroalimentación). Sale de los **temas** del mazo,
-  leídos del texto: los que nombra el comandante pesan más, y los que el mazo ya juega en
-  densidad también (contadores, fichas, sacrificio, cementerio, artefactos, equipos, vida,
-  hechizos, el color o los tipos que el comandante pide...). Cada carta suma los temas que
-  toca, más medio punto por rol funcional.
-* **Roles que le faltan**: contra el piso de cada rol (el promedio de los mazos del mismo
-  comandante y bracket si Commander Salt lo tiene, si no la plantilla), con una holgura
-  penalizada en el modelo: un rol bajo su piso cuesta como tres puntos de sinergia.
+  leídos del texto (los que nombra el comandante pesan más, y los que el mazo ya juega en
+  densidad también), a la mitad; un punto por rol de la plantilla (hasta 2), un cuarto por
+  rol informativo, eficiencia y Game Changer. Las pesos están abajo, con lo que se midió.
+* **Roles**: dos holguras penalizadas por rol: bajo su piso (3 puntos por carta) y bajo el
+  promedio de los mazos del mismo comandante y bracket (1), según Commander Salt si lo tiene
+  o la plantilla.
 * **Optimizador** (`scipy.optimize.milp`, HiGHS, como el del carrito): una variable 0/1 por
   carta del mazo (se queda o sale) y por candidata (entra), el mismo número de cartas, a lo
   más N salidas, el presupuesto en pesos para lo que no se tiene, el tope de Game Changers y
@@ -170,12 +169,15 @@ class Restricciones:
 
 def preseleccionar(candidatas: List[Candidata], pesos: Dict[str, float], deficit: Set[str],
                    maximo: int = CANDIDATAS_MAXIMO) -> List[Candidata]:
-    """Las mejores candidatas para optimizar: por puntaje y por los roles que faltan."""
-    def valor(c: Candidata) -> float:
+    """Las mejores candidatas para optimizar: por puntaje y por los roles que faltan (el valor
+    se calcula una vez: son ~25 mil cartas con ~20 expresiones cada una)."""
+    valores = []
+    for c in candidatas:
         p, _, roles = puntaje(c.ficha, pesos)
-        return p + PESO_FALTA_ROL * len(roles & deficit) + (0.5 if c.propia else 0)
-    utiles = [c for c in candidatas if valor(c) > 0]
-    return sorted(utiles, key=lambda c: (-valor(c), c.ficha.nombre))[:maximo]
+        valor = p + PESO_FALTA_ROL * len(roles & deficit) + (0.5 if c.propia else 0)
+        if valor > 0:
+            valores.append((-valor, c.ficha.nombre, c))
+    return [c for _, _, c in sorted(valores, key=lambda v: (v[0], v[1]))[:maximo]]
 
 
 Tasador = Callable[[List[str]], Dict[str, dict]]
@@ -198,6 +200,14 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
     fijas = [f for f in mazo if f not in salibles]
     conteo_fijo = {rol: sum(f.cantidad for f in fijas if rol in roles_de(f) and f.seccion != "comandante")
                    for rol in r.pisos}
+    # Game Changers: los fijos (comandante, tierras, combos, "Mantener") no pueden salir. Si ya
+    # pasan el tope del bracket objetivo no hay propuesta posible, y se dice cuáles son.
+    gc_fijos = [f.nombre for f in fijas if f.game_changer]
+    if r.tope_game_changers is not None and len(gc_fijos) > r.tope_game_changers:
+        return {"ok": False, "temas": _temas_salida(pesos),
+                "motivo": f"El bracket objetivo admite {r.tope_game_changers} Game Changer(s), pero estas no pueden "
+                          f"salir (comandante, tierras, piezas de combos o las que mantienes): {', '.join(sorted(gc_fijos))}."}
+    hay_cupo_gc = r.tope_game_changers is None or len(gc_fijos) + sum(1 for f in salibles if f.game_changer) < r.tope_game_changers
     deficit = {rol for rol, piso in r.pisos.items()
                if conteo_fijo[rol] + sum(f.cantidad for f in salibles if rol in roles_de(f)) < piso}
 
@@ -208,6 +218,8 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
         if not c.propia and r.presupuesto_clp is None:
             return False
         if not r.admite_tierras_masivas and ETIQUETA_TIERRAS_MASIVAS in f.etiquetas:
+            return False
+        if f.game_changer and not hay_cupo_gc:   # no gasta cupos de la preselección
             return False
         return r.admite_turnos_extra or ETIQUETA_TURNO_EXTRA not in f.etiquetas
 
@@ -222,6 +234,9 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
     elegibles = [c for c in elegibles if c.propia or c.precio_clp is not None]
     nd, nc, roles = len(salibles), len(elegibles), list(r.pisos)
     nr = len(roles)
+    if nd == 0 and nc == 0:
+        return {"ok": True, "temas": _temas_salida(pesos), "salen": [], "entran": [], "costo_clp": 0, "roles": [],
+                "candidatas": 0}
     n = nd + nc + 2 * nr     # dos holguras por rol: bajo el piso y bajo el promedio
     puntajes_d = [puntaje(f, pesos) for f in salibles]
     puntajes_c = [puntaje(c.ficha, pesos) for c in elegibles]
@@ -259,18 +274,23 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
     if r.presupuesto_clp is not None:
         fila([0] * nd, [0 if c.propia else (c.precio_clp or 0) for c in elegibles], None, 0, r.presupuesto_clp)
     if r.tope_game_changers is not None:
-        actuales = sum(1 for f in mazo if f.game_changer)
-        fijos = sum(1 for f in fijas if f.game_changer)
-        # Si el mazo pasa el tope del bracket objetivo, salen los que alcancen con N cambios.
+        # Los fijos no cuentan contra el cupo de los que pueden salir o entrar (nunca negativo);
+        # si el mazo pasa el tope, salen los que alcancen con N cambios.
+        en_salibles = sum(1 for f in salibles if f.game_changer)
+        cupo = max(r.tope_game_changers - len(gc_fijos), en_salibles - r.cambios, 0)
         fila([1 if f.game_changer else 0 for f in salibles], [1 if c.ficha.game_changer else 0 for c in elegibles], None,
-             0, max(r.tope_game_changers, actuales - r.cambios) - fijos)
+             0, cupo)
 
     integralidad = np.concatenate([np.ones(nd + nc), np.zeros(2 * nr)])
     limites = Bounds(np.zeros(n), np.concatenate([np.ones(nd + nc), np.full(2 * nr, np.inf)]))
     resultado = milp(costo, integrality=integralidad, bounds=limites,
                      constraints=LinearConstraint(np.array(filas), np.array(bajo), np.array(alto)))
     if not resultado.success:
-        return {"ok": False, "motivo": f"El modelo no encontró solución: {resultado.message}", "temas": _temas_salida(pesos)}
+        # Casi siempre: hay que sacar algo (un Game Changer para bajar de bracket) y no hay con qué
+        # reemplazarlo dentro de la colección o del presupuesto.
+        return {"ok": False, "temas": _temas_salida(pesos),
+                "motivo": "No hay una propuesta que cumpla todo: faltan reemplazos para lo que tiene que salir. "
+                          "Prueba con más cambios, con presupuesto o con otro bracket objetivo."}
     x = np.round(resultado.x).astype(int)
     salen = [_salida(f, p) for f, p, v in zip(salibles, puntajes_d, x[:nd]) if v == 0]
     entran = [_entrada(c, p, deficit) for c, p, v in zip(elegibles, puntajes_c, x[nd:nd + nc]) if v == 1]
@@ -282,6 +302,8 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
         "temas": _temas_salida(pesos),
         "salen": sorted(salen, key=lambda s: s["puntaje"]),
         "entran": sorted(entran, key=lambda e: -e["puntaje"]),
+        # Suma de unitarios con la entrega prorrateada (lo que usa la restricción del presupuesto);
+        # la ruta lo reemplaza por el costo de los pedidos reales (Reglas #7).
         "costo_clp": round(sum(e["precio_clp"] or 0 for e in entran if not e["propia"])),
         "roles": [{"rol": rol, "piso": round(r.pisos[rol], 1), "promedio": round(r.promedios.get(rol, r.pisos[rol]), 1),
                    "antes": roles_antes[rol], "despues": roles_despues[rol]} for rol in roles],

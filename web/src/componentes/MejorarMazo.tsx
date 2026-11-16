@@ -67,7 +67,7 @@ export function MejorarMazo({ mazoId, bracketPropio }: { mazoId: number; bracket
       {fijas.length > 0 && (
         <p className="flex flex-wrap items-center gap-1 text-xs text-suave">
           <Lock className="size-3" /> Se mantienen: {fijas.join(', ')}
-          <button type="button" className="ml-1 text-acento hover:underline" onClick={() => setFijas([])}>soltar todas</button>
+          <button type="button" className="ml-1 text-acento hover:underline" onClick={() => { setFijas([]); pedir([]) }}>soltar todas</button>
         </p>
       )}
       {mejorar.error && <Aviso tono="malo" titulo="No se pudo proponer">{mejorar.error.message}</Aviso>}

@@ -7,9 +7,10 @@ La lógica vive en `src/coleccion.py` (armar), `src/analytics/costo_mazo.py` (el
 wishlist (encender, apagar, dueño, borrar) sigue en *Ajustes* (`ajustes.py`).
 """
 from dataclasses import asdict
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 
 from src import commander_salt, spellbook
@@ -26,6 +27,7 @@ from src.db import coleccion as db_coleccion
 from src.db import catalogo as db_catalogo
 from src.db import mazos as db_mazos
 from src.db.models import Mazo
+from src.db.modelos_catalogo import CartaOracle
 from src.db.wishlist import quien_la_tiene
 from src.mazos import (
     SECCIONES_POR_DEFECTO,
@@ -235,7 +237,7 @@ def corregir(mazo_id: int, entrada_id: int, pedido: Correccion, cache: CacheDato
 
 
 
-def _fichas(sesion_catalogo: object, jugadas: List[tuple]) -> tuple:
+def _fichas(sesion_catalogo: Session, jugadas: List[Tuple[str, int, str]]) -> Tuple[Dict[str, Optional[CartaOracle]], List[analisis_mazo.Ficha], Optional[str]]:
     """(cartas del catálogo por nombre, fichas, identidad) de las cartas que se juegan.
 
     Sin comandante (un mazo pegado sin su sección) no se sabe la identidad: None, no incoloro.
@@ -379,7 +381,7 @@ def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_ca
     estadisticas = (commander_salt.consultar_estadisticas(salt["comandante"], pedido.bracket_objetivo)
                     if salt and salt.get("comandante") else None)
     if estadisticas and estadisticas.get("elegible"):
-        pisos = {rol: max(estadisticas["promedios"][clave] - analisis_mazo._margen(estadisticas["promedios"][clave]), 0)
+        pisos = {rol: max(estadisticas["promedios"][clave] - analisis_mazo.margen(estadisticas["promedios"][clave]), 0)
                  for clave, rol in _PISOS_DESDE_SALT.items() if clave in estadisticas["promedios"]}
         promedios = {rol: estadisticas["promedios"][clave] for clave, rol in _PISOS_DESDE_SALT.items()
                      if clave in estadisticas["promedios"]}
@@ -394,23 +396,33 @@ def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_ca
         cambios=pedido.cambios, presupuesto_clp=pedido.presupuesto_clp, tope_game_changers=reglas.max_game_changers,
         admite_tierras_masivas=reglas.destruccion_masiva_de_tierras, admite_turnos_extra=reglas.turnos_extra != "ninguno",
         pisos=pisos, promedios=promedios, protegidas=protegidas | set(pedido.fijas))
-    tasa = cache.tasa()
-    indice = cargar_indice()
-    snapshot = cache.snapshot()
+    # Precios solo si hay presupuesto: "solo mi colección" no compra nada.
+    con_plata = pedido.presupuesto_clp is not None
+    tasa = cache.tasa() if con_plata else None
+    indice = cargar_indice() if con_plata else None
+    snapshot = cache.snapshot() if con_plata else None
+
+    def pedido_de(nombres: List[str]) -> dict:
+        # El mismo cálculo que "para completarlo": la oferta local que gana o Card Kingdom × tasa.
+        return costo_de_completar([{"carta_nombre": n, "cantidad": 1, "scryfall_id": None, "acabado": "nonfoil"}
+                                   for n in nombres], snapshot, tasa, indice)
 
     def tasar(nombres: List[str]) -> Dict[str, dict]:
-        # El mismo precio que "para completarlo": la oferta local que gana o Card Kingdom × tasa.
-        costo = costo_de_completar([{"carta_nombre": n, "cantidad": 1, "scryfall_id": None, "acabado": "nonfoil"}
-                                    for n in nombres], snapshot, tasa, indice)
-        return {c["carta_nombre"]: c for c in costo["cartas"]}
+        return {c["carta_nombre"]: c for c in pedido_de(nombres)["cartas"]}
 
     # Lo que Commander Salt ve en las cartas del mazo y las etiquetas no (maná rápido, stax...).
     extra_mazo: Dict[str, float] = {}
     for categoria, valor in _VALOR_CATEGORIA_SALT.items():
         for nombre in (salt or {}).get("categorias", {}).get(categoria, []):
             extra_mazo[nombre] = max(extra_mazo.get(nombre, 0.0), valor)
-    resultado = constructor.mejorar(fichas, candidatas, restricciones, tasar, excluidas=comandantes_ajenos,
-                                    extra_mazo=extra_mazo)
+    resultado = constructor.mejorar(fichas, candidatas, restricciones, tasar if con_plata else None,
+                                    excluidas=comandantes_ajenos, extra_mazo=extra_mazo)
+    # Lo que se paga es el pedido: la entrega una vez por tienda (Reglas #7). El modelo usó los
+    # unitarios con la entrega prorrateada para la restricción del presupuesto.
+    compras = [e["nombre"] for e in resultado.get("entran", []) if not e["propia"]]
+    if con_plata and compras:
+        costo = pedido_de(compras)
+        resultado["costo_clp"], resultado["pedidos"] = costo["total_clp"], costo["pedidos"]
     return valor_json({**resultado, "fuente_pisos": fuente_pisos, "bracket_objetivo": pedido.bracket_objetivo,
                        "modo": "coleccion" if pedido.presupuesto_clp is None else "presupuesto"})
 

@@ -352,7 +352,7 @@ def analizar(fichas: List[Ficha], identidad: str, combos: Optional[List[Combo]],
     }
 
 
-def _margen(referencia: float, clave: str = "") -> float:
+def margen(referencia: float, clave: str = "") -> float:
     """Dentro de referencia ± esto está bien: un cuarto, y nunca menos de 2 cartas. Las tierras,
     ± 3: un cuarto de 35 (± 9) casi nunca salía de "ok"."""
     return 3.0 if clave == "tierras" else max(2.0, referencia * 0.25)
@@ -371,7 +371,7 @@ def contra_su_comandante(categorias: Dict[str, List[str]], promedios: Dict[str, 
             continue
         cartas = categorias.get(categoria, []) if categoria else []
         cuenta = tierras if clave == "tierras" else len(cartas)
-        margen = _margen(referencia, clave)
+        margen = margen(referencia, clave)
         estado = "bajo" if cuenta < referencia - margen else "alto" if cuenta > referencia + margen else "ok"
         filas.append({"clave": clave, "nombre": nombre, "cuenta": cuenta, "objetivo": round(referencia, 1),
                       "rango": f"{max(round(referencia - margen), 0)}–{round(referencia + margen)}", "estado": estado,
