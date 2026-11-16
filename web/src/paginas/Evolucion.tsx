@@ -9,6 +9,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { urlImagen } from '../api/cliente'
 import { useDetalleHistorico, useEvolucion, useSalud, useSeries, type ParametrosEvolucion } from '../api/consultas'
 import type { Movimiento, ResumenCarta } from '../api/tipos'
+import { CartaAsomada } from '../componentes/CartaAsomada'
 import { GraficoLineas, MAXIMO_SERIES, Minilinea } from '../componentes/GraficoLineas'
 import { ETIQUETA_EVALUACION, Impresion, TONO_EVALUACION } from '../componentes/TablaCarrito'
 import { Aviso, Cargando, Insignia, PanelLateral, Progreso, Segmentado, Tarjeta } from '../componentes/ui/base'
@@ -100,7 +101,7 @@ function Movimientos({ movimientos, fechas, umbral, alUmbral }: {
             <tbody>
               {movimientos.map((m) => (
                 <tr key={m.carta} className="border-b border-borde/70 last:border-0">
-                  <td className="py-1.5 pr-2"><span className="flex items-center gap-1.5">{ICONO_MOVIMIENTO[m.tipo]} {m.carta}</span></td>
+                  <td className="py-1.5 pr-2"><span className="flex items-center gap-1.5">{ICONO_MOVIMIENTO[m.tipo]} <CartaAsomada nombre={m.carta} /></span></td>
                   <td className="py-1.5 pr-2 text-suave">
                     {m.tienda_anterior && m.tienda && m.tienda_anterior !== m.tienda
                       ? `${tiendaCorta(m.tienda_anterior)} → ${tiendaCorta(m.tienda)}`
@@ -208,7 +209,7 @@ function Resumen({ resumen, alElegir }: { resumen: ResumenCarta[]; alElegir: (c:
             {filas.map((r) => (
               <tr key={r.carta} onClick={() => alElegir(r.carta)} className="cursor-pointer border-b border-borde/70 last:border-0 hover:bg-superficie-2">
                 <td className="py-1.5 pr-2">
-                  <p className="font-medium">{r.carta}</p>
+                  <p className="font-medium"><CartaAsomada nombre={r.carta} enfocable={false} /></p>
                   <p className="text-xs text-tenue">{r.vigente ? tiendaCorta(r.tienda) : `sin oferta desde el ${fechaCorta(r.fecha)}`}</p>
                 </td>
                 <td className="cifra py-1.5 pr-2 text-right">{clp(r.precio_total)}</td>

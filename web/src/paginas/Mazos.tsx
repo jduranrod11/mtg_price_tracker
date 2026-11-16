@@ -13,6 +13,7 @@ import {
   useAnalisisMazo, useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo,
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
+import { Deckbox } from '../componentes/Deckbox'
 import { ManoDePrueba } from '../componentes/ManoDePrueba'
 import { MejorarMazo } from '../componentes/MejorarMazo'
 import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../api/tipos'
@@ -113,12 +114,9 @@ export function Mazos() {
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {visibles.map((m) => (
-          <Link key={m.id} to={`/mazos/${m.id}`} className="block">
-            <Tarjeta className="flex gap-3 p-3 transition hover:border-acento">
-              {m.comandantes[0]
-                ? <img src={urlImagen(m.comandantes[0], m.imagen_comandante?.edicion, 'small', m.imagen_comandante)} alt=""
-                       className="h-28 w-20 shrink-0 rounded-md object-cover" loading="lazy" />
-                : <div className="flex h-28 w-20 shrink-0 items-center justify-center rounded-md bg-superficie-2"><Layers className="size-6 text-tenue" /></div>}
+          <Link key={m.id} to={`/mazos/${m.id}`} className="group block">
+            <Tarjeta className="flex gap-4 p-3 pt-4 transition hover:border-acento">
+              <Deckbox mazo={m} />
               <div className="min-w-0 space-y-1.5">
                 <p className="truncate font-titulo text-lg leading-snug font-semibold" title={m.nombre}>{m.nombre}</p>
                 <p className="text-sm text-suave">{m.dueno}</p>

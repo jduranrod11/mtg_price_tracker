@@ -16,6 +16,7 @@ import {
 import type { AvanceSondeo, CartaSondeo, ComparacionSondeo, DetalleSondeo, OfertaSondeo } from '../api/tipos'
 import { Aviso, Boton, Cargando, Insignia, Interruptor, Tarjeta } from '../componentes/ui/base'
 import { clp, duracion, porcentaje, tiendaCorta, usd } from '../lib/formato'
+import { CuadroDelSet } from '../componentes/CuadroDelSet'
 import { Registro, TarjetaTienda } from './Actualizar'
 import { Kpi } from './Comprar'
 
@@ -203,6 +204,8 @@ function Detalle({ detalle, alElegir }: { detalle: DetalleSondeo; alElegir: (son
           detalle={detalle.comparacion ? 'mediana contra el sondeo anterior' : 'sin sondeo anterior'}
         />
       </div>
+
+      <CuadroDelSet cartas={detalle.referencia} />
 
       {detalle.avisos.map((a) => <Aviso key={a} tono="medio" titulo={a} />)}
       {detalle.comparacion && <Cambios comparacion={detalle.comparacion} />}

@@ -187,12 +187,19 @@ function PanelPase({ estado }: { estado: Estado }) {
   )
 }
 
+/**
+ * Cada tienda es una carta en la mesa: derecha mientras busca y **girada** cuando termina, como
+ * una carta que ya hizo lo suyo este turno. Se lee de un vistazo cuántas faltan.
+ */
 export function TarjetaTienda({ progreso }: { progreso: ProgresoTienda }) {
   const terminada = progreso.estado === 'terminada'
   return (
     <div className="rounded-lg border border-borde p-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="truncate text-sm font-medium">{tiendaCorta(progreso.nombre)}</p>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span aria-hidden className={`dorso-mini shrink-0 ${terminada ? 'girada' : ''}`} />
+          <p className="truncate text-sm font-medium">{tiendaCorta(progreso.nombre)}</p>
+        </div>
         {terminada ? (
           <CheckCircle2 className="size-4 shrink-0 text-bueno" />
         ) : progreso.bloqueos ? (
@@ -212,6 +219,11 @@ export function TarjetaTienda({ progreso }: { progreso: ProgresoTienda }) {
       <p className="cifra text-xs text-tenue">
         {progreso.cartas_con_stock} con stock · {progreso.ofertas} ofertas
       </p>
+      {progreso.estado === 'buscando' && progreso.ultima_carta && (
+        <p className="truncate text-xs text-tenue" title={progreso.ultima_carta}>
+          buscando <span className="font-titulo text-suave italic">{progreso.ultima_carta}</span>
+        </p>
+      )}
     </div>
   )
 }

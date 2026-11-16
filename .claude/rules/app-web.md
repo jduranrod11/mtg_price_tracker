@@ -171,6 +171,20 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   y "≈" si el valor es de otra impresión (como la insignia de la tabla). La tabla sigue al lado
   (*Carpeta | Tabla*, se recuerda en el navegador), con la misma búsqueda, y **sacar una
   suelta se hace desde la tabla**.
+  El resto (2026-11-16, ideas del usuario para el deckbox): **lista de Mazos**, cada mazo en
+  su deckbox (`Deckbox.tsx`) con los colores de su identidad, el arte del comandante de
+  etiqueta y una ventana con la pila de cartas que ya tiene (`lleno`: lo que no falta, sin
+  básicas); con el puntero se abre la tapa y asoma el comandante; sin lista, la caja vacía.
+  **Actualizar**: cada tienda del tablero es un dorso en miniatura que **se gira** al terminar
+  (como una carta usada), y mientras busca dice qué carta (`ultima_carta`). **Buscar carta**:
+  la carta espera boca abajo (`Dorso.tsx`, un homenaje dibujado, no el arte real) y se da
+  vuelta cuando llegan los precios; la página vacía muestra el dorso. **Sondear set**: el
+  cuadro del set (`CuadroDelSet.tsx`), cada número con el color de su rareza y lleno si tiene
+  oferta, enlazado a la mejor. **WhatsApp**: cada grupo como una saga de `dias_mensajes`
+  capítulos, uno por día desde la importación (verde, ámbar desde `dias_aviso`, rojo al
+  perder mensajes). **Evolución**: la carta asoma al pasar el puntero por su nombre
+  (`CartaAsomada.tsx`, en un portal: las tablas con scroll la recortarían). **Ajustes** queda
+  sobria a propósito: es una página de trabajo.
 * **Los símbolos de maná llevan la sombra de Scryfall** (abajo a la izquierda): los círculos
   claros se perdían sobre el fondo claro.
 * **Se verifica mirando**, no solo con pruebas: capturas en oscuro, claro y a 390 px de ancho
@@ -198,5 +212,6 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
 | `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta, también por impresión exacta |
 | `web/src/componentes/ManoDePrueba.tsx`, `web/src/lib/mano.ts` | Mano de prueba del mazo (barajar, mulligan, robar) |
 | `web/src/componentes/Carpeta.tsx`, `web/src/lib/carpeta.ts` | La colección como carpeta de nueve bolsillos |
+| `web/src/componentes/Deckbox.tsx`, `Dorso.tsx`, `CuadroDelSet.tsx`, `CartaAsomada.tsx` (y `elementos.test.tsx`) | El elemento de Mazos, Buscar carta, Sondear set y Evolución |
 | `web/src/index.css` | Diseño: los tokens de color (claro y oscuro), las fuentes y el arte de la cabecera del mazo |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |

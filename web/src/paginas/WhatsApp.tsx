@@ -16,16 +16,40 @@ import { Kpi } from './Comprar'
 // Con todas las cartas son miles: se dibujan de a tanto.
 const POR_PAGINA = 50
 
-function Grupos({ grupos }: { grupos: GrupoWhatsapp[] }) {
+// Clases completas: Tailwind no ve las que se arman con plantillas.
+const COLOR_TONO = { bueno: 'text-bueno', medio: 'text-medio', malo: 'text-malo' } as const
+const ROMANOS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+
+/**
+ * Cada grupo como una **saga**: un capítulo por día desde la importación, hasta los días en que
+ * WhatsApp borra los mensajes. Los capítulos ya pasados se marcan (en ámbar desde el aviso de
+ * exportar y en rojo al llegar al último: ya se están perdiendo ofertas).
+ */
+function Saga({ grupo, capitulos, aviso }: { grupo: GrupoWhatsapp; capitulos: number; aviso: number }) {
+  const tono = grupo.perdiendo ? 'malo' : grupo.exportar ? 'medio' : 'bueno'
+  const dia = Math.max(0, Math.floor(grupo.dias))
   return (
-    <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-suave">
-      {grupos.map((g) => (
-        <span key={g.grupo} title={`Exportar antes del ${fechaHora(g.vence)} para no perder mensajes`}>
-          <MessageCircle className={`mr-1 inline size-3.5 ${g.exportar ? 'text-medio' : 'text-bueno'}`} />
-          {g.grupo}: importado {hace(g.importado)}
-        </span>
-      ))}
-    </div>
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm"
+        title={`Exportar antes del ${fechaHora(grupo.vence)} para no perder mensajes`}>
+      <ol className="flex items-center gap-1" aria-label={`Día ${dia} de ${capitulos}`}>
+        {ROMANOS.slice(0, capitulos).map((r, i) => (
+          <li key={r} className={`capitulo-saga ${i < dia ? `pasado tono-${tono}` : ''} ${i + 1 === aviso ? 'aviso' : ''}`}>{r}</li>
+        ))}
+      </ol>
+      <span className="text-suave">
+        <MessageCircle className={`mr-1 inline size-3.5 ${COLOR_TONO[tono]}`} />
+        <span className="text-texto">{grupo.grupo}</span>: importado {hace(grupo.importado)}
+        {grupo.perdiendo ? ' · ya se borran mensajes' : grupo.exportar ? ' · conviene exportarlo' : ''}
+      </span>
+    </li>
+  )
+}
+
+function Grupos({ grupos, capitulos, aviso }: { grupos: GrupoWhatsapp[]; capitulos: number; aviso: number }) {
+  return (
+    <ul className="space-y-2">
+      {grupos.map((g) => <Saga key={g.grupo} grupo={g} capitulos={Math.min(capitulos, ROMANOS.length)} aviso={aviso} />)}
+    </ul>
   )
 }
 
@@ -89,7 +113,7 @@ export function WhatsApp() {
           Exporta un grupo de compra y venta y mándaselo al bot de Telegram como archivo.
         </Aviso>
       ) : (
-        <Grupos grupos={data.grupos} />
+        <Grupos grupos={data.grupos} capitulos={data.dias_mensajes} aviso={data.dias_aviso} />
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

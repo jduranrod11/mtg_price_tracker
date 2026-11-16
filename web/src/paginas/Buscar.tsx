@@ -13,6 +13,7 @@ import { urlImagen } from '../api/cliente'
 import { useBusqueda, useIniciarBusqueda, useTiendas, useVeredicto } from '../api/consultas'
 import type { Busqueda, OfertaBuscada, Situacion } from '../api/tipos'
 import { Anteriores, ComparacionBusquedas, Historial, fechaHoraBusqueda } from '../componentes/HistorialBusquedas'
+import { CartaQueSeDaVuelta, Dorso } from '../componentes/Dorso'
 import { Impresion, TONO_EVALUACION } from '../componentes/TablaCarrito'
 import { Aviso, Boton, Insignia, Tarjeta } from '../componentes/ui/base'
 import { SeleccionMultiple } from '../componentes/ui/desplegable'
@@ -32,10 +33,12 @@ const SITUACION: Record<Situacion, { texto: string; tono: 'bueno' | 'medio' | 'm
 
 const OTRAS: Situacion[] = ['no_es_segun_tu', 'otra_impresion', 'rechazada', 'descartada']
 
+/** La impresión pedida si la hay, siempre por `/api/imagen` (Reglas #5): antes la impresión
+ *  exacta iba directo a api.scryfall.com desde el navegador. */
 function imagenDe(busqueda: Busqueda): string {
   const i = busqueda.carta.impresion
   return i
-    ? `https://api.scryfall.com/cards/${encodeURIComponent(i.set_code)}/${encodeURIComponent(i.numero)}?format=image&version=normal`
+    ? urlImagen(busqueda.carta.nombre, i.set_code, 'normal', { id: null, numero: i.numero, idioma: null })
     : urlImagen(busqueda.carta.nombre)
 }
 
@@ -78,7 +81,7 @@ function Resultado({ busqueda }: { busqueda: Busqueda }) {
   return (
     <div className="space-y-4">
       <Tarjeta className="grid gap-5 p-4 sm:grid-cols-[180px_1fr]">
-        <img src={imagenDe(busqueda)} alt={carta.nombre} className="mx-auto w-[180px] rounded-[9px] shadow" />
+        <CartaQueSeDaVuelta src={imagenDe(busqueda)} alt={carta.nombre} className="mx-auto w-[180px]" />
         <div className="space-y-3">
           <div>
             {carta.impresion ? (
@@ -283,10 +286,22 @@ export function Buscar() {
 
       {busqueda.error && <Aviso tono="malo" titulo="No se pudo leer la búsqueda">{busqueda.error.message}</Aviso>}
       {datos?.estado === 'buscando' && (
-        <Tarjeta className="flex items-center gap-3 p-4 text-sm">
-          <Loader2 className="size-5 animate-spin text-acento" />
-          <span>Buscando <strong>{datos.carta.consultas.join(' / ')}</strong> en {datos.tiendas} tiendas… suele tardar entre 10 y 60 segundos.</span>
+        <Tarjeta className="flex items-center gap-5 p-4 text-sm">
+          {/* Boca abajo mientras busca: se da vuelta cuando llegan los precios. */}
+          <Dorso className="dorso-esperando w-20 shrink-0" />
+          <span className="flex items-center gap-2">
+            <Loader2 className="size-4 shrink-0 animate-spin text-acento" />
+            <span>Buscando <strong>{datos.carta.consultas.join(' / ')}</strong> en {datos.tiendas} tiendas… suele tardar entre 10 y 60 segundos.</span>
+          </span>
         </Tarjeta>
+      )}
+      {!id && !iniciar.isPending && (
+        <div className="flex flex-col items-center gap-4 py-10 text-center">
+          <Dorso className="w-36 -rotate-3 shadow-xl" />
+          <p className="max-w-sm text-sm text-suave">
+            Escribe una carta y búscala: se da vuelta cuando llegan los precios de todas las tiendas.
+          </p>
+        </div>
       )}
       {datos?.estado === 'fallida' && <Aviso tono="malo" titulo="La búsqueda falló">{datos.error}</Aviso>}
       {datos?.estado === 'lista' && (
