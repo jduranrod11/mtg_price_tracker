@@ -427,6 +427,48 @@ body {
 .capitulo-saga.pasado.tono-medio { background: var(--medio); }
 .capitulo-saga.pasado.tono-malo { background: var(--malo); }
 
+/* La pila de cartas (PilaDeCartas.tsx): cada carta tapa a la anterior salvo su franja de arriba
+   (el nombre y el coste). El margen negativo va en % del ancho de la columna, que es el de la
+   carta: alto 1,393 × ancho, se deja ver 0,16 × ancho. Con el puntero sube la carta entera. */
+.pila-cartas { display: flex; flex-direction: column; }
+.pila-trozos { display: grid; gap: 1rem; }
+@media (min-width: 1024px) {
+  .pila-seccion { grid-column: span var(--columnas); }
+  .pila-trozos { grid-template-columns: repeat(var(--columnas), minmax(0, 1fr)); }
+}
+.carta-de-pila { position: relative; }
+.carta-de-pila + .carta-de-pila { margin-top: -123%; }
+.carta-de-pila:hover, .carta-de-pila:focus-within { z-index: 20; }
+.carta-de-pila-cuerpo {
+  position: relative;
+  aspect-ratio: 488 / 680;
+  border-radius: 4.5%;
+  outline: none;
+  box-shadow: 0 -3px 8px rgb(0 0 0 / 0.35);
+  transition: transform 0.18s ease-out, box-shadow 0.18s;
+}
+.carta-de-pila:hover .carta-de-pila-cuerpo, .carta-de-pila-cuerpo:focus-visible {
+  transform: translateY(-8px) scale(1.06);
+  box-shadow: 0 14px 30px rgb(0 0 0 / 0.5);
+}
+.carta-de-pila-cuerpo:focus-visible { box-shadow: 0 0 0 2px var(--acento), 0 14px 30px rgb(0 0 0 / 0.5); }
+/* El marco de una carta que todavía no carga: el borde y el nombre arriba, como la carta. */
+.marco-de-carta {
+  position: absolute;
+  inset: 0;
+  border-radius: 4.5%;
+  padding: 6% 7%;
+  background: linear-gradient(var(--superficie-2), var(--superficie));
+  box-shadow: inset 0 0 0 4px #17130f, inset 0 0 0 5px var(--borde);
+  font-family: var(--font-titulo);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--suave);
+  display: flex;
+}
+/* Las que hay que comprar: un filete del acento alrededor. */
+.carta-de-pila-cuerpo.destacada { box-shadow: 0 0 0 2px color-mix(in oklab, var(--acento) 70%, transparent), 0 -3px 8px rgb(0 0 0 / 0.35); }
+
 /* Repartir la mano de prueba: cada carta llega desde arriba, una tras otra (--i es su lugar). */
 @keyframes repartir {
   from { opacity: 0; transform: translateY(-40px) rotate(-8deg) scale(0.9); }
@@ -440,6 +482,7 @@ body {
   .hoja-que-gira, .hoja-que-gira .cara::after { animation: none; }
   .deckbox-3d, .tapa-3d { transition: none; }
   .dorso-mini { transition: none; }
+  .carta-de-pila-cuerpo { transition: none; }
   .dorso-esperando { animation: none; }
   .carta-giro-interior { transition: none; }
   .sin-movimiento-reducido { transition: none !important; }

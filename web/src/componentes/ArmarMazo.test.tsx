@@ -41,7 +41,7 @@ const llamadas = (f: ReturnType<typeof servidor>) =>
   })
 
 describe('Armar un mazo', () => {
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 
   it('arma con la colección, muestra el mazo por tipo y lo guarda con el importador', async () => {
     const fetchFalso = servidor()
@@ -50,10 +50,16 @@ describe('Armar un mazo', () => {
     fireEvent.change(screen.getByLabelText('Bracket objetivo'), { target: { value: '4' } })
     fireEvent.click(screen.getByRole('button', { name: 'Armar' }))
 
-    expect(await screen.findByText('Encantamientos (1)')).toBeInTheDocument()
-    expect(screen.getByText('2 de 2 hechizos ya los tiene Pepe', { exact: false })).toBeInTheDocument()
-    expect(screen.getByText('Tierras (23)')).toBeInTheDocument()
+    // Primero las pilas, por tipo, con la carta y su marca (✓ la tiene, o el precio).
+    expect(await screen.findByRole('heading', { name: 'Encantamientos (1)' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Tierras (23)' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Necropotence' })).toBeInTheDocument()
+    expect(screen.getByText('Ya las tiene Pepe')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '2 de 2 hechizos propios' })).toBeInTheDocument()
+    // La lista, con el dato de EDHREC a la vista; se recuerda para la próxima.
+    fireEvent.click(screen.getByRole('radio', { name: 'Lista' }))
     expect(screen.getByText(/EDHREC 64%/)).toBeInTheDocument()
+    expect(localStorage.getItem('armar.vista')).toBe('lista')
     const armado = llamadas(fetchFalso).find((l) => l.url.endsWith('/api/mazos/armar'))!
     expect(armado.cuerpo).toEqual({ comandante: "K'rrik, Son of Yawgmoth", dueno: 'Pepe', bracket_objetivo: 4,
                                     presupuesto_clp: null, fijas: [] })
@@ -71,7 +77,7 @@ describe('Armar un mazo', () => {
     renderizar(<ArmarMazo duenos={['Pepe']} alCerrar={() => {}} />)
     fireEvent.change(screen.getByLabelText('Comandante'), { target: { value: "K'rrik, Son of Yawgmoth" } })
     fireEvent.click(screen.getByRole('button', { name: 'Armar' }))
-    await screen.findByText('Encantamientos (1)')
+    await screen.findByRole('heading', { name: 'Encantamientos (1)' })
     fireEvent.change(screen.getByLabelText('Carta que quieres en el mazo'), { target: { value: 'Zulaport Cutthroat' } })
     fireEvent.click(screen.getByRole('button', { name: 'Agregarla y volver a armar' }))
     await screen.findByText(/Pedidas: Zulaport Cutthroat/)
