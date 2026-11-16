@@ -97,3 +97,10 @@ def editar_entrada(session: Session, entrada: MazoEntrada, cambios: dict) -> Non
             setattr(entrada, campo, cambios[campo])
     entrada.editada = True
     session.flush()
+
+
+def comandantes_de_otros(session: Session, mazo_id: int) -> Set[str]:
+    """Los comandantes de los demás mazos (F5: no se proponen para entrar a este)."""
+    return set(session.scalars(select(MazoEntrada.carta_nombre).where(
+        MazoEntrada.mazo_id != mazo_id, MazoEntrada.seccion == "comandante")))
+

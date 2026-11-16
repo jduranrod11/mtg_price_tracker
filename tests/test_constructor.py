@@ -1,0 +1,88 @@
+"""Mejorar un mazo (F5 de `coleccion-mazos.md`), sin red: con textos y datos reales del
+catálogo de Scryfall (K'rrik, Atraxa, Sol Ring, Jet Medallion, Gray Merchant...) y lo que
+destapó probarlo con los mazos del usuario (2026-11-16)."""
+from src.analytics.analisis_mazo import Ficha
+from src.analytics.constructor import Candidata, Restricciones, mejorar, puntaje, temas_del_mazo
+
+
+def _ficha(nombre: str, tipo: str, mv: float, coste: str = "", texto: str = "", colores: str = "",
+           etiquetas: tuple = (), gc: bool = False, seccion: str = "mainboard", cantidad: int = 1) -> Ficha:
+    return Ficha(nombre=nombre, cantidad=cantidad, seccion=seccion, tipo=tipo, valor_mana=mv, coste=coste, produce="",
+                 texto=texto, game_changer=gc, etiquetas=set(etiquetas), colores=colores)
+
+
+KRRIK = _ficha("K'rrik, Son of Yawgmoth", "Legendary Creature — Phyrexian Horror Minion", 7, "{4}{B/P}{B/P}{B/P}",
+               "Lifelink\nFor each {B} in a cost, you may pay 2 life rather than pay that mana.\n"
+               "Whenever you cast a black spell, put a +1/+1 counter on K'rrik, Son of Yawgmoth.", "B", seccion="comandante")
+ATRAXA = _ficha("Atraxa, Praetors' Voice", "Legendary Creature — Phyrexian Angel Horror", 4, "{G}{W}{U}{B}",
+                "Flying, vigilance, deathtouch, lifelink\nAt the beginning of your end step, proliferate.", "WUBG",
+                seccion="comandante")
+SOL_RING = _ficha("Sol Ring", "Artifact", 1, "{1}", "{T}: Add {C}{C}.", etiquetas=("mana-producer", "mana-rock", "ramp"))
+JET = _ficha("Jet Medallion", "Artifact", 2, "{2}", "Black spells you cast cost {1} less to cast.")
+GRAY = _ficha("Gray Merchant of Asphodel", "Creature — Zombie", 5, "{3}{B}{B}",
+              "When this creature enters, each opponent loses X life, where X is your devotion to black. "
+              "You gain life equal to the life lost this way.", "B")
+NECRO = _ficha("Necropotence", "Enchantment", 3, "{B}{B}{B}", "Skip your draw step.", "B",
+               etiquetas=("card-advantage", "draw"), gc=True)
+SWAMP = _ficha("Swamp", "Basic Land — Swamp", 0, cantidad=96)
+
+
+def test_k_rrik_pide_hechizos_negros_y_contadores() -> None:
+    pesos = temas_del_mazo([KRRIK], [KRRIK])
+    assert pesos["color:B"] == 3.0 and pesos["contadores"] == 3.0
+    assert "vida" not in pesos      # lifelink no hace de la vida un tema
+
+
+def test_lifelink_de_atraxa_no_es_tema_de_vida_y_proliferar_es_contadores() -> None:
+    pesos = temas_del_mazo([ATRAXA], [ATRAXA])
+    assert "vida" not in pesos and "contadores" in pesos
+
+
+def test_sol_ring_vale_por_rol_y_eficiencia_aunque_no_toque_temas() -> None:
+    pesos = temas_del_mazo([KRRIK], [KRRIK])
+    assert puntaje(SOL_RING, pesos)[0] > puntaje(JET, pesos)[0] == 0.0
+
+
+def _mazo(*cartas: Ficha) -> list:
+    return [KRRIK, *cartas, SWAMP]
+
+
+def test_un_cambio_tiene_que_superar_lo_que_ya_esta() -> None:
+    # Gray Merchant solo toca "hechizos negros" (1,5): no le gana al punto de Jet Medallion por
+    # estar en el mazo. Kalitas, negro y con contadores +1/+1 (lo que pide K'rrik), sí.
+    kalitas = _ficha("Kalitas, Traitor of Ghet", "Legendary Creature — Vampire Warrior", 4, "{2}{B}{B}",
+                     "Lifelink\n{2}{B}, Sacrifice another Vampire or Zombie: Put two +1/+1 counters on Kalitas, Traitor of Ghet.", "B")
+    solo_gray = mejorar(_mazo(SOL_RING, JET), [Candidata(GRAY, propia=True)], Restricciones(cambios=1))
+    con_kalitas = mejorar(_mazo(SOL_RING, JET), [Candidata(GRAY, propia=True), Candidata(kalitas, propia=True),
+                                                 Candidata(NECRO, propia=False, precio_clp=1000)], Restricciones(cambios=1))
+    assert solo_gray["entran"] == []
+    assert [s["nombre"] for s in con_kalitas["salen"]] == ["Jet Medallion"]
+    assert [e["nombre"] for e in con_kalitas["entran"]] == ["Kalitas, Traitor of Ghet"]   # Necro no es propia
+    assert con_kalitas["costo_clp"] == 0
+
+
+def test_con_presupuesto_compra_y_respeta_el_tope_de_game_changers() -> None:
+    candidatas = [Candidata(NECRO, propia=False, precio_clp=40000)]
+    con_plata = mejorar(_mazo(SOL_RING, JET), candidatas, Restricciones(cambios=1, presupuesto_clp=50000))
+    sin_plata = mejorar(_mazo(SOL_RING, JET), candidatas, Restricciones(cambios=1, presupuesto_clp=10000))
+    bracket_2 = mejorar(_mazo(SOL_RING, JET), candidatas, Restricciones(cambios=1, presupuesto_clp=50000, tope_game_changers=0))
+    assert [e["nombre"] for e in con_plata["entran"]] == ["Necropotence"] and con_plata["costo_clp"] == 40000
+    assert sin_plata["entran"] == [] and bracket_2["entran"] == []
+
+
+def test_lo_fijo_y_lo_excluido_no_se_toca() -> None:
+    candidatas = [Candidata(GRAY, propia=True)]
+    fijo = mejorar(_mazo(SOL_RING, JET), candidatas, Restricciones(cambios=1, protegidas={"Jet Medallion"}))
+    excluido = mejorar(_mazo(SOL_RING, JET), candidatas, Restricciones(cambios=1), excluidas={"Gray Merchant of Asphodel"})
+    assert "Jet Medallion" not in [s["nombre"] for s in fijo["salen"]]
+    assert excluido["entran"] == []
+
+
+def test_un_rol_bajo_su_piso_se_cubre() -> None:
+    robo = _ficha("Night's Whisper", "Sorcery", 2, "{1}{B}", "You draw two cards and you lose 2 life.", "B",
+                  etiquetas=("card-advantage", "draw"))
+    resultado = mejorar(_mazo(SOL_RING, JET), [Candidata(robo, propia=True), Candidata(GRAY, propia=True)],
+                        Restricciones(cambios=1, pisos={"robo": 1}))
+    assert [e["nombre"] for e in resultado["entran"]] == ["Night's Whisper"]
+    assert "cubre lo que falta: robo" in resultado["entran"][0]["motivo"]
+    assert resultado["roles"] == [{"rol": "robo", "piso": 1, "promedio": 1, "antes": 0, "despues": 1}]

@@ -1,0 +1,315 @@
+"""Constructor de Commander, primer modo: **mejorar un mazo** (F5 de
+`.claude/rules/coleccion-mazos.md`, diseño aprobado por el usuario el 2026-11-16).
+
+Propone hasta N cambios (qué sale y qué entra) con su porqué y su costo:
+
+* **Puntaje sin popularidad** (decisión del usuario: ni EDHREC ni la inclusión de Commander
+  Salt, que tienen el mismo ciclo de retroalimentación). Sale de los **temas** del mazo,
+  leídos del texto: los que nombra el comandante pesan más, y los que el mazo ya juega en
+  densidad también (contadores, fichas, sacrificio, cementerio, artefactos, equipos, vida,
+  hechizos, el color o los tipos que el comandante pide...). Cada carta suma los temas que
+  toca, más medio punto por rol funcional.
+* **Roles que le faltan**: contra el piso de cada rol (el promedio de los mazos del mismo
+  comandante y bracket si Commander Salt lo tiene, si no la plantilla), con una holgura
+  penalizada en el modelo: un rol bajo su piso cuesta como tres puntos de sinergia.
+* **Optimizador** (`scipy.optimize.milp`, HiGHS, como el del carrito): una variable 0/1 por
+  carta del mazo (se queda o sale) y por candidata (entra), el mismo número de cartas, a lo
+  más N salidas, el presupuesto en pesos para lo que no se tiene, el tope de Game Changers y
+  lo que el bracket objetivo no admite (destrucción masiva de tierras, turnos extra).
+  Comandante, tierras y piezas de combos quedan fijos. Determinista y auditable.
+"""
+import re
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Set, Tuple
+
+import numpy as np
+from scipy.optimize import Bounds, LinearConstraint, milp
+
+from src.analytics.analisis_mazo import (
+    ETIQUETA_TIERRAS_MASIVAS,
+    ETIQUETA_TURNO_EXTRA,
+    PLANTILLA,
+    ROLES_INFORMATIVOS,
+    Ficha,
+)
+
+# Temas que se leen del texto (en minúsculas) y del tipo. Una lista declarada, no un modelo:
+# se puede auditar por qué una carta suma.
+TEMAS: Dict[str, Tuple[str, str]] = {
+    "contadores": ("contadores +1/+1", r"\+1/\+1 counter|proliferate|counter on (it|target|each)"),
+    "fichas": ("fichas", r"create (a|an|one|two|three|x|that many) .*token|tokens? you control"),
+    "sacrificio": ("sacrificio", r"sacrifice (a|an|another|two)|whenever (a|another) (creature|permanent) .*dies"),
+    "cementerio": ("cementerio", r"from your graveyard|return target .* card from your graveyard|mill"),
+    # El paquete de reanimación de k'rrik irl (Animate Dead, Necromancy) no tocaba ningún tema.
+    "reanimar": ("reanimar", r"creature card (in|from) a graveyard|from a graveyard onto the battlefield|"
+                             r"return target creature card from your graveyard to the battlefield"),
+    "artefactos": ("artefactos", r"\bartifacts? you control\b|whenever an artifact|artifact spell"),
+    "equipos": ("equipos", r"\bequip(ped|ment)?\b"),
+    "encantamientos": ("encantamientos", r"\benchantments? you control\b|whenever an enchantment|\baura\b"),
+    # Sin "lifelink": un comandante con vínculo vital (Atraxa) no hace de la vida un tema.
+    "vida": ("ganar vida", r"gain(s)? (\w+ )?life|whenever you gain life"),
+    "drenar": ("perder vida", r"(each opponent|target player|that player) loses? (\w+ )?life"),
+    "hechizos": ("instantáneos y conjuros", r"instant (or|and) sorcery|whenever you cast an? (instant|sorcery|noncreature)"),
+    "aterrizaje": ("tierras que entran", r"landfall|whenever a land (you control )?enters"),
+    "robo": ("robar cartas", r"whenever (you|an opponent|a player) draws?|draws? (a|two|three|x) cards?"),
+    "planeswalkers": ("planeswalkers", r"planeswalker|loyalty"),
+    "parpadeo": ("parpadeo", r"exile .*then return .*to the battlefield|return (it|that card) to the battlefield"),
+    "veneno": ("veneno", r"\bpoison\b|\binfect\b|\btoxic\b"),
+    "combate": ("combate", r"whenever .* attacks|attacking creatures|double strike|extra combat"),
+}
+_COLOR = {"W": "white", "U": "blue", "B": "black", "R": "red", "G": "green"}
+_COLOR_ES = {"W": "blancos", "U": "azules", "B": "negros", "R": "rojos", "G": "verdes"}
+PESO_COMANDANTE = 3.0      # el comandante lo nombra
+PESO_DENSIDAD = 6.0        # × la fracción del mazo que ya lo juega (desde el 10%)
+# Medido con atraxa irl y k'rrik irl (2026-11-16): con la sinergia a peso completo y los roles
+# a 0,5, el modelo sacaba Sol Ring, Lotus Petal, Mox Amber y Karn por "no tocar temas". La
+# sinergia por texto no ve la eficiencia: ahora desempata, y mandan los roles y su coste.
+PESO_SINERGIA = 0.5        # × la suma de pesos de los temas que toca
+PESO_ROL = 1.0             # cada rol de la plantilla (ramp, robo, removal, barridas), hasta 2
+PESO_ROL_INFORMATIVO = 0.25  # tutores, protección, recursión: las modales traían 3-4 y se inflaban
+ROLES_CON_TOPE = 2
+PESO_EFICIENCIA = 0.5      # por cada punto de valor de maná bajo 3, si la carta tiene rol
+PESO_FALTA_ROL = 3.0       # un rol bajo su piso, por carta que falte
+PESO_BAJO_PROMEDIO = 1.0   # bajo el promedio de su comandante (pero sobre el piso), por carta
+PESO_EN_MAZO = 3.0         # ya está en el mazo: el dueño la eligió, cambiarla tiene que valer la pena
+PESO_GAME_CHANGER = 3.0    # cambia el juego por definición; el texto solo no lo ve
+CANDIDATAS_MAXIMO = 300    # se optimiza sobre las mejores, no sobre 25 mil
+
+
+def roles_de(f: Ficha) -> Set[str]:
+    """Los roles de la plantilla y los informativos que cumple una carta (por sus etiquetas)."""
+    return {r.clave for r in [*PLANTILLA, *ROLES_INFORMATIVOS] if f.etiquetas & set(r.etiquetas)}
+
+
+def _subtipos(tipo: str) -> List[str]:
+    partes = tipo.split("//")[0].split("—")
+    return partes[1].split() if len(partes) > 1 else []
+
+
+def temas_del_mazo(comandantes: List[Ficha], mazo: List[Ficha]) -> Dict[str, float]:
+    """`{tema: peso}`: lo que nombra el comandante y lo que el mazo juega en densidad."""
+    texto_comandante = " ".join((c.texto or "").lower() for c in comandantes)
+    jugables = [f for f in mazo if not f.es_tierra and f.seccion != "comandante"]
+    pesos: Dict[str, float] = {}
+    for clave, (_, patron) in TEMAS.items():
+        peso = PESO_COMANDANTE if re.search(patron, texto_comandante) else 0.0
+        if jugables:
+            densidad = sum(1 for f in jugables if re.search(patron, (f.texto or "").lower())) / len(jugables)
+            if densidad >= 0.1:
+                peso += PESO_DENSIDAD * densidad
+        if peso:
+            pesos[clave] = round(peso, 2)
+    # El color que pide el comandante ("whenever you cast a black spell": K'rrik).
+    for letra, nombre in _COLOR.items():
+        if re.search(rf"\b{nombre} spells?\b", texto_comandante):
+            pesos[f"color:{letra}"] = PESO_COMANDANTE
+    # Los tipos de criatura del comandante que su texto nombra ("Elves you control").
+    for c in comandantes:
+        for subtipo in _subtipos(c.tipo):
+            if re.search(rf"\b{re.escape(subtipo.lower())}s?\b", texto_comandante):
+                pesos[f"tipo:{subtipo}"] = PESO_COMANDANTE
+    return pesos
+
+
+def _nombre_tema(clave: str) -> str:
+    if clave.startswith("color:"):
+        return f"hechizos {_COLOR_ES[clave[6:]]}"
+    if clave.startswith("tipo:"):
+        return f"tipo {clave[5:]}"
+    return TEMAS[clave][0]
+
+
+def temas_de(f: Ficha, pesos: Dict[str, float]) -> List[str]:
+    """Los temas del mazo que toca una carta."""
+    texto = (f.texto or "").lower()
+    tocados = []
+    for clave in pesos:
+        if clave.startswith("color:"):
+            if not f.es_tierra and clave[6:] in f.colores:
+                tocados.append(clave)
+        elif clave.startswith("tipo:"):
+            if clave[5:] in _subtipos(f.tipo):
+                tocados.append(clave)
+        elif re.search(TEMAS[clave][1], texto):
+            tocados.append(clave)
+    return tocados
+
+
+def puntaje(f: Ficha, pesos: Dict[str, float]) -> Tuple[float, List[str], Set[str]]:
+    """(puntaje, temas que toca, roles). Sin popularidad: texto, tipos, roles y Game Changer."""
+    tocados = temas_de(f, pesos)
+    roles = roles_de(f)
+    extra = PESO_GAME_CHANGER if f.game_changer else 0.0
+    eficiencia = PESO_EFICIENCIA * max(0.0, 3 - f.valor_mana) if roles else 0.0
+    de_plantilla = len(roles & {rol.clave for rol in PLANTILLA})
+    valor = (PESO_SINERGIA * sum(pesos[t] for t in tocados) + PESO_ROL * min(de_plantilla, ROLES_CON_TOPE)
+             + PESO_ROL_INFORMATIVO * (len(roles) - de_plantilla) + eficiencia + extra)
+    return round(valor, 2), tocados, roles
+
+
+@dataclass
+class Candidata:
+    ficha: Ficha
+    propia: bool                       # el dueño ya la tiene (en la colección o en otro mazo)
+    precio_clp: Optional[float] = None
+    origen_precio: str = "sin_precio"  # local | card_kingdom | sin_precio
+    tienda: Optional[str] = None
+
+
+@dataclass
+class Restricciones:
+    cambios: int = 10
+    presupuesto_clp: Optional[float] = None     # None: solo cartas propias
+    tope_game_changers: Optional[int] = None
+    admite_tierras_masivas: bool = True
+    admite_turnos_extra: bool = True
+    pisos: Dict[str, float] = field(default_factory=dict)   # {rol: mínimo}
+    promedios: Dict[str, float] = field(default_factory=dict)  # {rol: lo que lleva su comandante}
+    protegidas: Set[str] = field(default_factory=set)       # piezas de combos, etc.
+
+
+def preseleccionar(candidatas: List[Candidata], pesos: Dict[str, float], deficit: Set[str],
+                   maximo: int = CANDIDATAS_MAXIMO) -> List[Candidata]:
+    """Las mejores candidatas para optimizar: por puntaje y por los roles que faltan."""
+    def valor(c: Candidata) -> float:
+        p, _, roles = puntaje(c.ficha, pesos)
+        return p + PESO_FALTA_ROL * len(roles & deficit) + (0.5 if c.propia else 0)
+    utiles = [c for c in candidatas if valor(c) > 0]
+    return sorted(utiles, key=lambda c: (-valor(c), c.ficha.nombre))[:maximo]
+
+
+Tasador = Callable[[List[str]], Dict[str, dict]]
+
+
+def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, tasar: Optional[Tasador] = None,
+            excluidas: Optional[Set[str]] = None, extra_mazo: Optional[Dict[str, float]] = None) -> dict:
+    """Los cambios que propone el modelo, con su porqué. `mazo` trae el comandante y las tierras.
+
+    `tasar(nombres)` da `{nombre: {precio_clp, origen_precio, tienda}}` y se llama solo con
+    las candidatas preseleccionadas que no se tienen (tasar 25 mil no tiene sentido).
+    `extra_mazo` suma valor a cartas del mazo por lo que las etiquetas no ven (las categorías
+    de Commander Salt: maná rápido, stax...).
+    """
+    comandantes = [f for f in mazo if f.seccion == "comandante"]
+    pesos = temas_del_mazo(comandantes, mazo)
+    en_mazo = {f.nombre for f in mazo}
+    # Lo que puede salir: lo que no es comandante, tierra ni pieza protegida.
+    salibles = [f for f in mazo if f.seccion != "comandante" and not f.es_tierra and f.nombre not in r.protegidas]
+    fijas = [f for f in mazo if f not in salibles]
+    conteo_fijo = {rol: sum(f.cantidad for f in fijas if rol in roles_de(f) and f.seccion != "comandante")
+                   for rol in r.pisos}
+    deficit = {rol for rol, piso in r.pisos.items()
+               if conteo_fijo[rol] + sum(f.cantidad for f in salibles if rol in roles_de(f)) < piso}
+
+    def admitida(c: Candidata) -> bool:
+        f = c.ficha
+        if f.nombre in en_mazo or f.nombre in (excluidas or set()):
+            return False
+        if not c.propia and r.presupuesto_clp is None:
+            return False
+        if not r.admite_tierras_masivas and ETIQUETA_TIERRAS_MASIVAS in f.etiquetas:
+            return False
+        return r.admite_turnos_extra or ETIQUETA_TURNO_EXTRA not in f.etiquetas
+
+    elegibles = preseleccionar([c for c in candidatas if admitida(c)], pesos, deficit)
+    if tasar is not None:
+        precios = tasar([c.ficha.nombre for c in elegibles if not c.propia])
+        for c in elegibles:
+            dato = precios.get(c.ficha.nombre) or {}
+            if not c.propia and dato.get("precio_clp") is not None:
+                c.precio_clp, c.origen_precio, c.tienda = dato["precio_clp"], dato.get("origen_precio", "local"), dato.get("tienda")
+    # Sin precio no se puede comprar: queda fuera (lo propio no necesita precio).
+    elegibles = [c for c in elegibles if c.propia or c.precio_clp is not None]
+    nd, nc, roles = len(salibles), len(elegibles), list(r.pisos)
+    nr = len(roles)
+    n = nd + nc + 2 * nr     # dos holguras por rol: bajo el piso y bajo el promedio
+    puntajes_d = [puntaje(f, pesos) for f in salibles]
+    puntajes_c = [puntaje(c.ficha, pesos) for c in elegibles]
+    escala_precio = max(r.presupuesto_clp or 0, 1.0)
+    costo = np.zeros(n)
+    extra_mazo = extra_mazo or {}
+    costo[:nd] = [-(p + PESO_EN_MAZO + extra_mazo.get(f.nombre, 0.0)) for f, (p, _, _) in zip(salibles, puntajes_d)]
+    # Entre dos iguales, la propia y después la más barata (una fracción mínima del puntaje).
+    costo[nd:nd + nc] = [-(p + (0.25 if c.propia else 0) - (0 if c.propia else 0.1 * (c.precio_clp or 0) / escala_precio))
+                         for (p, _, _), c in zip(puntajes_c, elegibles)]
+    costo[nd + nc:nd + nc + nr] = PESO_FALTA_ROL
+    costo[nd + nc + nr:] = PESO_BAJO_PROMEDIO
+
+    filas, bajo, alto = [], [], []
+
+    def fila(coef_d: List[float], coef_c: List[float], coef_s: Optional[List[float]], lb: float, ub: float) -> None:
+        filas.append(np.concatenate([coef_d, coef_c, coef_s if coef_s is not None else np.zeros(2 * nr)]))
+        bajo.append(lb)
+        alto.append(ub)
+
+    cant_d = [f.cantidad for f in salibles]
+    cant_c = [c.ficha.cantidad for c in elegibles]
+    total = sum(cant_d)
+    fila(cant_d, cant_c, None, total, total)                       # el mismo número de cartas
+    fila(cant_d, [0] * nc, None, total - r.cambios, np.inf)        # a lo más N salidas
+    for i, rol in enumerate(roles):                                # pisos y promedios, con holgura
+        coef_d = [q if rol in rs else 0 for q, (_, _, rs) in zip(cant_d, puntajes_d)]
+        coef_c = [q if rol in rs else 0 for q, (_, _, rs) in zip(cant_c, puntajes_c)]
+        holgura = np.zeros(2 * nr)
+        holgura[i] = 1
+        fila(coef_d, coef_c, holgura, r.pisos[rol] - conteo_fijo[rol], np.inf)
+        holgura = np.zeros(2 * nr)
+        holgura[nr + i] = 1
+        fila(coef_d, coef_c, holgura, r.promedios.get(rol, r.pisos[rol]) - conteo_fijo[rol], np.inf)
+    if r.presupuesto_clp is not None:
+        fila([0] * nd, [0 if c.propia else (c.precio_clp or 0) for c in elegibles], None, 0, r.presupuesto_clp)
+    if r.tope_game_changers is not None:
+        actuales = sum(1 for f in mazo if f.game_changer)
+        fijos = sum(1 for f in fijas if f.game_changer)
+        # Si el mazo pasa el tope del bracket objetivo, salen los que alcancen con N cambios.
+        fila([1 if f.game_changer else 0 for f in salibles], [1 if c.ficha.game_changer else 0 for c in elegibles], None,
+             0, max(r.tope_game_changers, actuales - r.cambios) - fijos)
+
+    integralidad = np.concatenate([np.ones(nd + nc), np.zeros(2 * nr)])
+    limites = Bounds(np.zeros(n), np.concatenate([np.ones(nd + nc), np.full(2 * nr, np.inf)]))
+    resultado = milp(costo, integrality=integralidad, bounds=limites,
+                     constraints=LinearConstraint(np.array(filas), np.array(bajo), np.array(alto)))
+    if not resultado.success:
+        return {"ok": False, "motivo": f"El modelo no encontró solución: {resultado.message}", "temas": _temas_salida(pesos)}
+    x = np.round(resultado.x).astype(int)
+    salen = [_salida(f, p) for f, p, v in zip(salibles, puntajes_d, x[:nd]) if v == 0]
+    entran = [_entrada(c, p, deficit) for c, p, v in zip(elegibles, puntajes_c, x[nd:nd + nc]) if v == 1]
+    quedan = [f for f, v in zip(salibles, x[:nd]) if v == 1] + [c.ficha for c, v in zip(elegibles, x[nd:nd + nc]) if v == 1]
+    roles_antes = {rol: conteo_fijo[rol] + sum(f.cantidad for f in salibles if rol in roles_de(f)) for rol in roles}
+    roles_despues = {rol: conteo_fijo[rol] + sum(f.cantidad for f in quedan if rol in roles_de(f)) for rol in roles}
+    return {
+        "ok": True,
+        "temas": _temas_salida(pesos),
+        "salen": sorted(salen, key=lambda s: s["puntaje"]),
+        "entran": sorted(entran, key=lambda e: -e["puntaje"]),
+        "costo_clp": round(sum(e["precio_clp"] or 0 for e in entran if not e["propia"])),
+        "roles": [{"rol": rol, "piso": round(r.pisos[rol], 1), "promedio": round(r.promedios.get(rol, r.pisos[rol]), 1),
+                   "antes": roles_antes[rol], "despues": roles_despues[rol]} for rol in roles],
+        "candidatas": nc,
+    }
+
+
+def _temas_salida(pesos: Dict[str, float]) -> List[dict]:
+    return [{"clave": k, "nombre": _nombre_tema(k), "peso": v} for k, v in sorted(pesos.items(), key=lambda kv: -kv[1])]
+
+
+def _salida(f: Ficha, p: Tuple[float, List[str], Set[str]]) -> dict:
+    puntos, temas, roles = p
+    partes = [f"toca poco del mazo ({', '.join(_nombre_tema(t) for t in temas)})" if temas
+              else "no toca ningún tema del mazo"]
+    if roles:
+        partes.append(f"su rol ({', '.join(sorted(roles))}) sobra o lo cubren mejor las que entran")
+    motivo = "; ".join(partes)
+    return {"nombre": f.nombre, "puntaje": puntos, "roles": sorted(roles), "motivo": motivo}
+
+
+def _entrada(c: Candidata, p: Tuple[float, List[str], Set[str]], deficit: Set[str]) -> dict:
+    puntos, temas, roles = p
+    motivos = []
+    if temas:
+        motivos.append("sinergia: " + ", ".join(_nombre_tema(t) for t in temas))
+    if roles & deficit:
+        motivos.append("cubre lo que falta: " + ", ".join(sorted(roles & deficit)))
+    return {"nombre": c.ficha.nombre, "puntaje": puntos, "roles": sorted(roles), "motivo": "; ".join(motivos) or "rol",
+            "propia": c.propia, "precio_clp": None if c.propia else c.precio_clp, "origen_precio": c.origen_precio,
+            "tienda": c.tienda}

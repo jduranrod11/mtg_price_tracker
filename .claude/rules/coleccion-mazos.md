@@ -26,6 +26,9 @@ paths:
   - "tests/test_api_mazos.py"
   - "tests/test_mazos_compartidos.py"
   - "web/src/componentes/Mana.tsx"
+  - "src/analytics/constructor.py"
+  - "web/src/componentes/MejorarMazo.tsx"
+  - "tests/test_constructor.py"
 ---
 
 # Colección, mazos y constructor de Commander: el plan
@@ -85,7 +88,7 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 | F2 | Colección de verdad + importar ManaBox | **F2a hecha** (2026-11-15: copias, importador, Pepe y Mari); **F2b hecha** (2026-11-15: página *Colección*, valor en CLP) |
 | F3 | Mazos completos (100 cartas, comandante, costo de completar) | **Hecha** (2026-11-15, ver *F3 hecha*) |
 | F4 | Análisis de mazo y bracket con varias fuentes | **Hecha** (2026-11-15; detalle en `analisis-mazos.md`) |
-| F5 | Constructor (optimización con restricciones) | Pendiente |
+| F5 | Constructor (optimización con restricciones) | **Primer modo hecho** (2026-11-16: mejorar un mazo, ver *F5: mejorar un mazo*); armar desde cero, pendiente |
 | F6 | Escáner propio | Baja prioridad: ManaBox cumple |
 
 * **F1. Catálogo local de Scryfall.** El archivo masivo *Oracle Cards* (una fila por carta,
@@ -351,6 +354,38 @@ El usuario armó sus 7 mazos reales ("atraxa irl", "jin irl"...) y pidió tres c
   W, U, B, R, G y C, guardados en `web/src/assets/mana/` (sin red al mostrarlos). Una
   identidad vacía es el símbolo incoloro.
 
+## F5: mejorar un mazo (2026-11-16)
+
+El diseño propuesto lo aprobó el usuario el 2026-11-16. `POST /api/mazos/{id}/mejorar`
+({cambios, bracket_objetivo, presupuesto_clp | null, fijas}) y la sección *Mejorar este mazo*
+de la vista. **No escribe nada**: propone, y el usuario decide.
+
+* **Candidatas**: las legales en Commander dentro de la identidad, sin tierras
+  (`candidatas_de`, ~25 mil en un mazo de 4 colores), sin las del mazo ni **los comandantes de
+  los otros mazos** (moverlos rompería ese mazo). Se puntúan todas y se optimiza sobre las 300
+  mejores; solo esas se tasan (el precio local que gana o Card Kingdom × tasa, como
+  "para completarlo").
+* **Puntaje sin popularidad** (`constructor.py`): sinergia por los **temas** del mazo leídos
+  del texto (contadores, fichas, sacrificio, cementerio, reanimar, artefactos, equipos, vida,
+  hechizos, el color o los tipos que nombra el comandante...: los que nombra el comandante
+  pesan 3, los que el mazo juega en densidad, hasta 6), a la mitad; 1 punto por rol de la
+  plantilla (máximo 2), 0,25 por rol informativo, eficiencia (rol con valor de maná bajo 3),
+  3 por Game Changer. Las cartas del mazo suman 3 por estar (el dueño las eligió) y lo que
+  Commander Salt ve en ellas (maná rápido 3, tutor, stax, wincon...).
+* **Modelo** (`scipy.optimize.milp`): mismo número de cartas, a lo más N salidas,
+  presupuesto en pesos para lo que no se tiene (sin presupuesto: solo cartas propias, de la
+  colección o de otro mazo), tope de Game Changers del bracket objetivo, sin destrucción
+  masiva de tierras ni turnos extra si el bracket no los admite, y cada rol con dos holguras
+  penalizadas: bajo su piso (3) y bajo el promedio de su comandante (1), según Commander Salt
+  si lo tiene o la plantilla. Fijos: comandante, tierras, **todas las piezas de los combos del
+  mazo** y lo que el usuario marca **Mantener**.
+* **Medido con atraxa irl y k'rrik irl**: la primera versión (sinergia a peso completo, rol
+  0,5) sacaba Sol Ring, Lotus Petal, Mox Amber y Karn por "no tocar temas", y luego Necrotic
+  Ooze y Blood Celebrant (piezas de combos de tres cartas). Con los pesos de arriba ya no;
+  sigue proponiendo sacar Karn, Oko o Tangle Wire en atraxa: **el texto no ve el poder de una
+  carta que no toca los temas**. Por eso existe "Mantener" (fija la carta y vuelve a
+  proponer). Una propuesta tarda ~1 s (7 s la primera vez: carga el catálogo y sus etiquetas).
+
 ## Fuentes de datos y cómo se usan
 
 | Fuente | Para qué | Cómo |
@@ -384,6 +419,10 @@ acá y se pasan a `agentes.md` cuando se hacen.
   cotizan (son las que el usuario marcó antes de tener colección, ver F2a).
 * **Borrar un mazo armado deja su lista** en la colección (las cartas siguen siendo suyas):
   se saca desde *Colección* si hace falta.
+* **F5**: el puntaje no mide el poder de una carta (Karn, Oko) y el paquete de una estrategia
+  sin tema declarado se lee como "no aporta"; las candidatas no incluyen tierras; los combos
+  que una candidata completaría y su efecto en el bracket no se calculan todavía; armar desde
+  cero (99 cartas) y los pesos ajustables desde la app, pendientes.
 * **Lo editado se pierde al reimportar** si la carta vuelve en más de una fila de la misma
   sección (una línea repetida al pegar), sin aviso; y `editada` no se puede deshacer: si
   después se arregla la impresión en Moxfield, la reimportación la sigue ignorando.
@@ -412,5 +451,7 @@ acá y se pasan a `agentes.md` cuando se hacen.
 | `src/api/rutas/mazos.py` | F3: la API de los mazos (lista, detalle, armar, volver a importar, corregir una carta) |
 | `web/src/paginas/Mazos.tsx` | F3: la página *Mazos* y la vista de un mazo |
 | `web/src/componentes/Mana.tsx`, `web/src/assets/mana/` | Los símbolos de maná y la identidad de color |
+| `src/analytics/constructor.py`, `web/src/componentes/MejorarMazo.tsx` | F5: mejorar un mazo (temas, puntaje, modelo) y su sección |
+| `tests/test_constructor.py`, `web/src/componentes/MejorarMazo.test.tsx` | F5: con textos reales de K'rrik, Atraxa y las cartas que el modelo sacaba de más |
 | `tests/test_mazos_compartidos.py` | Copias compartidas entre mazos y corregir una carta, con las copias reales del usuario |
 | `tests/test_mazo_armado.py`, `tests/fixtures/moxfield/`, `tests/test_costo_mazo.py`, `tests/test_api_mazos.py`, `web/src/paginas/Mazos.test.tsx` | F3: con el mazo real de Moxfield y sus líneas de Scryfall |

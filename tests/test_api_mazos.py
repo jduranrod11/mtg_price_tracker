@@ -242,3 +242,29 @@ def test_el_analisis_no_se_cae_sin_commander_salt_ni_estadisticas(base, entorno,
     # El mazo de la prueba no tiene sección comandante: identidad desconocida, y la plantilla lo dice bien.
     assert datos["identidad"] is None and datos["fuentes"]["commander_salt"]["bracket"] == 3
     assert "no respondió" in datos["plantilla"]["detalle"]
+
+
+def test_mejorar_un_mazo_desde_la_api(base, entorno, catalogo, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from src import commander_salt, spellbook
+    from src.mazos import parsear_moxfield
+
+    monkeypatch.setattr(spellbook, "consultar", lambda comandantes, principal: None)
+    monkeypatch.setattr(commander_salt, "consultar_mazo", lambda url, clave: None)
+    _, Sesion, _ = base
+    with Sesion() as sesion:
+        importar_a_wishlist(sesion, parsear_moxfield(json.loads((MOXFIELD / "mazo_priest.json").read_text(encoding="utf-8"))),
+                            dueno="Pepe")
+    with _cliente(base, entorno) as cliente:
+        mazos = {m["nombre"]: m["id"] for m in cliente.get("/api/mazos").json()["mazos"]}
+        priest = cliente.post(f"/api/mazos/{mazos['Priest of Phyrexia | Phyrexian Themed (duplicated from fawk)']}/mejorar",
+                              json={"cambios": 2, "bracket_objetivo": 3})
+        _con_lista(base)
+        sin_comandante = cliente.post(f"/api/mazos/{_id(cliente)}/mejorar", json={"cambios": 2})
+        fuera_de_rango = cliente.post(f"/api/mazos/{_id(cliente)}/mejorar", json={"cambios": 99})
+
+    assert priest.status_code == 200
+    datos = priest.json()
+    assert datos["ok"] and datos["modo"] == "coleccion" and "Command Zone" in datos["fuente_pisos"]
+    assert sin_comandante.status_code == 422 and fuera_de_rango.status_code == 422

@@ -13,6 +13,7 @@ import {
   useAnalisisMazo, useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo,
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
+import { MejorarMazo } from '../componentes/MejorarMazo'
 import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../api/tipos'
 import { Identidad } from '../componentes/Mana'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
@@ -394,6 +395,8 @@ export function Mazo() {
             <PanelBracket analisis={analisis.data} cargando={analisis.isLoading} error={analisis.error} />
           )}
           {analisis.data && <div className="animate-aparecer"><AnalisisDelMazo analisis={analisis.data} /></div>}
+          {!mazo.sin_lista && <MejorarMazo mazoId={mazo.id}
+                                           bracketPropio={analisis.data?.bracket.bracket} />}
         </div>
       </div>
 

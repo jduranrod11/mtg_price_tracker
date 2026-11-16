@@ -785,3 +785,20 @@ export interface AnalisisMazo {
   }
   combos: { cartas: string[]; produce: string[]; dos_cartas: boolean; relevante: boolean; enlace: string | null }[]
 }
+
+// --- Mejorar un mazo (F5) -------------------------------------------------------------------
+
+export interface MejoraMazo {
+  ok: boolean
+  motivo?: string
+  modo: 'coleccion' | 'presupuesto'
+  bracket_objetivo: number
+  fuente_pisos: string
+  temas: { clave: string; nombre: string; peso: number }[]
+  entran: { nombre: string; puntaje: number; roles: string[]; motivo: string; propia: boolean;
+            precio_clp: number | null; origen_precio: string; tienda: string | null }[]
+  salen: { nombre: string; puntaje: number; roles: string[]; motivo: string }[]
+  costo_clp: number
+  roles: { rol: string; piso: number; promedio: number; antes: number; despues: number }[]
+  candidatas: number
+}

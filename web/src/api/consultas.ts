@@ -21,6 +21,7 @@ import type {
   Estado,
   Evolucion,
   ImpresionCatalogo,
+  MejoraMazo,
   OfertasCarta,
   Optimizacion,
   ParametrosCarrito,
@@ -544,5 +545,19 @@ export function useAnalisisMazo(id: number, habilitado: boolean) {
     queryFn: () => api.get<AnalisisMazo>(`/api/mazos/${id}/analisis`),
     enabled: habilitado,
     staleTime: 5 * 60 * 1000,
+  })
+}
+
+export interface PedidoMejora {
+  cambios: number
+  bracket_objetivo: number
+  presupuesto_clp: number | null
+  fijas: string[]
+}
+
+/** Propone cambios para el mazo (F5). No escribe nada: no invalida nada. */
+export function useMejorarMazo(id: number) {
+  return useMutation({
+    mutationFn: (pedido: PedidoMejora) => api.post<MejoraMazo>(`/api/mazos/${id}/mejorar`, pedido),
   })
 }

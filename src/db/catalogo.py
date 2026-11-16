@@ -327,3 +327,13 @@ def etiquetas_con_ancestros(session: Session, oracle_ids: Iterable[str]) -> Dict
             if etiqueta_id in por_id:
                 resultado[oracle_id] |= subir(por_id[etiqueta_id])
     return resultado
+
+
+def candidatas_de(session: Session, identidad: str) -> List[CartaOracle]:
+    """Las cartas legales en Commander dentro de una identidad de color, sin tierras (F5)."""
+    permitidos = set(identidad)
+    filas = session.scalars(select(CartaOracle).where(CartaOracle.legal_commander == "legal"))
+    return [c for c in filas
+            if c.layout not in LAYOUTS_NO_CARTA and "Land" not in (c.tipo or "").split("//")[0]
+            and set(c.identidad_color or "") <= permitidos]
+

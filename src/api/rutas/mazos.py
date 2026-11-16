@@ -14,7 +14,8 @@ from pydantic import BaseModel, Field
 
 from src import commander_salt, spellbook
 from src.analytics.consistencia import probabilidades
-from src.analytics import analisis_mazo
+from src.analytics import analisis_mazo, constructor
+from src.analytics.brackets import VERSIONES, VIGENTE
 from src.analytics.costo_mazo import costo_de_completar
 from src.analytics.valor_coleccion import cargar_indice
 from src.api.cache import CacheDatos
@@ -234,6 +235,26 @@ def corregir(mazo_id: int, entrada_id: int, pedido: Correccion, cache: CacheDato
 
 
 
+def _fichas(sesion_catalogo: object, jugadas: List[tuple]) -> tuple:
+    """(cartas del catálogo por nombre, fichas, identidad) de las cartas que se juegan.
+
+    Sin comandante (un mazo pegado sin su sección) no se sabe la identidad: None, no incoloro.
+    """
+    cartas = {}
+    for nombre, _, _ in jugadas:
+        carta = db_catalogo.carta_por_nombre(sesion_catalogo, nombre)
+        if carta is None and " // " in nombre:
+            carta = db_catalogo.carta_por_nombre(sesion_catalogo, nombre.split(" // ")[0])
+        cartas[nombre] = carta
+    etiquetas = db_catalogo.etiquetas_con_ancestros(sesion_catalogo, {c.oracle_id for c in cartas.values() if c})
+    fichas = [analisis_mazo.ficha(n, q, s, cartas[n], etiquetas.get(cartas[n].oracle_id, set()))
+              for n, q, s in jugadas if cartas[n] is not None]
+    comandantes = [cartas[n] for n, _, s in jugadas if s == "comandante" and cartas[n] is not None]
+    identidad = ("".join(c for c in _ORDEN_COLORES if any(c in (k.identidad_color or "") for k in comandantes))
+                 if comandantes else None)
+    return cartas, fichas, identidad
+
+
 @router.get("/{mazo_id}/analisis")
 def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """El análisis del mazo (F4): roles contra la plantilla, curva, colores y el bracket según
@@ -257,19 +278,7 @@ def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
         raise HTTPException(status_code=409,
                             detail="El catálogo de Scryfall no está cargado: uv run scripts/actualizar_catalogo.py")
     try:
-        cartas = {}
-        for nombre, _, _ in jugadas:
-            carta = db_catalogo.carta_por_nombre(sesion_catalogo, nombre)
-            if carta is None and " // " in nombre:
-                carta = db_catalogo.carta_por_nombre(sesion_catalogo, nombre.split(" // ")[0])
-            cartas[nombre] = carta
-        etiquetas = db_catalogo.etiquetas_con_ancestros(sesion_catalogo, {c.oracle_id for c in cartas.values() if c})
-        fichas = [analisis_mazo.ficha(n, q, s, cartas[n], etiquetas.get(cartas[n].oracle_id, set()))
-                  for n, q, s in jugadas if cartas[n] is not None]
-        comandantes = [cartas[n] for n, _, s in jugadas if s == "comandante" and cartas[n] is not None]
-        # Sin comandante (un mazo pegado sin su sección) no se sabe la identidad: None, no incoloro.
-        identidad = ("".join(c for c in _ORDEN_COLORES if any(c in (k.identidad_color or "") for k in comandantes))
-                     if comandantes else None)
+        cartas, fichas, identidad = _fichas(sesion_catalogo, jugadas)
     finally:
         sesion_catalogo.close()
     comandantes_q = [(n, q) for n, q, s in jugadas if s == "comandante"]
@@ -305,3 +314,103 @@ def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
         "combos": [{"cartas": c.cartas, "produce": c.produce, "dos_cartas": c.dos_cartas, "relevante": c.relevante,
                     "enlace": c.enlace} for c in (combos or [])],
     })
+
+
+# --- F5: mejorar un mazo -----------------------------------------------------------------------
+
+# Las categorías de Commander Salt que son pisos de roles propios (las mismas que en la F4).
+_PISOS_DESDE_SALT = {"ramp": "ramp", "draw": "robo", "spotRemoval": "removal", "boardWipes": "barridas", "tutors": "tutores"}
+
+
+# Categorías de Commander Salt que dicen que una carta del mazo cumple una función.
+_VALOR_CATEGORIA_SALT = {"fastmana": 3.0, "tutor": 1.5, "stax": 1.5, "ramp": 1.0, "cantrip": 1.0, "spotRemoval": 1.0,
+                         "boardWipes": 1.0, "counterspell": 1.0, "wincon": 1.5}
+
+
+class Mejora(BaseModel):
+    cambios: int = Field(10, ge=1, le=40)
+    # None: solo con lo que el dueño ya tiene; un número: además, comprar hasta ese monto.
+    presupuesto_clp: Optional[int] = Field(None, ge=0, le=5_000_000)
+    bracket_objetivo: int = Field(3, ge=1, le=5)
+    # Las que el usuario quiere mantener: el modelo propone sin tocarlas (botón "Mantener").
+    fijas: List[str] = Field(default_factory=list, max_length=100)
+
+
+@router.post("/{mazo_id}/mejorar")
+def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Hasta N cambios para el mazo, con su porqué y su costo (F5, `constructor.py`). No escribe nada."""
+    with cache.sesiones() as sesion:
+        try:
+            mazo = db_mazos.obtener_mazo(sesion, mazo_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        jugadas = [(e.carta_nombre, e.cantidad, e.seccion) for e in db_mazos.entradas_de(sesion, mazo_id)
+                   if e.seccion in SECCIONES_ARMADAS]
+        dueno, url = mazo.dueno, mazo.fuente_url
+        propias = {carta for d, carta in quien_la_tiene(sesion) if d == dueno}
+        # Los comandantes de los otros mazos no se proponen: moverlos rompería ese mazo.
+        comandantes_ajenos = db_mazos.comandantes_de_otros(sesion, mazo_id)
+    if not jugadas:
+        raise HTTPException(status_code=422, detail="El mazo no tiene su lista completa: tráela desde su fuente.")
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
+    if sesion_catalogo is None:
+        raise HTTPException(status_code=409,
+                            detail="El catálogo de Scryfall no está cargado: uv run scripts/actualizar_catalogo.py")
+    try:
+        _, fichas, identidad = _fichas(sesion_catalogo, jugadas)
+        if identidad is None:
+            raise HTTPException(status_code=422, detail="El mazo no tiene comandante: no se sabe qué cartas caben.")
+        catalogo = db_catalogo.candidatas_de(sesion_catalogo, identidad)
+        etiquetas = db_catalogo.etiquetas_con_ancestros(sesion_catalogo, {c.oracle_id for c in catalogo})
+    finally:
+        sesion_catalogo.close()
+    candidatas = [constructor.Candidata(analisis_mazo.ficha(c.nombre, 1, "mainboard", c, etiquetas.get(c.oracle_id, set())),
+                                        propia=c.nombre in propias) for c in catalogo]
+
+    # Los pisos: los mazos del mismo comandante en el bracket objetivo (Commander Salt, del
+    # caché del análisis si ya se abrió) o, si no, la plantilla.
+    comandantes_q = [(n, q) for n, q, s in jugadas if s == "comandante"]
+    principal_q = [(n, q) for n, q, s in jugadas if s != "comandante"]
+    pisos = {r.clave: max(r.objetivo - r.margen, 0) for r in analisis_mazo.PLANTILLA}
+    promedios = {r.clave: float(r.objetivo) for r in analisis_mazo.PLANTILLA}
+    fuente_pisos = "plantilla de The Command Zone"
+    salt = (commander_salt.consultar_mazo(url, spellbook.clave_mazo(comandantes_q, principal_q))
+            if url and ("moxfield" in url or "archidekt" in url) else None)
+    estadisticas = (commander_salt.consultar_estadisticas(salt["comandante"], pedido.bracket_objetivo)
+                    if salt and salt.get("comandante") else None)
+    if estadisticas and estadisticas.get("elegible"):
+        pisos = {rol: max(estadisticas["promedios"][clave] - analisis_mazo._margen(estadisticas["promedios"][clave]), 0)
+                 for clave, rol in _PISOS_DESDE_SALT.items() if clave in estadisticas["promedios"]}
+        promedios = {rol: estadisticas["promedios"][clave] for clave, rol in _PISOS_DESDE_SALT.items()
+                     if clave in estadisticas["promedios"]}
+        fuente_pisos = f"{estadisticas['mazos']} mazos de su comandante en bracket {pedido.bracket_objetivo} (Commander Salt)"
+
+    # Las piezas de todos los combos del mazo quedan fijas (del caché de Spellbook): en k'rrik irl
+    # el modelo sacaba Necrotic Ooze y Blood Celebrant, piezas de combos de tres cartas.
+    resumen_sb = spellbook.consultar(comandantes_q, principal_q)
+    protegidas = {n for c in (spellbook.combos_de(resumen_sb) if resumen_sb else []) for n in c.cartas}
+    reglas = VERSIONES[VIGENTE][pedido.bracket_objetivo]
+    restricciones = constructor.Restricciones(
+        cambios=pedido.cambios, presupuesto_clp=pedido.presupuesto_clp, tope_game_changers=reglas.max_game_changers,
+        admite_tierras_masivas=reglas.destruccion_masiva_de_tierras, admite_turnos_extra=reglas.turnos_extra != "ninguno",
+        pisos=pisos, promedios=promedios, protegidas=protegidas | set(pedido.fijas))
+    tasa = cache.tasa()
+    indice = cargar_indice()
+    snapshot = cache.snapshot()
+
+    def tasar(nombres: List[str]) -> Dict[str, dict]:
+        # El mismo precio que "para completarlo": la oferta local que gana o Card Kingdom × tasa.
+        costo = costo_de_completar([{"carta_nombre": n, "cantidad": 1, "scryfall_id": None, "acabado": "nonfoil"}
+                                    for n in nombres], snapshot, tasa, indice)
+        return {c["carta_nombre"]: c for c in costo["cartas"]}
+
+    # Lo que Commander Salt ve en las cartas del mazo y las etiquetas no (maná rápido, stax...).
+    extra_mazo: Dict[str, float] = {}
+    for categoria, valor in _VALOR_CATEGORIA_SALT.items():
+        for nombre in (salt or {}).get("categorias", {}).get(categoria, []):
+            extra_mazo[nombre] = max(extra_mazo.get(nombre, 0.0), valor)
+    resultado = constructor.mejorar(fichas, candidatas, restricciones, tasar, excluidas=comandantes_ajenos,
+                                    extra_mazo=extra_mazo)
+    return valor_json({**resultado, "fuente_pisos": fuente_pisos, "bracket_objetivo": pedido.bracket_objetivo,
+                       "modo": "coleccion" if pedido.presupuesto_clp is None else "presupuesto"})
+
