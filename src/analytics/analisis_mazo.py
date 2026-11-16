@@ -16,9 +16,10 @@ from typing import Dict, List, Optional, Set
 
 from src.analytics.brackets import (
     TURNOS_EXTRA_ENCADENADOS,
-    VALOR_MANA_COMBO_TEMPRANO,
+    VALOR_MANA_PIEZA_TEMPRANA,
     VERSIONES,
     VIGENTE,
+    ReglasBracket,
 )
 
 COLORES = "WUBRG"
@@ -36,7 +37,11 @@ class Rol:
 # Plantilla por defecto: la de The Command Zone (2023), la más citada para un mazo de 100.
 # Es una referencia, no una regla: un mazo de combo o de tierras se sale a propósito.
 PLANTILLA: List[Rol] = [
-    Rol("ramp", "Ramp", ("ramp",), 10),
+    # Las hijas de `ramp` salvo `ritual` (maná de una vez) y `combat-ramp` (al atacar): la
+    # etiqueta madre inflaba el ramp con Dark Ritual o Mana Drain (medido en los mazos reales).
+    # `land-ramp` sigue trayendo Path to Exile (le da la tierra al rival): queda como deuda.
+    Rol("ramp", "Ramp", ("mana-producer", "land-ramp", "extra-land", "mana-increaser", "repeatable-landers",
+                         "ramp-with-set-s-mechanic"), 10),
     Rol("robo", "Robo y ventaja de cartas", ("card-advantage", "draw"), 12),
     Rol("removal", "Removal puntual y counters", ("spot-removal", "counterspell"), 12),
     Rol("barridas", "Barridas", ("sweeper",), 6, margen=3),
@@ -70,6 +75,11 @@ class Ficha:
     def es_tierra(self) -> bool:
         # La cara de adelante manda: "Sorcery // Land" (Agadeem's Awakening) no es tierra en la cuenta.
         return "Land" in self.tipo.split("//")[0]
+
+    @property
+    def puede_ser_tierra(self) -> bool:
+        # Pero sí es fuente de color: se puede jugar por su cara de tierra.
+        return "Land" in self.tipo
 
 
 def _rango(rol: Rol) -> str:
@@ -105,13 +115,33 @@ def curva(fichas: List[Ficha]) -> dict:
 
 
 _SIMBOLO = re.compile(r"\{([^}]+)\}")
-_BUSCA_TIERRA = re.compile(r"search your library for (?:a|an|up to \w+) .*?land", re.IGNORECASE)
+# Lo que una carta busca en la biblioteca, hasta "card(s)": "a basic land card", "an Island or
+# Swamp card", "a Plains, Island, Swamp, or Mountain card".
+_BUSCA = re.compile(r"search your library for ([^.]*?)\bcards?\b", re.IGNORECASE)
+_TIPO_A_COLOR = {"plains": "W", "island": "U", "swamp": "B", "mountain": "R", "forest": "G"}
+
+
+def _colores_que_busca(texto: str, identidad: str) -> Set[str]:
+    """Los colores que da una carta que busca una tierra (fetchland, Cultivate, Farseek).
+
+    "Basic land" es cualquier color de la identidad; los tipos (Island, Swamp...) son los
+    suyos. La primera versión calzaba "land" dentro de "Island" y una Polluted Delta daba
+    los cuatro colores de un mazo WUBG (lo encontró `revisor-reglas`).
+    """
+    colores: Set[str] = set()
+    for busqueda in _BUSCA.findall(texto or ""):
+        busqueda = busqueda.lower()
+        if "basic land" in busqueda:
+            colores |= set(identidad)
+        colores |= {c for tipo, c in _TIPO_A_COLOR.items() if re.search(rf"\b{tipo}\b", busqueda)}
+    return colores & set(identidad)
 
 
 def _simbolos(coste: str) -> Dict[str, float]:
-    """Cuánto pide un coste de cada color. Un híbrido ({G/W}) pide medio de cada uno."""
+    """Cuánto pide un coste de cada color. Un híbrido ({G/W}) pide medio de cada uno; de
+    una carta de dos caras o con aventura, solo la cara de adelante (la que se suele lanzar)."""
     pide: Dict[str, float] = {}
-    for simbolo in _SIMBOLO.findall(coste or ""):
+    for simbolo in _SIMBOLO.findall((coste or "").split(" // ")[0]):
         partes = [p for p in simbolo.split("/") if p in COLORES]
         for p in partes:
             pide[p] = pide.get(p, 0.0) + 1.0 / len(partes)
@@ -121,9 +151,10 @@ def _simbolos(coste: str) -> Dict[str, float]:
 def colores(fichas: List[Ficha], identidad: str) -> List[dict]:
     """Por color de la identidad: cuánto lo piden los costes y cuántas fuentes lo dan.
 
-    Una fuente es una tierra o una carta de ramp que produce ese color (dentro de la
-    identidad: Command Tower da solo los del comandante). Las tierras que buscan otra
-    tierra (Evolving Wilds) cuentan para todos: Scryfall no les da maná propio.
+    Una fuente es una tierra (también la cara de tierra de una carta de dos caras) o una
+    carta de ramp que produce ese color, dentro de la identidad: Command Tower da solo los
+    del comandante. Lo que busca una tierra (fetchlands, Evolving Wilds, Cultivate) da los
+    colores de lo que busca: Scryfall no les da maná propio.
     """
     pide: Dict[str, float] = {c: 0.0 for c in identidad}
     fuentes: Dict[str, int] = {c: 0 for c in identidad}
@@ -131,11 +162,9 @@ def colores(fichas: List[Ficha], identidad: str) -> List[dict]:
         for c, n in _simbolos(f.coste).items():
             if c in pide:
                 pide[c] += n * f.cantidad
-        if not (f.es_tierra or "ramp" in f.etiquetas):
+        if not (f.puede_ser_tierra or "ramp" in f.etiquetas):
             continue
-        da = set(f.produce.split(",")) & set(identidad)
-        if not da and f.es_tierra and _BUSCA_TIERRA.search(f.texto or ""):
-            da = set(identidad)
+        da = (set(f.produce.split(",")) & set(identidad)) or _colores_que_busca(f.texto, identidad)
         for c in da:
             fuentes[c] += f.cantidad
     total_pide = sum(pide.values()) or 1.0
@@ -155,17 +184,36 @@ class Combo:
     enlace: Optional[str] = None
 
 
-def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version: str = VIGENTE) -> dict:
-    """El bracket más bajo que la lista cumple, con cada razón (versión de las reglas incluida).
+_DESCRIPCION_TURNOS = {"ninguno": "ninguno", "sin_encadenar": "sin encadenar", "libre": "sin límite"}
+_DESCRIPCION_COMBOS = {"ninguno": "ninguno", "no_tempranos": "solo si no son tempranos", "libre": "sin límite"}
 
-    Sin combos (Spellbook no respondió) el estimado lo dice: puede quedarse corto.
+
+def _cumple(regla: ReglasBracket, gcs: int, tierras_masivas: bool, turnos_extra: bool, encadena: bool,
+            de_dos: bool, tempranos: bool) -> Dict[str, bool]:
+    """Qué criterios de un bracket cumple la lista (`True` es que lo cumple)."""
+    return {
+        "game_changers": regla.max_game_changers is None or gcs <= regla.max_game_changers,
+        "tierras_masivas": regla.destruccion_masiva_de_tierras or not tierras_masivas,
+        "turnos_extra": (regla.turnos_extra == "libre" or (regla.turnos_extra == "sin_encadenar" and not encadena)
+                         or not turnos_extra),
+        "combos": (regla.combos_dos_cartas == "libre" or (regla.combos_dos_cartas == "no_tempranos" and not tempranos)
+                   or not de_dos),
+    }
+
+
+def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version: str = VIGENTE) -> dict:
+    """El bracket más bajo cuyas reglas (`VERSIONES[version]`) cumple la lista, con cada razón.
+
+    Todo sale de los datos de la versión: una versión nueva con otros límites cambia el
+    estimado sin tocar este código. Los brackets que distingue la intención (1 y 5) no se
+    eligen; la nota dice si la lista también cumple el 1. Sin combos (Spellbook no
+    respondió) el estimado lo dice: puede quedarse corto.
     """
     reglas = VERSIONES[version]
     valor_mana = {f.nombre: f.valor_mana for f in fichas}
     comandantes = {f.nombre for f in fichas if f.seccion == "comandante"}
 
     def piezas(c: Combo) -> str:
-        # Spellbook cuenta como "de dos cartas" uno de tres si una es el comandante: siempre está.
         texto = " + ".join(c.cartas)
         return f"{texto}, con el comandante" if len(c.cartas) > 2 and comandantes & set(c.cartas) else texto
 
@@ -175,51 +223,70 @@ def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version:
     revisados = combos is not None
     combos = combos or []
     de_dos = [c for c in combos if c.dos_cartas and c.relevante]
-    # El comandante también cuenta: está disponible desde el inicio, pero hay que lanzarlo.
-    tempranos = [c for c in de_dos if sum(valor_mana.get(n, 99) for n in c.cartas) <= VALOR_MANA_COMBO_TEMPRANO]
+    sin_evaluar = [c for c in de_dos if any(n not in valor_mana for n in c.cartas)]
+    tempranos = [c for c in de_dos
+                 if c in sin_evaluar or max(valor_mana[n] for n in c.cartas) <= VALOR_MANA_PIEZA_TEMPRANA]
     tierras_masivas += sorted({n for c in combos if c.tierras_masivas for n in c.cartas} - set(tierras_masivas))
     encadena = len(turnos_extra) >= TURNOS_EXTRA_ENCADENADOS or any(c.turnos_extra for c in combos)
+    hechos = dict(gcs=len(gcs), tierras_masivas=bool(tierras_masivas), turnos_extra=bool(turnos_extra),
+                  encadena=encadena, de_dos=bool(de_dos), tempranos=bool(tempranos))
+    cumple = {n: _cumple(r, **hechos) for n, r in reglas.items()}
+    candidatos = [n for n in sorted(reglas) if all(cumple[n].values()) and not reglas[n].por_intencion]
+    minimo = candidatos[0] if candidatos else max(reglas)
+
+    def desde(criterio: str) -> int:
+        """El primer bracket que admite la lista en ese criterio."""
+        return next(n for n in sorted(reglas) if cumple[n][criterio])
 
     razones: List[dict] = []
-    minimo = 2
-
-    def sube(a: int, motivo: str) -> None:
-        nonlocal minimo
-        minimo = max(minimo, a)
-        razones.append({"bracket": a, "motivo": motivo})
-
-    tope_3 = reglas[3].max_game_changers or 0
     if gcs:
-        sube(3 if len(gcs) <= tope_3 else 4,
-             f"{len(gcs)} Game Changer{'s' if len(gcs) > 1 else ''} ({', '.join(gcs)}): el 3 admite hasta {tope_3}.")
+        topes = ", ".join(f"{n}: {'sin límite' if r.max_game_changers is None else r.max_game_changers}"
+                          for n, r in sorted(reglas.items()))
+        razones.append({"bracket": desde("game_changers"), "motivo": f"{len(gcs)} Game Changer{'s' if len(gcs) > 1 else ''} "
+                        f"({', '.join(gcs)}). Máximo por bracket: {topes}."})
     if tierras_masivas:
-        sube(4, f"Destrucción masiva de tierras ({', '.join(tierras_masivas)}): solo desde el 4.")
-    if encadena:
-        sube(4, f"Turnos extra que se pueden encadenar ({', '.join(turnos_extra) or 'por un combo'}): solo desde el 4.")
-    elif turnos_extra:
-        razones.append({"bracket": 2, "motivo": f"Turnos extra sueltos ({', '.join(turnos_extra)}): el 2 y el 3 los "
-                                                f"admiten si no se encadenan; el 1 no."})
-    if tempranos:
-        sube(4, "Combo de dos cartas temprano (" + "; ".join(piezas(c) for c in tempranos)
-             + f"): las piezas suman {VALOR_MANA_COMBO_TEMPRANO} de maná o menos.")
-    if len(de_dos) > len(tempranos):
+        razones.append({"bracket": desde("tierras_masivas"),
+                        "motivo": f"Destrucción masiva de tierras ({', '.join(tierras_masivas)}): se admite desde el "
+                                  f"{desde('tierras_masivas')}."})
+    if turnos_extra or encadena:
+        como = "que se pueden encadenar" if encadena else "sueltos"
+        regla = reglas[desde("turnos_extra")]
+        razones.append({"bracket": regla.numero,
+                        "motivo": f"Turnos extra {como} ({', '.join(turnos_extra) or 'por un combo'}): el "
+                                  f"{regla.numero} los admite ({_DESCRIPCION_TURNOS[regla.turnos_extra]})."})
+    if de_dos:
+        regla = reglas[desde("combos")]
+        detalle = []
+        if tempranos:
+            detalle.append("tempranos: " + "; ".join(
+                piezas(c) + (" (sin catálogo: no se pudo evaluar)" if c in sin_evaluar else "") for c in tempranos))
         tardios = [c for c in de_dos if c not in tempranos]
-        sube(3, "Combo de dos cartas (" + "; ".join(piezas(c) for c in tardios)
-             + "): el 3 lo admite si no llega temprano.")
+        if tardios:
+            detalle.append(f"con una pieza de más de {VALOR_MANA_PIEZA_TEMPRANA} de maná: "
+                           + "; ".join(piezas(c) for c in tardios))
+        razones.append({"bracket": regla.numero,
+                        "motivo": f"Combos de dos cartas ({' / '.join(detalle)}): el {regla.numero} los admite "
+                                  f"({_DESCRIPCION_COMBOS[regla.combos_dos_cartas]})."})
     if not revisados:
         razones.append({"bracket": minimo, "motivo": "Sin los combos de Commander Spellbook (no respondió): "
                                                     "un combo de dos cartas podría subirlo."})
     if not razones:
-        razones.append({"bracket": 2, "motivo": "Sin Game Changers, destrucción masiva de tierras, turnos extra "
-                                                "ni combos de dos cartas."})
+        razones.append({"bracket": minimo, "motivo": "Sin Game Changers, destrucción masiva de tierras, turnos extra "
+                                                    "ni combos de dos cartas."})
+    por_intencion = [n for n, r in sorted(reglas.items()) if r.por_intencion]
+    nota = None
+    if por_intencion:
+        nombres = " y ".join(f"el {n} ({reglas[n].nombre})" for n in por_intencion)
+        nota = f"{nombres[0].upper()}{nombres[1:]} dependen de la intención del mazo, que la lista no dice."
+        if all(cumple[min(reglas)].values()) and minimo != min(reglas):
+            nota += f" La lista también cumple las reglas del {min(reglas)}."
     return {
         "bracket": minimo,
         "nombre": reglas[minimo].nombre,
         "version": version,
         "combos_revisados": revisados,
         "razones": razones,
-        "nota": ("El 1 (Exhibition) y el 5 (cEDH) dependen de la intención del mazo, que la lista no dice."
-                 if minimo in (2, 4) else None),
+        "nota": nota,
         "game_changers": gcs,
     }
 

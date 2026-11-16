@@ -57,8 +57,9 @@ function Fuentes({ analisis }: { analisis: Analisis }) {
       </div>
       <Fuente titulo="Moxfield" enlace={mx.url}
               valor={mx.estimado ? String(mx.estimado) : '—'}
-              detalle={mx.estimado ? (mx.declarado ? `El dueño lo declaró ${mx.declarado}.` : undefined)
-                : 'Vuelve a importar el mazo para traer su bracket.'} />
+              detalle={!mx.url ? 'Solo para mazos importados de Moxfield.'
+                : [mx.declarado ? `El dueño lo declaró ${mx.declarado}.` : '',
+                   !mx.estimado && !mx.declarado ? 'Vuelve a importar el mazo para traer su bracket.' : ''].join(' ').trim() || undefined} />
       <Fuente titulo="Commander Spellbook" valor={sb ? sb.nombre : '—'}
               detalle={sb ? `Escala propia. ${sb.combos} combo(s), ${sb.game_changers.length} Game Changer(s).` : 'No respondió.'} />
       <Fuente titulo="Commander Salt" enlace={fuentes.commander_salt.url} valor="—" detalle="Sin API pública: ábrelo en su sitio." />
@@ -108,6 +109,9 @@ function Curva({ analisis }: { analisis: Analisis }) {
 }
 
 function Colores({ analisis }: { analisis: Analisis }) {
+  if (analisis.identidad === null) {
+    return <p className="text-sm text-suave">El mazo no tiene comandante: no se sabe su identidad de color.</p>
+  }
   if (analisis.colores.length === 0) {
     return <p className="text-sm text-suave">Comandante incoloro: el mazo no tiene requisitos de color.</p>
   }

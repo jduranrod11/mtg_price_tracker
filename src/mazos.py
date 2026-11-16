@@ -391,8 +391,8 @@ def importar_a_wishlist(
         if dueno and dueno.strip():
             destino.dueno = validar_dueno(dueno)
         seguir_copias_armadas(session, destino, dueno_antes, nombre_antes)
-    if mazo.fuente == "moxfield":
-        destino.bracket_moxfield, destino.bracket_declarado = mazo.bracket_moxfield, mazo.bracket_declarado
+    # De otra fuente, el de Moxfield que hubiera quedado ya no es de este mazo.
+    destino.bracket_moxfield, destino.bracket_declarado = mazo.bracket_moxfield, mazo.bracket_declarado
     session.flush()
 
     previas = {

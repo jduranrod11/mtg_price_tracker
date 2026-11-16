@@ -360,15 +360,20 @@ acá y se pasan a `agentes.md` cuando se hacen.
 `GET /api/mazos/{id}/analisis` (aparte del detalle, porque consulta Spellbook): la columna
 *Bracket* de la vista del mazo y, debajo, la sección *Análisis*.
 
-* **Bracket propio con sus razones** (`estimar_bracket`): el más bajo que la lista cumple
-  según las **reglas como datos versionados** (`src/analytics/brackets.py`, versión
-  `2026-02-09`): Game Changers (0 / 0 / hasta 3 / libre), destrucción masiva de tierras
-  (desde el 4), turnos extra (sueltos en el 2-3, encadenados desde el 4) y combos de dos
-  cartas (ninguno hasta el 2, no tempranos en el 3). La lista de Game Changers es el campo de
-  Scryfall del catálogo. Dos heurísticas propias, porque la regla habla de juego: **3 o más
-  cartas de turno extra** se asumen encadenadas, y un combo es **temprano** si sus piezas
-  suman 5 de maná o menos (el comandante incluido). La lista no dice la intención: el
-  estimado va del 2 al 4 y lo avisa.
+* **Bracket propio con sus razones** (`estimar_bracket`): el bracket más bajo cuyas reglas
+  cumple la lista, **criterio por criterio contra los datos** de la versión
+  (`src/analytics/brackets.py`, `2026-02-09`): Game Changers (0 / 0 / hasta 3 / libre),
+  destrucción masiva de tierras (desde el 4), turnos extra (sueltos en el 2-3, encadenados
+  desde el 4) y combos de dos cartas (ninguno hasta el 2, no tempranos en el 3). Las razones
+  también salen de los datos: una versión nueva cambia el estimado sin tocar el código (hay
+  una prueba). La primera versión tenía los saltos escritos en el código (lo encontró
+  `revisor-reglas`). La lista de Game Changers es el campo de Scryfall del catálogo. El 1 y el 5
+  los distingue la intención (`por_intencion`): no se eligen, y la nota dice si la lista
+  también cumple el 1. Heurísticas propias, declaradas en `brackets.py`: **3 o más cartas de
+  turno extra** se asumen encadenadas; un combo es **temprano si ninguna pieza cuesta más de
+  5** (el maná se renueva cada turno: la primera versión sumaba las piezas y dejaba Basalt
+  Monolith + Forsaken Monument como "no temprano"); una pieza sin catálogo se asume temprana y
+  la razón lo dice; y "de dos cartas" incluye lo que Spellbook marca `arguablyTwoCard`.
 * **Las otras fuentes, al lado y sin traducir**:
   * **Moxfield**: `autoBracket` (su estimado) y `bracket` (el que declaró el dueño), que ya
     venían en la respuesta que baja el importador; se guardan en `dim_mazo` (migración
@@ -382,19 +387,26 @@ acá y se pasan a `agentes.md` cuando se hacen.
     cartas" un combo de tres si una es el comandante: la razón lo nombra.
   * **Commander Salt no tiene API pública** (revisado el 2026-11-15): solo el enlace.
 * **Medido con los 7 mazos reales**: propio / Moxfield / Spellbook. atraxa irl 4 / 3 /
-  Spicy (Dramatic Reversal + Isochron Scepter suman 4 de maná: temprano); jin irl 3 / 3 /
-  Powerful; k'rrik irl 3 / 3 / Spicy; multiverse reforged y odds and ends 2 / 2 / Exhibition;
-  sheoldred irl 3 / 3 / Spicy; zhulodok irl 3 / 3 / Ruthless (Basalt Monolith + Forsaken
-  Monument suman 8: para nosotros no es temprano).
+  Spicy (Dramatic Reversal + Isochron Scepter y Teferi + The Chain Veil: tempranos); jin irl
+  3 / 3 / Powerful; k'rrik irl 3 / 3 / Spicy; multiverse reforged y odds and ends 2 / 2 /
+  Exhibition; sheoldred irl 3 / 3 / Spicy; zhulodok irl 4 / 3 / Ruthless (Basalt Monolith +
+  Forsaken Monument). En k'rrik y sheoldred los combos tienen una pieza de más de 5 (Peer
+  into the Abyss, Vilis): el 3 los admite.
 * **Roles** (`roles`): las etiquetas `otag:` de Scryfall **con sus ancestros**
-  (`etiquetas_con_ancestros`: `mana-rock` es hija de `ramp`, `sweeper` de `removal`), contra
-  la plantilla de The Command Zone (2023): ramp 10, robo 12, removal puntual y counters 12,
-  barridas 6, tierras 36-38. Tutores, protección y recursión se muestran sin objetivo. En los
-  mazos reales, ramp sale alto casi siempre (la etiqueta incluye reductores de coste).
+  (`etiquetas_con_ancestros`: `mana-rock` baja de `mana-producer` y de `ramp`, `sweeper` de
+  `removal`), contra la plantilla de The Command Zone (2023): ramp 10, robo 12, removal
+  puntual y counters 12, barridas 6, tierras 36-38. Tutores, protección y recursión se
+  muestran sin objetivo. **Ramp son las hijas de `ramp` salvo `ritual` y `combat-ramp`**: la
+  etiqueta madre metía Dark Ritual y Mana Drain (rituales) y le subía el ramp a todos los
+  mazos (jin irl 15 → 11, k'rrik irl 18 → 12).
 * **Curva** (sin tierras, 7+ juntas) y **colores**: lo que piden los costes (un híbrido pide
-  medio de cada uno) contra las fuentes (tierras y ramp que producen ese color, dentro de la
-  identidad; una tierra que busca otra cuenta para todos). Un comandante incoloro no tiene
-  requisitos y lo dice.
+  medio de cada uno; de una carta de dos caras o con aventura, la cara de adelante) contra las
+  fuentes: tierras (también la cara de tierra de una de dos caras) y ramp que producen ese
+  color, dentro de la identidad. Lo que busca una tierra da los colores de lo que busca:
+  "basic land" es cualquiera, "an Island or Swamp" son U y B (Polluted Delta daba los cuatro
+  colores porque "Island" contiene "land"; lo encontró `revisor-reglas`), y vale también para
+  Cultivate o Farseek. Sin comandante no se sabe la identidad y lo dice; uno incoloro no tiene
+  requisitos.
 
 ## Deuda conocida
 
@@ -408,9 +420,12 @@ acá y se pasan a `agentes.md` cuando se hacen.
   cotizan (son las que el usuario marcó antes de tener colección, ver F2a).
 * **Borrar un mazo armado deja su lista** en la colección (las cartas siguen siendo suyas):
   se saca desde *Colección* si hace falta.
-* **F4**: las heurísticas de "temprano" (5 de maná) y "encadenar" (3 cartas de turno extra)
-  no están validadas contra más mazos; la plantilla de roles no se puede editar desde la app;
-  la etiqueta `ramp` cuenta reductores de coste. Commander Salt, sin fuente.
+* **F4**: las heurísticas de "temprano" (ninguna pieza de más de 5) y "encadenar" (3 cartas
+  de turno extra) no están validadas contra más mazos, y el campo `speed` de Spellbook podría
+  reemplazar la primera cuando se sepa qué mide. La plantilla de roles no se edita desde la
+  app. `land-ramp` trae removal que le da la tierra al rival (Path to Exile) y *Robo* hereda
+  `cantrip`, `loot`, `rummage` y `sift`. Commander Salt, sin fuente. No se pudo confirmar
+  que no haya una actualización oficial de los brackets después del 2026-02-09.
 * **Lo editado se pierde al reimportar** si la carta vuelve en más de una fila de la misma
   sección (una línea repetida al pegar), sin aviso; y `editada` no se puede deshacer: si
   después se arregla la impresión en Moxfield, la reimportación la sigue ignorando.

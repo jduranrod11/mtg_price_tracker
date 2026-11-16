@@ -727,7 +727,8 @@ export interface AnalisisMazo {
     nota: string | null
     game_changers: string[]
   }
-  identidad: string
+  /** null: el mazo no tiene comandante y no se sabe su identidad. */
+  identidad: string | null
   sin_catalogo: string[]
   fuentes: {
     /** null: Commander Spellbook no respondió. */

@@ -14,7 +14,9 @@ paths:
   Card Kingdom, que exige huella TLS de navegador (Reglas de Negocio #1), y para bajar un
   mazo de **Moxfield** (`src/mazos.py`), que está detrás del mismo Cloudflare y responde 403
   a httpx con cualquier header (medido el 2026-09-15). Ninguno de los dos es extracción de
-  precios ni corre en el pipeline
+  precios ni corre en el pipeline. `requests` (síncrono) para las APIs fuera de la extracción:
+  Scryfall (`identidad_tokens.py`, el catálogo, las imágenes), Commander Spellbook
+  (`spellbook.py`) y Telegram
 * **Base de Datos:** SQLite vía `SQLAlchemy`, esquema en estrella (`fact_precios`, `dim_cartas`, `dim_tiendas`)
 * **Migraciones:** `Alembic`
 * **App web:** `FastAPI` + `uvicorn` (API JSON sobre `src/analytics`) y un front en `web/` con

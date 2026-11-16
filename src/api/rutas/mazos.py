@@ -259,15 +259,16 @@ def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
         etiquetas = db_catalogo.etiquetas_con_ancestros(sesion_catalogo, {c.oracle_id for c in cartas.values() if c})
         fichas = [analisis_mazo.ficha(n, q, s, cartas[n], etiquetas.get(cartas[n].oracle_id, set()))
                   for n, q, s in jugadas if cartas[n] is not None]
-        identidad = "".join(c for c in _ORDEN_COLORES
-                            if any(c in (cartas[n].identidad_color or "") for n, _, s in jugadas
-                                   if s == "comandante" and cartas[n] is not None))
+        comandantes = [cartas[n] for n, _, s in jugadas if s == "comandante" and cartas[n] is not None]
+        # Sin comandante (un mazo pegado sin su sección) no se sabe la identidad: None, no incoloro.
+        identidad = ("".join(c for c in _ORDEN_COLORES if any(c in (k.identidad_color or "") for k in comandantes))
+                     if comandantes else None)
     finally:
         sesion_catalogo.close()
     resumen_spellbook = spellbook.consultar([(n, q) for n, q, s in jugadas if s == "comandante"],
                                             [(n, q) for n, q, s in jugadas if s != "comandante"])
     combos = spellbook.combos_de(resumen_spellbook) if resumen_spellbook is not None else None
-    propio = analisis_mazo.analizar(fichas, identidad, combos)
+    propio = analisis_mazo.analizar(fichas, identidad or "", combos)
     return valor_json({
         **propio,
         "identidad": identidad,

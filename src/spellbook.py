@@ -36,12 +36,16 @@ ENLACE_COMBO = "https://commanderspellbook.com/combo/{id}/"
 RAIZ = Path(__file__).resolve().parent.parent
 ARCHIVO_CACHE = RAIZ / "cache_spellbook.json"
 SEGUNDOS_CACHE = 7 * 24 * 3600   # su base de combos crece; una semana basta
-TIMEOUT = 20                     # un mazo de 100 tardó ~2 s; holgura para un día lento
+TIMEOUT = 20                     # un mazo de 100 tardó ~1,5 s; holgura para un día lento
+# Con Spellbook caído, no volver a preguntar en cada apertura del mazo (cada intento espera el timeout).
+SEGUNDOS_ENTRE_INTENTOS = 10 * 60
+MAXIMO_EN_CACHE = 200            # mazos distintos; se sacan los más viejos
 HEADERS = {"User-Agent": "MTGPriceTracker/1.0", "Accept": "application/json"}
 ETIQUETAS = {"E": "Exhibition", "C": "Core", "O": "Oddball", "P": "Powerful", "S": "Spicy", "R": "Ruthless",
              "B": "Banned"}
 
 _lock = threading.Lock()
+_ultimo_fallo = [float("-inf")]  # cuándo falló la última consulta
 
 
 def clave_mazo(comandantes: List[Tuple[str, int]], principal: List[Tuple[str, int]]) -> str:
@@ -89,19 +93,26 @@ def combos_de(resumen: dict) -> List[Combo]:
 
 
 def _leer_cache() -> Dict[str, dict]:
+    """El caché, sin las entradas que no tengan la forma esperada (un archivo roto no tumba la ruta)."""
     try:
-        return json.loads(ARCHIVO_CACHE.read_text(encoding="utf-8"))
+        datos = json.loads(ARCHIVO_CACHE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    if not isinstance(datos, dict):
+        return {}
+    return {k: v for k, v in datos.items()
+            if isinstance(v, dict) and isinstance(v.get("resumen"), dict) and isinstance(v.get("consultado"), (int, float))}
 
 
 def _guardar_cache(cache: Dict[str, dict]) -> None:
     temporal = ARCHIVO_CACHE.with_suffix(".parcial")
+    recientes = dict(sorted(cache.items(), key=lambda kv: kv[1]["consultado"])[-MAXIMO_EN_CACHE:])
     try:
-        temporal.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        temporal.write_text(json.dumps(recientes, ensure_ascii=False), encoding="utf-8")
         temporal.replace(ARCHIVO_CACHE)
     except OSError as e:
         logger.warning(f"No se pudo guardar el caché de Commander Spellbook: {e}")
+        temporal.unlink(missing_ok=True)
 
 
 def consultar(comandantes: List[Tuple[str, int]], principal: List[Tuple[str, int]],
@@ -112,8 +123,10 @@ def consultar(comandantes: List[Tuple[str, int]], principal: List[Tuple[str, int
     clave = clave_mazo(comandantes, principal)
     with _lock:
         guardado = _leer_cache().get(clave)
-    if guardado and ahora - guardado.get("consultado", 0) < SEGUNDOS_CACHE:
+    if guardado and ahora - guardado["consultado"] < SEGUNDOS_CACHE:
         return guardado["resumen"]
+    if ahora - _ultimo_fallo[0] < SEGUNDOS_ENTRE_INTENTOS:
+        return guardado["resumen"] if guardado else None
     cuerpo = {"commanders": [{"card": n, "quantity": q} for n, q in comandantes],
               "main": [{"card": n, "quantity": q} for n, q in principal]}
     try:
@@ -122,6 +135,7 @@ def consultar(comandantes: List[Tuple[str, int]], principal: List[Tuple[str, int
         resumen = resumir(respuesta.json())
     except (requests.RequestException, ValueError, KeyError, TypeError) as e:
         logger.warning(f"Commander Spellbook no respondió: {e}")
+        _ultimo_fallo[0] = ahora
         return guardado["resumen"] if guardado else None   # uno viejo es mejor que nada
     with _lock:
         cache = _leer_cache()
