@@ -174,16 +174,19 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   El resto (2026-11-16, ideas del usuario para el deckbox): **lista de Mazos**, cada mazo en
   su deckbox (`Deckbox.tsx`) con los colores de su identidad, el arte del comandante de
   etiqueta y una ventana con la pila de cartas que ya tiene (`lleno`: lo que no falta, sin
-  básicas); con el puntero se abre la tapa y asoma el comandante; sin lista, la caja vacía.
+  básicas); con el puntero se abre la tapa y asoma el comandante; sin lista (o sin comandante),
+  la caja vacía.
   **Actualizar**: cada tienda del tablero es un dorso en miniatura que **se gira** al terminar
-  (como una carta usada), y mientras busca dice qué carta (`ultima_carta`). **Buscar carta**:
+  (como una carta usada), y mientras busca dice qué carta (`ultima_carta`; leerla con su
+  apóstrofo, "Akroma's Memorial", pidió arreglar `src/progreso.py`). **Buscar carta**:
   la carta espera boca abajo (`Dorso.tsx`, un homenaje dibujado, no el arte real) y se da
   vuelta cuando llegan los precios; la página vacía muestra el dorso. **Sondear set**: el
   cuadro del set (`CuadroDelSet.tsx`), cada número con el color de su rareza y lleno si tiene
   oferta, enlazado a la mejor. **WhatsApp**: cada grupo como una saga de `dias_mensajes`
   capítulos, uno por día desde la importación (verde, ámbar desde `dias_aviso`, rojo al
   perder mensajes). **Evolución**: la carta asoma al pasar el puntero por su nombre
-  (`CartaAsomada.tsx`, en un portal: las tablas con scroll la recortarían). **Ajustes** queda
+  (`CartaAsomada.tsx`, en un portal: las tablas con scroll la recortarían; por nombre, porque
+  los movimientos no traen la edición, así que puede ser otra impresión que la del panel). **Ajustes** queda
   sobria a propósito: es una página de trabajo.
 * **Los símbolos de maná llevan la sombra de Scryfall** (abajo a la izquierda): los círculos
   claros se perdían sobre el fondo claro.

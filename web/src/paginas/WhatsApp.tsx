@@ -31,7 +31,8 @@ function Saga({ grupo, capitulos, aviso }: { grupo: GrupoWhatsapp; capitulos: nu
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm"
         title={`Exportar antes del ${fechaHora(grupo.vence)} para no perder mensajes`}>
-      <ol className="flex items-center gap-1" aria-label={`Día ${dia} de ${capitulos}`}>
+      <ol className="flex items-center gap-1"
+          aria-label={dia > capitulos ? `Pasaron los ${capitulos} días: ya se borran mensajes` : `Día ${dia} de ${capitulos}`}>
         {ROMANOS.slice(0, capitulos).map((r, i) => (
           <li key={r} className={`capitulo-saga ${i < dia ? `pasado tono-${tono}` : ''} ${i + 1 === aviso ? 'aviso' : ''}`}>{r}</li>
         ))}

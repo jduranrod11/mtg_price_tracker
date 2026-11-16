@@ -46,8 +46,10 @@ export function CuadroDelSet({ cartas }: { cartas: CartaSondeo[] }) {
         {ordenadas.map((c) => {
           const rareza = c.rareza === 'bonus' ? 'special' : c.rareza ?? ''
           const conOferta = c.ofertas > 0
-          const titulo = `#${c.numero} ${c.carta} · ${NOMBRE[rareza] ?? rareza ?? 'sin rareza'} · `
-            + (conOferta ? `${c.ofertas} oferta(s), desde ${clp(c.mejor_precio)} en ${tiendaCorta(c.mejor_fuente ?? '')}` : 'sin oferta')
+          const titulo = `#${c.numero} ${c.carta} · ${NOMBRE[rareza] ?? (rareza || 'sin rareza')} · `
+            + (!conOferta ? 'sin oferta'
+              : c.mejor_precio === null ? `${c.ofertas} oferta(s), sin precio`
+              : `${c.ofertas} oferta(s), desde ${clp(c.mejor_precio)} en ${tiendaCorta(c.mejor_fuente ?? '')}`)
           const contenido = <span className="cifra">{c.numero}</span>
           const clases = clsx('casilla-set flex h-9 items-center justify-center text-xs', conOferta ? 'con-oferta' : 'text-tenue')
           const estilo = { borderBottomColor: COLOR[rareza] ?? 'var(--borde)' }
@@ -56,7 +58,7 @@ export function CuadroDelSet({ cartas }: { cartas: CartaSondeo[] }) {
               {conOferta && c.mejor_url
                 ? <a href={c.mejor_url} target="_blank" rel="noreferrer" title={titulo} aria-label={titulo}
                      className={clsx(clases, 'hover:brightness-125')} style={estilo}>{contenido}</a>
-                : <span title={titulo} aria-label={titulo} className={clases} style={estilo}>{contenido}</span>}
+                : <span role="img" title={titulo} aria-label={titulo} className={clases} style={estilo}>{contenido}</span>}
             </li>
           )
         })}

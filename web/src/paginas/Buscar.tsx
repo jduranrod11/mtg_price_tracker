@@ -35,7 +35,7 @@ const OTRAS: Situacion[] = ['no_es_segun_tu', 'otra_impresion', 'rechazada', 'de
 
 /** La impresión pedida si la hay, siempre por `/api/imagen` (Reglas #5): antes la impresión
  *  exacta iba directo a api.scryfall.com desde el navegador. */
-function imagenDe(busqueda: Busqueda): string {
+export function imagenDe(busqueda: Busqueda): string {
   const i = busqueda.carta.impresion
   return i
     ? urlImagen(busqueda.carta.nombre, i.set_code, 'normal', { id: null, numero: i.numero, idioma: null })
@@ -297,7 +297,7 @@ export function Buscar() {
       )}
       {!id && !iniciar.isPending && (
         <div className="flex flex-col items-center gap-4 py-10 text-center">
-          <Dorso className="w-36 -rotate-3 shadow-xl" />
+          <Dorso className="w-36 -rotate-3" />
           <p className="max-w-sm text-sm text-suave">
             Escribe una carta y búscala: se da vuelta cuando llegan los precios de todas las tiendas.
           </p>

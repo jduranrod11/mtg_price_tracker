@@ -127,8 +127,11 @@ def analizar_log(lineas: List[str]) -> ProgresoCorrida:
                 tienda.buscadas = int(m.group("i"))
                 tienda.total = int(m.group("total"))
                 tienda.estado = BUSCANDO
-                # El nombre de la carta va entre comillas simples al final.
-                if (comillas := re.search(r"'([^']*)'\s*$", linea)) is not None:
+                # El nombre va entre comillas simples al final, y puede traer apóstrofos: se toma
+                # todo desde "): '" hasta la última comilla. La primera versión se quedaba con lo
+                # que seguía al último apóstrofo ("s Memorial" de "Akroma's Memorial"); no se veía
+                # porque ninguna pantalla mostraba `ultima_carta` hasta el tablero del 2026-11-16.
+                if (comillas := re.search(r"\):\s*'(.*)'\s*$", linea)) is not None:
                     tienda.ultima_carta = comillas.group(1)
             continue
 

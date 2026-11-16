@@ -205,3 +205,9 @@ def test_card_kingdom_reporta_avance_al_tablero(caplog):
     assert tienda.fraccion == 1.0
     # Dos cartas buscadas, una con oferta: la que no está en el índice no cuenta.
     assert (tienda.cartas_con_stock, tienda.total) == (1, 2)
+
+
+def test_la_ultima_carta_conserva_sus_apostrofos():
+    """Regresión con la línea real: la carta se leía "s Memorial"."""
+    corrida = analizar_log([BUSCANDO_1])
+    assert corrida.tiendas["catlotus.cl"].ultima_carta == "Akroma's Memorial"
