@@ -13,6 +13,7 @@ import {
   useAnalisisMazo, useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo,
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
+import { ManoDePrueba } from '../componentes/ManoDePrueba'
 import { MejorarMazo } from '../componentes/MejorarMazo'
 import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../api/tipos'
 import { Identidad } from '../componentes/Mana'
@@ -331,6 +332,9 @@ export function Mazo() {
   const { id } = useParams()
   const { data: mazo, isLoading, error } = useMazo(id ? Number(id) : null)
   const analisis = useAnalisisMazo(Number(id), !!mazo && !mazo.sin_lista)
+  // Lo que no es tierra, según la curva del análisis: la mano de prueba cuenta tierras con esto.
+  const jugables = useMemo(() => analisis.data ? new Set(analisis.data.curva.cartas.map((c) => c.nombre)) : null,
+                           [analisis.data])
 
   if (isLoading) return <Cargando texto="Cargando el mazo…" />
   if (error) return <Aviso tono="malo" titulo="No se pudo cargar el mazo">{error.message}</Aviso>
@@ -420,6 +424,7 @@ export function Mazo() {
             <PanelBracket analisis={analisis.data} cargando={analisis.isLoading} error={analisis.error} />
           )}
           {analisis.data && <div className="animate-aparecer"><AnalisisDelMazo analisis={analisis.data} /></div>}
+          {!mazo.sin_lista && <ManoDePrueba entradas={mazo.entradas} jugables={jugables} />}
           {!mazo.sin_lista && <MejorarMazo mazoId={mazo.id}
                                            bracketPropio={analisis.data?.bracket.bracket} />}
         </div>

@@ -84,6 +84,9 @@ búsqueda puntual desde el teléfono ya la cubre el bot.
   `publicar_movil.py --compilar`): la corrida sube lo que haya en `web/dist-movil`.
 * Tailwind compila la app del móvil con otra raíz (`movil/`), así que `index.css` declara
   `@source "."`: sin eso el móvil salía sin la mayoría de las clases.
+* **Comparte el diseño de la app** (paleta, Spectral e IBM Plex Sans; *Diseño* en `app-web.md`):
+  `web/src/movil/main.tsx` carga las mismas fuentes, y el `theme-color` de `movil/index.html` y
+  el manifiesto copian `--fondo`.
 * `VERSION_FOTO` (Python) y su copia en `web/src/movil/foto.ts` tienen que coincidir; si el
   formato cambia, se suben las dos y la app pide recargar en vez de dibujar algo roto.
 

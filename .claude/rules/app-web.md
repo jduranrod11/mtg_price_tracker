@@ -135,11 +135,14 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
 
 * **Paleta "dorso de carta"** (`web/src/index.css`): los neutros tiran al café del dorso de una
   carta de Magic, el acento es el azul de su óvalo y el latón del logo (`--marca`) queda para
-  la marca. Antes: gris azulado con turquesa, el tablero oscuro de cualquier producto. Los
+  la marca. `--info` pasó de azul a verde azulado para no confundirse con el acento (lo
+  encontró `revisor-reglas`). La PWA del móvil (`theme-color`, manifiesto) y la imagen de
+  Telegram (`imagenes_telegram.py`) copian los mismos tokens. Antes: gris azulado con turquesa, el tablero oscuro de cualquier producto. Los
   colores de estado y la paleta de los gráficos (`--serie-N`) **no cambiaron**: son
   información. Validada contra las superficies nuevas: la paleta de los gráficos pasa igual que
   antes (en claro, las mismas tres bajo 3:1); el texto tenue sube de 3,9 a 4,2:1 en oscuro y de
-  3,1 a 3,9:1 en claro.
+  3,1 a 3,9:1 en claro. El *Incoloro* de la curva por color es `--tenue`, gris a propósito: el
+  validador lo marca por croma (es gris), pero se separa de sus vecinos (ΔE 18,8 en oscuro).
 * **Tipografía**: Spectral 600 para `h1`/`h2` y los nombres de mazos (`font-titulo`), una serif
   de pantalla que recuerda al texto de reglas; IBM Plex Sans para todo lo demás, por sus cifras
   tabulares. La app decía "Inter" pero nunca la cargó: caía a Segoe UI. Cinzel sigue solo en
@@ -149,12 +152,22 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   fundido hacia abajo y hacia la izquierda, donde van el título y las cifras (encima de la
   ilustración se leían mal). Las cifras van en una fila con filetes, sin cajas. El resto de la
   página no cambia de estructura.
+* **Un elemento entretenido por página**, que además sirva (pedido del usuario al aprobar la
+  paleta). En el mazo, la **mano de prueba** (`ManoDePrueba.tsx`, lógica en `lib/mano.ts`):
+  baraja el principal, roba siete en abanico, mulligan de Londres (se eligen las que van al
+  fondo) y robo por turno (en Commander se roba también en el primero). Las tierras se cuentan
+  con la curva del análisis; sin él, no se dicen. El reparto es la única animación sin clic.
 * **Los símbolos de maná llevan la sombra de Scryfall** (abajo a la izquierda): los círculos
   claros se perdían sobre el fondo claro.
 * **Se verifica mirando**, no solo con pruebas: capturas en oscuro, claro y a 390 px de ancho
   (Playwright desde fuera del repo, o el navegador de Orca) contra el servidor de
-  desarrollo del worktree (`npx vite --port 5181`, que pasa `/api` a producción y solo lee).
+  desarrollo del worktree (`npx vite --port 5181`). **Es solo para mirar**: su proxy pasa todo
+  `/api` a producción, también lo que escribe (Ajustes, armar un mazo, lanzar una corrida), y
+  ninguna guardia ve los clics del navegador.
   El corte de la carta bajo la barra (2026-11-16) no lo habría visto ninguna prueba.
+* **Al integrar un cambio de diseño** hay que recompilar en producción (`npm ci`, `npm run
+  build` y `build:movil` en `web/`): `integrar-worktree` no lo hace, y sin `npm ci` las fuentes
+  nuevas no están y `build:movil` falla.
 
 ## Archivos de este tema
 
@@ -169,5 +182,6 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
 | `marca/` | Logo: el medallón (`medallon.svg`, y `medallon-1024.png` para la foto del bot). El sello chico es `web/public/sello.svg` |
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
 | `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta, también por impresión exacta |
+| `web/src/componentes/ManoDePrueba.tsx`, `web/src/lib/mano.ts` | Mano de prueba del mazo (barajar, mulligan, robar) |
 | `web/src/index.css` | Diseño: los tokens de color (claro y oscuro), las fuentes y el arte de la cabecera del mazo |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |

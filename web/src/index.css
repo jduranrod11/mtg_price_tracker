@@ -33,8 +33,9 @@
   --medio-suave: #fdf3e3;
   --malo: #b91c1c;
   --malo-suave: #fcebeb;
-  --info-suave: #eaf1fb;
-  --info: #1d4ed8;
+  /* Info es verde azulado y no azul: el azul es el acento (lo elegido, lo propio). */
+  --info-suave: #e4f3f6;
+  --info: #0e6f86;
   /* Latón del logo: el nombre en la barra. */
   --marca: #a16207;
   /* Paleta categórica de los gráficos (orden fijo, validado para daltonismo). */
@@ -69,8 +70,8 @@
     --medio-suave: #2b2211;
     --malo: #f87171;
     --malo-suave: #2e1715;
-    --info-suave: #1a2231;
-    --info: #93b4fb;
+    --info-suave: #142629;
+    --info: #7cc4d4;
     --marca: #d4a85a;
     --serie-1: #3987e5;
     --serie-2: #d95926;
@@ -158,7 +159,14 @@ body {
   to { opacity: 1; transform: none; }
 }
 .animate-aparecer { animation: aparecer 0.25s ease-out both; }
+/* Repartir la mano de prueba: cada carta llega desde arriba, una tras otra (--i es su lugar). */
+@keyframes repartir {
+  from { opacity: 0; transform: translateY(-40px) rotate(-8deg) scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+.carta-repartida { animation: repartir 0.35s cubic-bezier(0.2, 0.8, 0.3, 1.1) both; animation-delay: calc(var(--i, 0) * 70ms); }
 @media (prefers-reduced-motion: reduce) {
   .animate-aparecer { animation: none; }
+  .carta-repartida { animation: none; }
   .sin-movimiento-reducido { transition: none !important; }
 }

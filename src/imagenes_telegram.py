@@ -82,24 +82,25 @@ MAXIMO_DUDOSAS = 3
 TIEMPO_DESCARGA = 10
 HEADERS_SCRYFALL = {"User-Agent": "MTGPriceTracker/1.0", "Accept": "*/*"}
 
-# Tokens del tema oscuro de `web/src/index.css`.
-FONDO = "#0e1014"
-SUPERFICIE = "#161a20"
-SUPERFICIE_2 = "#1b2028"
-BORDE = "#272d37"
-TEXTO = "#e9ecf1"
-SUAVE = "#a1aab6"
-TENUE = "#6f7884"
-ACENTO = "#2dd4bf"
-ACENTO_SUAVE = "#0f2a28"
+# Tokens del tema oscuro de `web/src/index.css` (paleta "dorso de carta" del 2026-11-16, ver
+# *Diseño* en `app-web.md`): si cambian allá, se copian aquí.
+FONDO = "#14110e"
+SUPERFICIE = "#1c1814"
+SUPERFICIE_2 = "#241f1a"
+BORDE = "#352e26"
+TEXTO = "#eee7dc"
+SUAVE = "#b4a897"
+TENUE = "#85796b"
+ACENTO = "#82a9e2"
+ACENTO_SUAVE = "#1c2533"
 BUENO = "#4ade80"
-BUENO_SUAVE = "#11261a"
+BUENO_SUAVE = "#15251a"
 MEDIO = "#fbbf24"
-MEDIO_SUAVE = "#2a2110"
+MEDIO_SUAVE = "#2b2211"
 MALO = "#f87171"
-MALO_SUAVE = "#2c1515"
-INFO = "#93b4fb"
-INFO_SUAVE = "#131f33"
+MALO_SUAVE = "#2e1715"
+INFO = "#7cc4d4"
+INFO_SUAVE = "#142629"
 MARCA = "#d4a85a"
 
 COLOR_EVALUACION = {

@@ -77,7 +77,7 @@ paths:
         falla deja un ERROR y manda `formatear_mensaje`. La alerta no se pierde por la imagen.
       - **Pillow y no una captura de HTML con Chrome**: el bot corre sin consola y abrir un
         navegador por búsqueda sería frágil; además Playwright solo vale en `renovar_pase.py`.
-        Tema oscuro fijo con los tokens del front, sin emojis (el semáforo son círculos), y a
+        Tema oscuro fijo con los tokens del front (copiados en `imagenes_telegram.py`; desde el 2026-11-16, la paleta "dorso de carta"), sin emojis (el semáforo son círculos), y a
         escala 2 sobre 540 puntos (1.080 px de ancho), que Telegram muestra sin recomprimir.
       - **La foto del móvil se publica antes que la alerta**, y su URL (la que informa wrangler)
         es la del botón del carrito: así el botón abre los precios de esta corrida.
