@@ -157,12 +157,18 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   paleta). En el mazo, la **mano de prueba** (`ManoDePrueba.tsx`, lógica en `lib/mano.ts`):
   baraja el principal, roba siete en abanico, mulligan de Londres (se eligen las que van al
   fondo; el primero es gratis, regla 103.5c de multijugador) y robo por turno (en Commander
-  se roba también en el primero). Las cartas sin catálogo no se cuentan como tierra ni hechizo. Las tierras se cuentan
-  con la curva del análisis; sin él, no se dicen. El reparto es la única animación sin clic.
+  se roba también en el primero). Las tierras se cuentan con la curva del análisis; si la mano
+  trae una carta sin catálogo (o no hay análisis), no se dice cuántas son tierras. El reparto
+  es la única animación sin clic.
   En **Comprar**, las cinco mejores que hoy están en su **mínimo de 30 días** (`enSuMinimo`,
   el mismo criterio de la columna "vs. mín. 30d") brillan como foil: un arcoíris quieto, y con
   el mouse la carta se inclina y el brillo lo sigue. Lo dicen también en texto ("mínimo 30
   días"): el efecto no es la única señal.
+  En **Colección**, la **carpeta** (`Carpeta.tsx`, `lib/carpeta.ts`): nueve bolsillos por
+  página, dos páginas abiertas en pantalla ancha y una en el teléfono, las más valiosas
+  primero, cada carta en su impresión exacta con su valor debajo; las foil y etched brillan.
+  Se pasa de página con botones o flechas. La tabla sigue al lado (*Carpeta | Tabla*, se
+  recuerda en el navegador), con la misma búsqueda.
 * **Los símbolos de maná llevan la sombra de Scryfall** (abajo a la izquierda): los círculos
   claros se perdían sobre el fondo claro.
 * **Se verifica mirando**, no solo con pruebas: capturas en oscuro, claro y a 390 px de ancho
@@ -189,5 +195,6 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
 | `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta, también por impresión exacta |
 | `web/src/componentes/ManoDePrueba.tsx`, `web/src/lib/mano.ts` | Mano de prueba del mazo (barajar, mulligan, robar) |
+| `web/src/componentes/Carpeta.tsx`, `web/src/lib/carpeta.ts` | La colección como carpeta de nueve bolsillos |
 | `web/src/index.css` | Diseño: los tokens de color (claro y oscuro), las fuentes y el arte de la cabecera del mazo |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |

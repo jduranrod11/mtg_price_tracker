@@ -71,7 +71,7 @@ describe('mano de prueba', () => {
     expect(contarTierras(cartas.filter((c) => c.nombre === 'Carta Nueva De 2027'))).toBeNull()
   })
 
-  it('el primer mulligan es gratis (multijugador); el segundo deja una al fondo', () => {
+  it('el primer mulligan es gratis (multijugador)', () => {
     const cartas = bibliotecaDe(ENTRADAS, JUGABLES)
     const uno = mulligan(repartir(cartas, 0, 0, semilla(5)), cartas, semilla(6))
     expect(uno.mulligans).toBe(1)

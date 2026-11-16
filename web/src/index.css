@@ -180,6 +180,50 @@ body {
 }
 .carta-foil:hover .brillo-foil { opacity: 1; }
 
+/* La carpeta de la colección: tapa de cuero (el latón de la marca sobre el fondo), páginas con
+   el lomo sombreado al centro y bolsillos de plástico con un reflejo en diagonal. */
+.carpeta {
+  background: color-mix(in oklab, var(--marca) 22%, var(--fondo));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--marca) 35%, var(--borde)), 0 12px 32px rgb(0 0 0 / 0.22);
+}
+.pagina-carpeta {
+  background: var(--superficie);
+  border-radius: 0.75rem;
+}
+.pagina-carpeta:first-child:not(:last-child) {
+  border-radius: 0.75rem 0 0 0.75rem;
+  box-shadow: inset -14px 0 18px -14px rgb(0 0 0 / 0.5);
+}
+.pagina-carpeta:last-child:not(:first-child) {
+  border-radius: 0 0.75rem 0.75rem 0;
+  box-shadow: inset 14px 0 18px -14px rgb(0 0 0 / 0.5);
+}
+.bolsillo {
+  border-radius: 6px;
+  padding: 3px;
+  background: var(--superficie-2);
+  box-shadow: inset 0 0 0 1px var(--borde);
+}
+.bolsillo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.14), transparent 35%);
+}
+/* Pasar la página: la que llega gira apenas desde el lado de donde viene. Responde al clic. */
+@keyframes pasar-adelante {
+  from { opacity: 0.2; transform: perspective(1400px) rotateY(-10deg) translateX(24px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pasar-atras {
+  from { opacity: 0.2; transform: perspective(1400px) rotateY(10deg) translateX(-24px); }
+  to { opacity: 1; transform: none; }
+}
+.pasar-pagina { animation: pasar-adelante 0.32s ease-out both; }
+.pasar-pagina[data-sentido="atras"] { animation-name: pasar-atras; }
+
 /* Repartir la mano de prueba: cada carta llega desde arriba, una tras otra (--i es su lugar). */
 @keyframes repartir {
   from { opacity: 0; transform: translateY(-40px) rotate(-8deg) scale(0.9); }
@@ -190,5 +234,6 @@ body {
   .animate-aparecer { animation: none; }
   .carta-repartida { animation: none; }
   .carta-foil { transform: none; }
+  .pasar-pagina { animation: none; }
   .sin-movimiento-reducido { transition: none !important; }
 }

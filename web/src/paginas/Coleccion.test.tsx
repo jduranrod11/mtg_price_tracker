@@ -43,7 +43,7 @@ function servidor() {
 }
 
 describe('Colección', () => {
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 
   it('parte vacía para Pepe y muestra lo de Mari al cambiar de dueño', async () => {
     servidor()
@@ -51,9 +51,17 @@ describe('Colección', () => {
     expect(await screen.findByText('La colección de Pepe está vacía')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('radio', { name: 'Mari' }))
-    expect(await screen.findByText('Damn')).toBeInTheDocument()
-    expect(screen.getByText('Etched')).toBeInTheDocument()
+    // Primero la carpeta: la carta en su bolsillo, con su acabado y su valor debajo.
+    expect(await screen.findByRole('img', { name: 'Damn' })).toBeInTheDocument()
+    expect(screen.getByText('etched')).toBeInTheDocument()
+    expect(screen.getByText('Página 1 de 1')).toBeInTheDocument()
     expect(screen.getAllByText('$3.791').length).toBeGreaterThan(0)
+
+    // Y la tabla, que se recuerda para la próxima visita.
+    fireEvent.click(screen.getByRole('radio', { name: 'Tabla' }))
+    expect(screen.getByText('Damn')).toBeInTheDocument()
+    expect(screen.getByText('Etched')).toBeInTheDocument()
+    expect(localStorage.getItem('coleccion.vista')).toBe('tabla')
   })
 
   it('importa en dos pasos: la vista previa no guarda y después se guarda', async () => {
@@ -135,6 +143,7 @@ describe('Colección', () => {
                    set_nombre: 'Ultimate Masters', numero: '236', acabado: 'nonfoil', mazos: ['jin irl', "k'rrik irl", 'zhulodok irl'] }
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(datos({ copias: [tomb] })), { status: 200 })))
     renderizar(<Coleccion />)
+    fireEvent.click(await screen.findByRole('radio', { name: 'Tabla' }))
     const donde = await screen.findByText('se mueve entre 3 mazos')
     expect(donde).toHaveAttribute('title', "jin irl, k'rrik irl, zhulodok irl")
     expect(screen.getAllByText('Ancient Tomb')).toHaveLength(1)

@@ -194,6 +194,12 @@ paths:
 
 ## Deuda conocida (actualizar al resolverla)
 
+* **"En su mínimo de 30 días" tiene dos umbrales**: el front usa 0,5% (`enSuMinimo` en
+  `TablaCarrito.tsx`: la insignia "mínimo" y el foil de Comprar) y las alertas 2%
+  (`MARGEN_MINIMO` en `src/alertas.py`). Una alerta puede decir "en su mínimo" de una carta que
+  en Comprar no brilla. Lo correcto (Reglas #4) es que el servidor mande `en_minimo` con un solo
+  umbral; lo encontró `revisor-reglas` el 2026-11-16.
+
 * El **ganador local se elige por precio y preferencia de compra, no por Dólar Efectivo**
   (Reglas de Negocio #4). Sigue sin ser el de mejor indicador: una copia LP más barata puede
   tener peor Dólar Efectivo que la NM de al lado y ganar igual, porque es la que se compra.

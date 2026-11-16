@@ -88,7 +88,7 @@ export function Mejores({ cartas, alElegir, carrusel = false }: {
             <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-1.5 text-xs font-semibold text-white">#{i + 1}</span>
             {foil && (
               <span className="absolute right-2 bottom-2 rounded-md bg-black/60 px-1.5 text-xs font-medium text-white"
-                    title="El precio de hoy es el más bajo de los últimos 30 días">mínimo 30 días</span>
+                    title="El precio de hoy es el más bajo de los últimos 30 días">{carrusel ? 'mínimo' : 'mínimo 30 días'}</span>
             )}
           </div>
           <div className="space-y-0.5 p-3">

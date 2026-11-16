@@ -30,12 +30,15 @@ export interface MarcaWhatsapp {
   ahorro: number | null
 }
 
-/** "WhatsApp $X": la carta también está en venta en un grupo, en verde si sale más barata. */
-/** El precio de hoy es el mínimo de los últimos 30 días (con medio punto de holgura por redondeo). */
+/**
+ * El precio de hoy es el mínimo de los últimos 30 días (con medio punto de holgura por redondeo).
+ * Las alertas usan otro margen (`MARGEN_MINIMO` de `src/alertas.py`): deuda en `dolar-efectivo.md`.
+ */
 export function enSuMinimo(vsMinimo: number | null): boolean {
   return vsMinimo !== null && vsMinimo <= 0.005
 }
 
+/** "WhatsApp $X": la carta también está en venta en un grupo, en verde si sale más barata. */
 export function InsigniaWhatsapp({ marca }: { marca: MarcaWhatsapp | undefined }) {
   if (!marca) return null
   const masBarata = (marca.ahorro ?? 0) > 0

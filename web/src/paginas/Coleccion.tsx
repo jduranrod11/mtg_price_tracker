@@ -11,6 +11,7 @@ import {
   useQuitarSuelta,
 } from '../api/consultas'
 import type { CopiaColeccion, ListaColeccion, ResultadoImportacion } from '../api/tipos'
+import { Carpeta } from '../componentes/Carpeta'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { clp, entero, hace, usd } from '../lib/formato'
 import { Kpi } from './Comprar'
@@ -302,7 +303,19 @@ function Donde({ copia }: { copia: CopiaColeccion }) {
   )
 }
 
+type Vista = 'carpeta' | 'tabla'
+
+/** La vista elegida se recuerda en el navegador (no es configuración del sistema). */
+function vistaGuardada(): Vista {
+  try { return localStorage.getItem('coleccion.vista') === 'tabla' ? 'tabla' : 'carpeta' } catch { return 'carpeta' }
+}
+
 function TablaCopias({ copias }: { copias: CopiaColeccion[] }) {
+  const [vista, setVista] = useState<Vista>(vistaGuardada)
+  const cambiarVista = (v: Vista) => {
+    setVista(v)
+    try { localStorage.setItem('coleccion.vista', v) } catch { /* sin almacenamiento: no se recuerda */ }
+  }
   const [busqueda, setBusqueda] = useState('')
   const [visibles, setVisibles] = useState(POR_PAGINA)
   const diferida = useDeferredValue(busqueda)
@@ -313,12 +326,20 @@ function TablaCopias({ copias }: { copias: CopiaColeccion[] }) {
 
   return (
     <div className="space-y-2">
-      <label className="relative block max-w-sm">
-        <Search className="absolute top-2.5 left-2.5 size-4 text-tenue" />
-        <input value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setVisibles(POR_PAGINA) }}
-               placeholder="Buscar una carta" aria-label="Buscar una carta"
-               className="h-9 w-full rounded-lg border border-borde bg-superficie pr-2 pl-8 text-sm" />
-      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="relative block w-full max-w-sm">
+          <Search className="absolute top-2.5 left-2.5 size-4 text-tenue" />
+          <input value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setVisibles(POR_PAGINA) }}
+                 placeholder="Buscar una carta" aria-label="Buscar una carta"
+                 className="h-9 w-full rounded-lg border border-borde bg-superficie pr-2 pl-8 text-sm" />
+        </label>
+        <Segmentado etiqueta="Ver la colección como" valor={vista} alCambiar={cambiarVista}
+                    opciones={[{ valor: 'carpeta', etiqueta: 'Carpeta' }, { valor: 'tabla', etiqueta: 'Tabla' }]} />
+      </div>
+      {vista === 'carpeta' ? (
+        filtradas.length ? <Carpeta copias={filtradas} />
+          : <p className="py-8 text-center text-sm text-suave">Ninguna carta se llama así.</p>
+      ) : (<>
       <div className="overflow-x-auto rounded-xl border border-borde">
         <table className="w-full text-sm">
           <thead className="bg-superficie-2 text-left text-xs text-tenue">
@@ -360,6 +381,7 @@ function TablaCopias({ copias }: { copias: CopiaColeccion[] }) {
           Ver {entero(Math.min(POR_PAGINA, filtradas.length - visibles))} más de {entero(filtradas.length)}
         </Boton>
       )}
+      </>)}
     </div>
   )
 }
