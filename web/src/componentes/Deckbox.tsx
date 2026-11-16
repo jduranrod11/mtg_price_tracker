@@ -1,7 +1,9 @@
-// Un mazo de la lista como su deckbox, en 3D isométrico (seis caras con CSS): el comandante de
-// frente tras una ventana de acrílico (una sola imagen, la de su impresión), la caja en los
-// colores de su identidad y, por el costado, la pila de cartas que ya tiene. Al pasar el
-// puntero la caja gira hacia uno y la tapa se levanta. Sin lista, la caja vacía.
+// Un mazo de la lista como su deckbox, en 3D (caras con CSS), como las cajas de Commander reales:
+// casi cúbica, con el comandante tras una ventana de acrílico en el frente, que **mira hacia el
+// nombre** (a la derecha), la caja en los colores de su identidad y, por la ventana del costado,
+// la pila de cartas que ya tiene (de atrás hacia adelante). La tapa es abatible, con la bisagra
+// en el borde trasero de arriba: al pasar el puntero se levanta hacia atrás, deja ver su forro
+// y, adentro, el mazo enfundado. Sin lista, la caja vacía.
 
 import type { CSSProperties } from 'react'
 
@@ -25,25 +27,41 @@ export function Deckbox({ mazo }: { mazo: ResumenMazo }) {
   const comandante = mazo.comandantes[0]
   if (fraccion === null || !comandante) {
     // Sin lista (o sin comandante): la caja vacía, solo el contorno.
-    return <div aria-hidden className="deckbox-vacio h-36 w-28 shrink-0 rounded-md" />
+    return <div aria-hidden className="deckbox-vacio h-40 w-36 shrink-0 rounded-md" />
   }
   const colores = (mazo.identidad || 'C').split('').map((c) => COLOR_CAJA[c] ?? COLOR_CAJA.C)
   const tinte = colores.length === 1 ? `${colores[0]}, ${colores[0]}` : colores.join(', ')
   const estilo = { '--caja': `linear-gradient(135deg, ${tinte})`, '--lleno': fraccion } as CSSProperties
   return (
-    <div aria-hidden className="deckbox-escena h-36 w-28 shrink-0" style={estilo}>
+    <div aria-hidden className="deckbox-escena h-40 w-36 shrink-0" style={estilo}>
       <div className="deckbox-3d">
-        <div className="cara-caja frente">
-          {/* 'normal' y no 'small': la cara mide 88 px, 176 reales en pantallas densas (small trae 146). */}
+        {/* El cuerpo: de la línea de la tapa hacia abajo. */}
+        <div className="cara-caja cuerpo frente">
+          {/* 'normal' y no 'small': la ventana mide ~84 px, 168 reales en pantallas densas (small trae 146). */}
           <img src={urlImagen(comandante, mazo.imagen_comandante?.edicion, 'normal', mazo.imagen_comandante)} alt=""
-               loading="lazy" className="absolute inset-[5px] h-[calc(100%-10px)] w-[calc(100%-10px)] rounded-[5%] object-cover" />
+               loading="lazy" className="absolute inset-[5px] h-[calc(100%-10px)] w-[calc(100%-10px)] rounded-[5%] object-cover object-top" />
           <span className="acrilico" />
         </div>
-        <div className="cara-caja atras" />
-        <div className="cara-caja derecha"><span className="ventana"><span className="pila" /></span></div>
-        <div className="cara-caja izquierda" />
-        <div className="cara-caja tapa" />
+        {/* La pared de atrás llega hasta arriba: ahí va la bisagra de la tapa. */}
+        <div className="cara-caja atras-entera" />
+        <div className="cara-caja cuerpo izquierda"><span className="ventana"><span className="pila" /></span></div>
+        <div className="cara-caja cuerpo derecha" />
         <div className="cara-caja base" />
+        {/* El forro de adentro: se ve por arriba con la tapa abierta (las caras ocultan su reverso). */}
+        <div className="forro pared-atras" />
+        <div className="forro pared-izquierda" />
+        <div className="forro pared-derecha" />
+        <div className="interior" />
+        {/* La tapa abatible (techo, solapa delantera y solapas laterales): gira sobre el borde de
+            arriba de la pared trasera. */}
+        <div className="tapa-3d">
+          <div className="cara-caja tapa frente" />
+          <div className="cara-caja tapa izquierda" />
+          <div className="cara-caja tapa derecha" />
+          <div className="cara-caja tapa arriba" />
+          <div className="forro arriba" />
+          <div className="forro frente" />
+        </div>
       </div>
     </div>
   )
