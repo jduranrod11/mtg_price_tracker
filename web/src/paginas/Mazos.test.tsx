@@ -44,21 +44,37 @@ const DETALLE: DetalleMazo = {
 }
 
 // Lo que dio el análisis del mazo real "atraxa irl" el 2026-11-15 (recortado).
+// Lo que dio el análisis del mazo real "atraxa irl" el 2026-11-15 (recortado): bracket 3
+// propio y de Commander Salt, y su comparación con los 2.535 Atraxa de bracket 3.
 const ANALISIS: AnalisisMazo = {
-  roles: [
-    { clave: 'ramp', nombre: 'Ramp', cuenta: 17, objetivo: 10, rango: '8–12', estado: 'alto', cartas: ['Arcane Signet', 'Sol Ring'] },
-    { clave: 'barridas', nombre: 'Barridas', cuenta: 4, objetivo: 6, rango: '3–9', estado: 'ok', cartas: ['Farewell'] },
-  ],
+  roles: [],
+  plantilla: {
+    fuente: 'commander_salt', detalle: "2.535 mazos de Atraxa, Praetors' Voice en bracket 3",
+    filas: [
+      { clave: 'ramp', nombre: 'Ramp', cuenta: 13, objetivo: 12.2, rango: '9–15', estado: 'ok', cartas: ['Arcane Signet', 'Sol Ring'] },
+      { clave: 'spotRemoval', nombre: 'Removal puntual', cuenta: 12, objetivo: 8.2, rango: '6–10', estado: 'alto', cartas: ['Damn'] },
+    ],
+  },
   tierras: { cuenta: 38, rango: '36–38' },
-  curva: { barras: [0, 9, 18, 16, 15, 1, 1, 1].map((cartas, valor) => ({ valor, cartas })), promedio: 2.76, tierras: 38 },
+  curva: {
+    barras: [0, 9, 18, 16, 15, 1, 1, 1].map((cartas, valor) => ({ valor, cartas })), promedio: 2.76, tierras: 38,
+    cartas: [
+      { nombre: 'Sol Ring', cantidad: 1, valor: 1, colores: '', tipo: 'Artefacto', permanente: true, comandante: false },
+      { nombre: 'Dramatic Reversal', cantidad: 1, valor: 2, colores: 'U', tipo: 'Instantáneo', permanente: false, comandante: false },
+      { nombre: 'Isochron Scepter', cantidad: 1, valor: 2, colores: '', tipo: 'Artefacto', permanente: true, comandante: false },
+      { nombre: 'Kitchen Finks', cantidad: 1, valor: 3, colores: 'WG', tipo: 'Criatura', permanente: true, comandante: false },
+      { nombre: "Atraxa, Praetors' Voice", cantidad: 1, valor: 4, colores: 'WUBG', tipo: 'Criatura', permanente: true, comandante: true },
+    ],
+  },
   colores: [{ color: 'W', simbolos: 20, porcentaje: 22, fuentes: 32 }, { color: 'U', simbolos: 36, porcentaje: 40, fuentes: 34 }],
   bracket: {
-    bracket: 4, nombre: 'Optimized', version: '2026-02-09', combos_revisados: true, nota: 'El 1 y el 5 dependen de la intención.',
+    bracket: 3, nombre: 'Upgraded', version: '2026-02-09', combos_revisados: true, nota: 'El 1 y el 5 dependen de la intención.',
     razones: [
-      { bracket: 3, motivo: '3 Game Changers (Fierce Guardianship, Narset, Parter of Veils, The One Ring): el 3 admite hasta 3.' },
-      { bracket: 4, motivo: 'Combo de dos cartas temprano (Dramatic Reversal + Isochron Scepter): las piezas suman 5 de maná o menos.' },
+      { bracket: 3, motivo: '3 Game Changers (Fierce Guardianship, Narset, Parter of Veils, The One Ring). Máximo por bracket: 3: 3.' },
+      { bracket: 3, motivo: 'Combos de dos cartas (Dramatic Reversal + Isochron Scepter): en el 3% de las partidas simuladas tiene uno armado y lanzable al turno 6 (2% al 4), no es consistente (umbral: 25%). El 3 los admite.' },
     ],
     game_changers: ['Fierce Guardianship', 'Narset, Parter of Veils', 'The One Ring'],
+    consistencia: { 4: 0.02, 6: 0.03 },
   },
   identidad: 'WUBG',
   sin_catalogo: [],
@@ -66,7 +82,13 @@ const ANALISIS: AnalisisMazo = {
     spellbook: { etiqueta: 'S', nombre: 'Spicy', game_changers: ['Fierce Guardianship', 'Narset, Parter of Veils', 'The One Ring'],
                  tierras_masivas: [], turnos_extra: [], combos: 4 },
     moxfield: { estimado: 3, declarado: 3, url: 'https://moxfield.com/decks/nqahAZ-ED3KYHIZEf_azhQ' },
-    commander_salt: { url: 'https://commandersalt.com' },
+    commander_salt: {
+      bracket: 3, bracket_continuo: 3.4363, poder: 6.2, salt: 167.8, arquetipo: 'Control / Combo', categoria: 'CASUAL/UPGRADED',
+      resena: '6.2 power — upgraded-casual range.', criterios: { twoCardCombos: false, gameChangers: true },
+      razones: [{ id: 'comboRedundancy', titulo: 'Redundant combo lines', por_que: 'With 3 independent combo lines...', sentido: 'up' }],
+      subirlo: [{ id: 'addTutors', titulo: 'Add tutors', por_que: 'Tutor support is currently light...', sentido: null }],
+      bajarlo: [], combos: 4, enlace: 'https://commandersalt.com/details/deck/734026566fb06967a8db122ec53039a7',
+    },
   },
   combos: [{ cartas: ['Dramatic Reversal', 'Isochron Scepter'], produce: ['Infinite storm count'], dos_cartas: true, relevante: true,
              enlace: 'https://commanderspellbook.com/combo/4821-5261/' }],
@@ -175,15 +197,34 @@ describe('Mazos', () => {
   it('el bracket muestra cada fuente con sus razones, aunque no coincidan', async () => {
     servidor()
     enMazo()
-    expect(await screen.findByText('Optimized')).toBeInTheDocument()
-    expect(screen.getByText(/Dramatic Reversal \+ Isochron Scepter\): las piezas suman/)).toBeInTheDocument()
+    expect(await screen.findByText('Upgraded')).toBeInTheDocument()
+    expect(screen.getByText(/en el 3% de las partidas simuladas/)).toBeInTheDocument()
     expect(screen.getByText('Spicy')).toBeInTheDocument()
     expect(screen.getByText('El dueño lo declaró 3.')).toBeInTheDocument()
-    expect(screen.getByText('Sin API pública: ábrelo en su sitio.')).toBeInTheDocument()
-    // Y el análisis: roles contra la plantilla y los combos con su enlace.
+    expect(screen.getByText(/3,44 en su escala continua · poder 6,2 de 10 · Control \/ Combo/)).toBeInTheDocument()
+    expect(screen.getByText('Add tutors:')).toBeInTheDocument()
+    // Los roles contra los Atraxa de su bracket, y los combos con qué tan seguido se arman.
+    expect(screen.getByText(/2.535 mazos de Atraxa/)).toBeInTheDocument()
     expect(screen.getByText('alto')).toBeInTheDocument()
-    expect(screen.getByText('Dramatic Reversal + Isochron Scepter')).toBeInTheDocument()
+    expect(screen.getByText(/al turno 6 en el 3%/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Ramp' }))
     expect(screen.getByText('Arcane Signet, Sol Ring')).toBeInTheDocument()
+  })
+
+  it('la curva se separa por color, tipo o permanentes y muestra las cartas de cada segmento', async () => {
+    servidor()
+    enMazo()
+    await screen.findByText('Upgraded')
+    // Por color: Sol Ring e Isochron son incoloros, Kitchen Finks y Atraxa multicolores.
+    fireEvent.mouseEnter(screen.getByRole('button', { name: '2 · Incoloro: 1' }))
+    expect(screen.getByText('Isochron Scepter')).toBeInTheDocument()
+    fireEvent.mouseEnter(screen.getByRole('button', { name: '4 · Multicolor: 1' }))
+    expect(screen.getByText("Atraxa, Praetors' Voice (comandante)")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Permanentes' }))
+    expect(screen.getByRole('button', { name: '2 · No permanentes: 1' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Tipo' }))
+    expect(screen.getByRole('button', { name: '3 · Criatura: 1' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver tabla' }))
+    expect(screen.getByRole('columnheader', { name: 'Artefacto' })).toBeInTheDocument()
   })
 })

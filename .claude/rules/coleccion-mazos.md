@@ -26,11 +26,6 @@ paths:
   - "tests/test_api_mazos.py"
   - "tests/test_mazos_compartidos.py"
   - "web/src/componentes/Mana.tsx"
-  - "src/analytics/analisis_mazo.py"
-  - "src/analytics/brackets.py"
-  - "src/spellbook.py"
-  - "web/src/componentes/AnalisisMazo.tsx"
-  - "tests/test_analisis_mazo.py"
 ---
 
 # Colección, mazos y constructor de Commander: el plan
@@ -89,7 +84,7 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
 | F1 | Catálogo local de Scryfall | **Hecha** (2026-11-15, ver *F1 hecha*) |
 | F2 | Colección de verdad + importar ManaBox | **F2a hecha** (2026-11-15: copias, importador, Pepe y Mari); **F2b hecha** (2026-11-15: página *Colección*, valor en CLP) |
 | F3 | Mazos completos (100 cartas, comandante, costo de completar) | **Hecha** (2026-11-15, ver *F3 hecha*) |
-| F4 | Análisis de mazo y bracket con varias fuentes | **Hecha** (2026-11-15, ver *F4 hecha*) |
+| F4 | Análisis de mazo y bracket con varias fuentes | **Hecha** (2026-11-15; detalle en `analisis-mazos.md`) |
 | F5 | Constructor (optimización con restricciones) | Pendiente |
 | F6 | Escáner propio | Baja prioridad: ManaBox cumple |
 
@@ -340,7 +335,7 @@ El usuario armó sus 7 mazos reales ("atraxa irl", "jin irl"...) y pidió tres c
 |---|---|---|
 | Scryfall (archivos *Oracle Cards*, *Default Cards* y *Oracle Tags*; `/cards/collection` para lo que falte) | Catálogo, impresiones, roles, Game Changer | Archivos masivos una vez al día (F1); `requests` fuera de la extracción (como `identidad_tokens.py`) |
 | Commander Spellbook (`find-my-combos`, `estimate-bracket`) | Combos de dos cartas y un bracket externo | API abierta |
-| Commander Salt y otros estimadores | Columna de brackets externos | A investigar en F4: si tienen API y en qué condiciones |
+| Commander Salt y otros estimadores | Columna de brackets, razones y roles por comandante | Ver `analisis-mazos.md` (estado del arte del 2026-11-15) |
 | ManaBox | Escanear la colección | CSV exportado por el usuario |
 | Moxfield / Archidekt | Mazos ya armados | El importador que existe (`src/mazos.py`) |
 | Tracker (`fact_precios`, Dólar Efectivo, optimizador) | Costo en CLP de lo que falta | Interno |
@@ -355,59 +350,6 @@ acá y se pasan a `agentes.md` cuando se hacen.
   `integrar-worktree` (con la suite dos veces, para las intermitentes) y `fixture-real`.
 * Pendientes: ninguna por ahora. Lo que aparezca en la F2 se anota acá.
 
-## F4 hecha: análisis del mazo y bracket según cada fuente (2026-11-15)
-
-`GET /api/mazos/{id}/analisis` (aparte del detalle, porque consulta Spellbook): la columna
-*Bracket* de la vista del mazo y, debajo, la sección *Análisis*.
-
-* **Bracket propio con sus razones** (`estimar_bracket`): el bracket más bajo cuyas reglas
-  cumple la lista, **criterio por criterio contra los datos** de la versión
-  (`src/analytics/brackets.py`, `2026-02-09`): Game Changers (0 / 0 / hasta 3 / libre),
-  destrucción masiva de tierras (desde el 4), turnos extra (sueltos en el 2-3, encadenados
-  desde el 4) y combos de dos cartas (ninguno hasta el 2, no tempranos en el 3). Las razones
-  también salen de los datos: una versión nueva cambia el estimado sin tocar el código (hay
-  una prueba). La primera versión tenía los saltos escritos en el código (lo encontró
-  `revisor-reglas`). La lista de Game Changers es el campo de Scryfall del catálogo. El 1 y el 5
-  los distingue la intención (`por_intencion`): no se eligen, y la nota dice si la lista
-  también cumple el 1. Heurísticas propias, declaradas en `brackets.py`: **3 o más cartas de
-  turno extra** se asumen encadenadas; un combo es **temprano si ninguna pieza cuesta más de
-  5** (el maná se renueva cada turno: la primera versión sumaba las piezas y dejaba Basalt
-  Monolith + Forsaken Monument como "no temprano"); una pieza sin catálogo se asume temprana y
-  la razón lo dice; y "de dos cartas" incluye lo que Spellbook marca `arguablyTwoCard`.
-* **Las otras fuentes, al lado y sin traducir**:
-  * **Moxfield**: `autoBracket` (su estimado) y `bracket` (el que declaró el dueño), que ya
-    venían en la respuesta que baja el importador; se guardan en `dim_mazo` (migración
-    `f7c3d9e2b518`) y aparecen al volver a importar.
-  * **Commander Spellbook** (`src/spellbook.py`): `POST /estimate-bracket`, abierta y sin
-    clave. Su `bracketTag` es una **escala propia** (Exhibition, Core, Oddball, Powerful,
-    Spicy, Ruthless) y se muestra así; sus combos (con `definitelyTwoCard` /
-    `arguablyTwoCard`) alimentan el estimado propio. Respuesta de ~100 KB en ~1,5 s: se
-    guarda resumida en `cache_spellbook.json` una semana, por el contenido exacto del mazo;
-    sin red devuelve la última, y si nunca respondió el estimado lo dice. Cuenta como "de dos
-    cartas" un combo de tres si una es el comandante: la razón lo nombra.
-  * **Commander Salt no tiene API pública** (revisado el 2026-11-15): solo el enlace.
-* **Medido con los 7 mazos reales**: propio / Moxfield / Spellbook. atraxa irl 4 / 3 /
-  Spicy (Dramatic Reversal + Isochron Scepter y Teferi + The Chain Veil: tempranos); jin irl
-  3 / 3 / Powerful; k'rrik irl 3 / 3 / Spicy; multiverse reforged y odds and ends 2 / 2 /
-  Exhibition; sheoldred irl 3 / 3 / Spicy; zhulodok irl 4 / 3 / Ruthless (Basalt Monolith +
-  Forsaken Monument). En k'rrik y sheoldred los combos tienen una pieza de más de 5 (Peer
-  into the Abyss, Vilis): el 3 los admite.
-* **Roles** (`roles`): las etiquetas `otag:` de Scryfall **con sus ancestros**
-  (`etiquetas_con_ancestros`: `mana-rock` baja de `mana-producer` y de `ramp`, `sweeper` de
-  `removal`), contra la plantilla de The Command Zone (2023): ramp 10, robo 12, removal
-  puntual y counters 12, barridas 6, tierras 36-38. Tutores, protección y recursión se
-  muestran sin objetivo. **Ramp son las hijas de `ramp` salvo `ritual` y `combat-ramp`**: la
-  etiqueta madre metía Dark Ritual y Mana Drain (rituales) y le subía el ramp a todos los
-  mazos (jin irl 15 → 11, k'rrik irl 18 → 12).
-* **Curva** (sin tierras, 7+ juntas) y **colores**: lo que piden los costes (un híbrido pide
-  medio de cada uno; de una carta de dos caras o con aventura, la cara de adelante) contra las
-  fuentes: tierras (también la cara de tierra de una de dos caras) y ramp que producen ese
-  color, dentro de la identidad. Lo que busca una tierra da los colores de lo que busca:
-  "basic land" es cualquiera, "an Island or Swamp" son U y B (Polluted Delta daba los cuatro
-  colores porque "Island" contiene "land"; lo encontró `revisor-reglas`), y vale también para
-  Cultivate o Farseek. Sin comandante no se sabe la identidad y lo dice; uno incoloro no tiene
-  requisitos.
-
 ## Deuda conocida
 
 * **Archidekt no trae la impresión** de cada carta al importar (solo Moxfield y el texto con
@@ -420,12 +362,6 @@ acá y se pasan a `agentes.md` cuando se hacen.
   cotizan (son las que el usuario marcó antes de tener colección, ver F2a).
 * **Borrar un mazo armado deja su lista** en la colección (las cartas siguen siendo suyas):
   se saca desde *Colección* si hace falta.
-* **F4**: las heurísticas de "temprano" (ninguna pieza de más de 5) y "encadenar" (3 cartas
-  de turno extra) no están validadas contra más mazos, y el campo `speed` de Spellbook podría
-  reemplazar la primera cuando se sepa qué mide. La plantilla de roles no se edita desde la
-  app. `land-ramp` trae removal que le da la tierra al rival (Path to Exile) y *Robo* hereda
-  `cantrip`, `loot`, `rummage` y `sift`. Commander Salt, sin fuente. No se pudo confirmar
-  que no haya una actualización oficial de los brackets después del 2026-02-09.
 * **Lo editado se pierde al reimportar** si la carta vuelve en más de una fila de la misma
   sección (una línea repetida al pegar), sin aviso; y `editada` no se puede deshacer: si
   después se arregla la impresión en Moxfield, la reimportación la sigue ignorando.
@@ -454,9 +390,5 @@ acá y se pasan a `agentes.md` cuando se hacen.
 | `src/api/rutas/mazos.py` | F3: la API de los mazos (lista, detalle, armar, volver a importar, corregir una carta) |
 | `web/src/paginas/Mazos.tsx` | F3: la página *Mazos* y la vista de un mazo |
 | `web/src/componentes/Mana.tsx`, `web/src/assets/mana/` | Los símbolos de maná y la identidad de color |
-| `src/analytics/analisis_mazo.py`, `src/analytics/brackets.py` | F4: roles, curva, colores y bracket estimado; las reglas del bracket como datos versionados |
-| `src/spellbook.py` | F4: Commander Spellbook (combos y su escala), con caché |
-| `web/src/componentes/AnalisisMazo.tsx` | F4: la columna *Bracket* y la sección *Análisis* |
-| `tests/test_analisis_mazo.py`, `tests/fixtures/spellbook/` | F4: con las cartas reales del catálogo y la respuesta real de Spellbook para "atraxa irl" |
 | `tests/test_mazos_compartidos.py` | Copias compartidas entre mazos y corregir una carta, con las copias reales del usuario |
 | `tests/test_mazo_armado.py`, `tests/fixtures/moxfield/`, `tests/test_costo_mazo.py`, `tests/test_api_mazos.py`, `web/src/paginas/Mazos.test.tsx` | F3: con el mazo real de Moxfield y sus líneas de Scryfall |

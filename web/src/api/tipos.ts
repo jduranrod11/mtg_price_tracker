@@ -713,10 +713,31 @@ export interface RolMazo {
   cartas: string[]
 }
 
+export interface CartaCurva {
+  nombre: string
+  cantidad: number
+  /** Valor de maná, con 7 o más juntos en el 7. */
+  valor: number
+  /** Los colores de la carta en WUBRG; "" es incolora. */
+  colores: string
+  tipo: string
+  permanente: boolean
+  comandante: boolean
+}
+
+export interface TextoSalt {
+  id: string | null
+  titulo: string | null
+  por_que: string | null
+  sentido: string | null
+}
+
 export interface AnalisisMazo {
   roles: RolMazo[]
   tierras: { cuenta: number; rango: string }
-  curva: { barras: { valor: number; cartas: number }[]; promedio: number; tierras: number }
+  curva: { barras: { valor: number; cartas: number }[]; promedio: number; tierras: number; cartas: CartaCurva[] }
+  /** Contra qué se comparan los roles: los mazos del mismo comandante en su bracket (Commander Salt) o la plantilla. */
+  plantilla: { fuente: 'commander_salt' | 'command_zone'; detalle: string; filas: RolMazo[] }
   colores: { color: string; simbolos: number; porcentaje: number; fuentes: number }[]
   bracket: {
     bracket: number
@@ -726,6 +747,8 @@ export interface AnalisisMazo {
     razones: { bracket: number; motivo: string }[]
     nota: string | null
     game_changers: string[]
+    /** Probabilidad de tener un combo de dos cartas armado al turno 4 y al 6 (simulación). */
+    consistencia: Record<string, number>
   }
   /** null: el mazo no tiene comandante y no se sabe su identidad. */
   identidad: string | null
@@ -741,7 +764,22 @@ export interface AnalisisMazo {
       combos: number
     }
     moxfield: { estimado: number | null; declarado: number | null; url: string | null }
-    commander_salt: { url: string }
+    /** null: el mazo no tiene URL de Moxfield o Archidekt, o Commander Salt no respondió. */
+    commander_salt: null | {
+      bracket: number | null
+      bracket_continuo: number | null
+      poder: number | null
+      salt: number | null
+      arquetipo: string | null
+      categoria: string | null
+      resena: string | null
+      criterios: Record<string, boolean>
+      razones: TextoSalt[]
+      subirlo: TextoSalt[]
+      bajarlo: TextoSalt[]
+      combos: number
+      enlace: string | null
+    }
   }
   combos: { cartas: string[]; produce: string[]; dos_cartas: boolean; relevante: boolean; enlace: string | null }[]
 }

@@ -1,18 +1,22 @@
 // El análisis de un mazo (F4 de `.claude/rules/coleccion-mazos.md`): la columna del bracket
 // con cada fuente y sus razones (el desacuerdo entre fuentes es parte del valor: los brackets
-// son una conversación) y, abajo, roles contra la plantilla, curva, colores y combos.
-// El cálculo vive en `src/analytics/analisis_mazo.py`; acá solo se muestra.
+// son una conversación) y, abajo, roles contra los mazos del mismo comandante, curva,
+// colores y combos. El cálculo vive en `src/analytics/`; acá solo se muestra.
 
 import { ExternalLink, Shield } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
-import type { AnalisisMazo as Analisis, RolMazo } from '../api/tipos'
+import type { AnalisisMazo as Analisis, CartaCurva, RolMazo, TextoSalt } from '../api/tipos'
 import { SimboloMana } from './Mana'
-import { Aviso, Cargando, Insignia, Tarjeta } from './ui/base'
+import { Aviso, Cargando, Insignia, Segmentado, Tarjeta } from './ui/base'
 
 const TONO_ESTADO: Record<string, 'bueno' | 'medio' | 'malo'> = { ok: 'bueno', bajo: 'medio', alto: 'medio' }
+const porcentaje = (p: number | undefined): string => `${Math.round((p ?? 0) * 100)}%`
+const decimal = (n: number | null, digitos = 1): string => (n === null ? '—' : n.toFixed(digitos).replace('.', ','))
 
-function Fuente({ titulo, valor, detalle, enlace }: { titulo: string; valor: string; detalle?: string; enlace?: string | null }) {
+function Fuente({ titulo, valor, detalle, enlace, children }: {
+  titulo: string; valor: string; detalle?: string; enlace?: string | null; children?: React.ReactNode
+}) {
   return (
     <div className="border-t border-borde pt-2">
       <div className="flex items-baseline justify-between gap-2">
@@ -23,6 +27,7 @@ function Fuente({ titulo, valor, detalle, enlace }: { titulo: string; valor: str
         <span className="font-medium">{valor}</span>
       </div>
       {detalle && <p className="text-xs text-tenue">{detalle}</p>}
+      {children}
     </div>
   )
 }
@@ -31,10 +36,22 @@ export function ColumnaBracket({ analisis, cargando, error }: { analisis?: Anali
   return (
     <Tarjeta className="space-y-3 p-4">
       <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> Bracket</h2>
-      {cargando && <Cargando texto="Consultando Commander Spellbook…" />}
+      {cargando && <Cargando texto="Consultando Commander Spellbook y Commander Salt…" />}
       {error && <p className="text-sm text-malo">{error.message}</p>}
       {analisis && <Fuentes analisis={analisis} />}
     </Tarjeta>
+  )
+}
+
+function ListaSalt({ titulo, textos }: { titulo: string; textos: TextoSalt[] }) {
+  if (textos.length === 0) return null
+  return (
+    <div className="mt-1">
+      <p className="text-xs font-medium text-suave">{titulo}</p>
+      <ul className="list-disc space-y-0.5 pl-4 text-xs text-tenue">
+        {textos.map((t) => <li key={t.id ?? t.titulo}><span className="text-suave">{t.titulo}:</span> {t.por_que}</li>)}
+      </ul>
+    </div>
   )
 }
 
@@ -42,6 +59,7 @@ function Fuentes({ analisis }: { analisis: Analisis }) {
   const { bracket, fuentes } = analisis
   const sb = fuentes.spellbook
   const mx = fuentes.moxfield
+  const cs = fuentes.commander_salt
   return (
     <div className="space-y-2">
       <div>
@@ -55,6 +73,21 @@ function Fuentes({ analisis }: { analisis: Analisis }) {
         {bracket.nota && <p className="mt-1 text-xs text-tenue">{bracket.nota}</p>}
         <p className="mt-1 text-xs text-tenue">Reglas de Wizards, versión {bracket.version}.</p>
       </div>
+      <Fuente titulo="Commander Salt" enlace={cs?.enlace ?? 'https://commandersalt.com'}
+              valor={cs?.bracket ? String(cs.bracket) : '—'}
+              detalle={cs ? `${decimal(cs.bracket_continuo, 2)} en su escala continua · poder ${decimal(cs.poder)} de 10`
+                + (cs.arquetipo ? ` · ${cs.arquetipo}` : '')
+                : 'Solo para mazos de Moxfield o Archidekt (o no respondió).'}>
+        {cs && (cs.razones.length > 0 || cs.subirlo.length > 0 || cs.resena) && (
+          <details className="mt-1">
+            <summary className="cursor-pointer text-xs text-acento">Sus razones</summary>
+            <ListaSalt titulo="Lo que lo sube" textos={cs.razones} />
+            <ListaSalt titulo="Qué lo llevaría más arriba" textos={cs.subirlo} />
+            <ListaSalt titulo="Qué lo bajaría" textos={cs.bajarlo} />
+            {cs.resena && <p className="mt-1 text-xs text-tenue italic">“{cs.resena}”</p>}
+          </details>
+        )}
+      </Fuente>
       <Fuente titulo="Moxfield" enlace={mx.url}
               valor={mx.estimado ? String(mx.estimado) : '—'}
               detalle={!mx.url ? 'Solo para mazos importados de Moxfield.'
@@ -62,7 +95,6 @@ function Fuentes({ analisis }: { analisis: Analisis }) {
                    !mx.estimado && !mx.declarado ? 'Vuelve a importar el mazo para traer su bracket.' : ''].join(' ').trim() || undefined} />
       <Fuente titulo="Commander Spellbook" valor={sb ? sb.nombre : '—'}
               detalle={sb ? `Escala propia. ${sb.combos} combo(s), ${sb.game_changers.length} Game Changer(s).` : 'No respondió.'} />
-      <Fuente titulo="Commander Salt" enlace={fuentes.commander_salt.url} valor="—" detalle="Sin API pública: ábrelo en su sitio." />
     </div>
   )
 }
@@ -79,30 +111,147 @@ function FilaRol({ rol }: { rol: RolMazo }) {
           </button>
         </td>
         <td className="cifra px-3 py-1.5 text-right">{rol.cuenta}</td>
+        <td className="cifra px-3 py-1.5 text-right text-suave">{rol.objetivo === null ? '—' : decimal(rol.objetivo)}</td>
         <td className="px-3 py-1.5 text-suave">{rol.rango ?? '—'}</td>
         <td className="px-3 py-1.5">{rol.estado && <Insignia tono={TONO_ESTADO[rol.estado]}>{rol.estado}</Insignia>}</td>
       </tr>
       {abierto && (
-        <tr><td colSpan={4} className="px-3 pb-2 text-xs text-suave">{rol.cartas.join(', ')}</td></tr>
+        <tr><td colSpan={5} className="px-3 pb-2 text-xs text-suave">{rol.cartas.join(', ')}</td></tr>
       )}
     </>
   )
 }
 
+// --- La curva, separada por color, tipo o permanentes --------------------------------------
+// Colores de la paleta categórica de la app (`--serie-N`, orden fijo validado para daltonismo):
+// cada color de maná va a la ranura de tono más parecido, en el orden de las ranuras para que
+// los vecinos del apilado sigan separados. La identidad la llevan la leyenda (con los
+// símbolos de maná) y el detalle de cada segmento, nunca el color solo.
+
+type Modo = 'total' | 'color' | 'tipo' | 'permanente'
+interface Serie { clave: string; nombre: string; color: string; simbolo?: string }
+
+const SERIES: Record<Exclude<Modo, 'total'>, Serie[]> = {
+  color: [
+    { clave: 'U', nombre: 'Azul', color: 'var(--serie-1)', simbolo: 'U' },
+    { clave: 'R', nombre: 'Rojo', color: 'var(--serie-2)', simbolo: 'R' },
+    { clave: 'G', nombre: 'Verde', color: 'var(--serie-3)', simbolo: 'G' },
+    { clave: 'W', nombre: 'Blanco', color: 'var(--serie-4)', simbolo: 'W' },
+    { clave: 'M', nombre: 'Multicolor', color: 'var(--serie-5)' },
+    { clave: 'B', nombre: 'Negro', color: 'var(--serie-7)', simbolo: 'B' },
+    { clave: 'C', nombre: 'Incoloro', color: 'var(--tenue)', simbolo: 'C' },
+  ],
+  tipo: ['Criatura', 'Planeswalker', 'Batalla', 'Artefacto', 'Encantamiento', 'Instantáneo', 'Conjuro', 'Otro']
+    .map((t, i) => ({ clave: t, nombre: t, color: `var(--serie-${i + 1})` })),
+  permanente: [
+    { clave: 'si', nombre: 'Permanentes', color: 'var(--serie-1)' },
+    { clave: 'no', nombre: 'No permanentes', color: 'var(--serie-2)' },
+  ],
+}
+
+function serieDe(carta: CartaCurva, modo: Exclude<Modo, 'total'>): string {
+  if (modo === 'tipo') return carta.tipo
+  if (modo === 'permanente') return carta.permanente ? 'si' : 'no'
+  if (carta.colores.length === 0) return 'C'
+  return carta.colores.length > 1 ? 'M' : carta.colores
+}
+
+interface Seleccion { valor: number; serie: Serie | null; cartas: CartaCurva[] }
+
 function Curva({ analisis }: { analisis: Analisis }) {
-  const maximo = Math.max(1, ...analisis.curva.barras.map((b) => b.cartas))
+  const [modo, setModo] = useState<Modo>('color')
+  const [seleccion, setSeleccion] = useState<Seleccion | null>(null)
+  const [tabla, setTabla] = useState(false)
+  const series = modo === 'total' ? [{ clave: 'todas', nombre: 'Cartas', color: 'var(--acento)' }] : SERIES[modo]
+  const columnas = useMemo(() => Array.from({ length: 8 }, (_, valor) => {
+    const deEsta = analisis.curva.cartas.filter((c) => c.valor === valor)
+    return {
+      valor,
+      total: deEsta.reduce((s, c) => s + c.cantidad, 0),
+      segmentos: series.map((serie) => {
+        const cartas = modo === 'total' ? deEsta : deEsta.filter((c) => serieDe(c, modo) === serie.clave)
+        return { serie, cartas, cuenta: cartas.reduce((s, c) => s + c.cantidad, 0) }
+      }).filter((s) => s.cuenta > 0),
+    }
+  }), [analisis.curva.cartas, modo, series])
+  const presentes = series.filter((s) => columnas.some((c) => c.segmentos.some((g) => g.serie.clave === s.clave)))
+  const maximo = Math.max(1, ...columnas.map((c) => c.total))
+  const etiqueta = (v: number) => (v === 7 ? '7+' : String(v))
+
   return (
     <div>
-      <p className="mb-2 text-sm text-suave">Curva (sin tierras) · promedio {analisis.curva.promedio.toFixed(2)}</p>
-      <div className="flex h-28 items-end gap-1.5" role="img"
-           aria-label={analisis.curva.barras.map((b) => `${b.valor === 7 ? '7+' : b.valor}: ${b.cartas}`).join(', ')}>
-        {analisis.curva.barras.map((b) => (
-          <div key={b.valor} className="flex flex-1 flex-col items-center gap-1">
-            <span className="text-xs text-tenue">{b.cartas || ''}</span>
-            <div className="w-full rounded-t bg-acento/70" style={{ height: `${(b.cartas / maximo) * 80}px` }} />
-            <span className="text-xs text-suave">{b.valor === 7 ? '7+' : b.valor}</span>
-          </div>
-        ))}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-suave">Curva (sin tierras) · promedio {decimal(analisis.curva.promedio, 2)}</p>
+        <Segmentado etiqueta="Separar la curva por" valor={modo} alCambiar={(m) => { setModo(m); setSeleccion(null) }}
+                    opciones={[{ valor: 'color', etiqueta: 'Color' }, { valor: 'tipo', etiqueta: 'Tipo' },
+                               { valor: 'permanente', etiqueta: 'Permanentes' }, { valor: 'total', etiqueta: 'Total' }]} />
+      </div>
+      {modo !== 'total' && (
+        <ul className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-suave" aria-label="Leyenda">
+          {presentes.map((s) => (
+            <li key={s.clave} className="inline-flex items-center gap-1">
+              <span className="inline-block size-2.5 rounded-sm" style={{ background: s.color }} />
+              {s.simbolo && <SimboloMana color={s.simbolo} tamano="size-3.5" />}
+              {s.nombre}
+            </li>
+          ))}
+        </ul>
+      )}
+      {tabla ? (
+        <table className="w-full text-xs">
+          <thead className="text-left text-tenue">
+            <tr><th className="py-1">Valor de maná</th>{presentes.map((s) => <th key={s.clave} className="py-1 text-right">{s.nombre}</th>)}</tr>
+          </thead>
+          <tbody>
+            {columnas.map((c) => (
+              <tr key={c.valor} className="border-t border-borde">
+                <td className="py-1">{etiqueta(c.valor)}</td>
+                {presentes.map((s) => (
+                  <td key={s.clave} className="cifra py-1 text-right">
+                    {c.segmentos.find((g) => g.serie.clave === s.clave)?.cuenta ?? ''}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <div className="flex h-36 items-end gap-1.5" role="img"
+             aria-label={columnas.map((c) => `${etiqueta(c.valor)}: ${c.total}`).join(', ')}>
+          {columnas.map((c) => (
+            <div key={c.valor} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+              <span className="text-xs text-tenue">{c.total || ''}</span>
+              {/* De arriba hacia abajo: el último segmento queda en la base. 2px de separación entre segmentos. */}
+              <div className="flex w-full flex-col-reverse gap-[2px]" style={{ height: `${(c.total / maximo) * 100}px` }}>
+                {c.segmentos.map((g, i) => (
+                  <button key={g.serie.clave} type="button"
+                          aria-label={`${etiqueta(c.valor)} · ${g.serie.nombre}: ${g.cuenta}`}
+                          onMouseEnter={() => setSeleccion({ valor: c.valor, serie: modo === 'total' ? null : g.serie, cartas: g.cartas })}
+                          onFocus={() => setSeleccion({ valor: c.valor, serie: modo === 'total' ? null : g.serie, cartas: g.cartas })}
+                          onClick={() => setSeleccion({ valor: c.valor, serie: modo === 'total' ? null : g.serie, cartas: g.cartas })}
+                          className={`w-full min-h-[3px] ${i === c.segmentos.length - 1 ? 'rounded-t' : ''}`}
+                          style={{ flexGrow: g.cuenta, flexBasis: 0, background: g.serie.color }} />
+                ))}
+              </div>
+              <span className="text-xs text-suave">{etiqueta(c.valor)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="mt-2 flex items-start justify-between gap-2">
+        <p className="min-h-8 text-xs text-suave" aria-live="polite">
+          {seleccion ? (
+            <>
+              <span className="font-medium text-texto">
+                {etiqueta(seleccion.valor)} de maná{seleccion.serie ? ` · ${seleccion.serie.nombre}` : ''}: {seleccion.cartas.reduce((s, c) => s + c.cantidad, 0)}
+              </span>{' '}
+              {seleccion.cartas.map((c) => c.nombre + (c.comandante ? ' (comandante)' : '')).join(', ')}
+            </>
+          ) : 'Pasa sobre una barra para ver sus cartas.'}
+        </p>
+        <button type="button" className="shrink-0 text-xs text-acento hover:underline" onClick={() => setTabla(!tabla)}>
+          {tabla ? 'Ver gráfico' : 'Ver tabla'}
+        </button>
       </div>
     </div>
   )
@@ -132,6 +281,8 @@ function Colores({ analisis }: { analisis: Analisis }) {
 }
 
 export function AnalisisDelMazo({ analisis }: { analisis: Analisis }) {
+  const { plantilla } = analisis
+  const consistencia = analisis.bracket.consistencia
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-semibold">Análisis</h2>
@@ -143,13 +294,19 @@ export function AnalisisDelMazo({ analisis }: { analisis: Analisis }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Tarjeta className="p-4">
           <p className="mb-2 text-sm text-suave">
-            Roles contra la plantilla (The Command Zone) · tierras {analisis.tierras.cuenta} (plantilla {analisis.tierras.rango})
+            {plantilla.fuente === 'commander_salt'
+              ? <>Contra {plantilla.detalle} <span className="text-tenue">(Commander Salt; sus categorías)</span></>
+              : <>Contra la {plantilla.detalle}</>}
           </p>
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-tenue">
-              <tr><th className="px-3 py-1">Rol</th><th className="px-3 py-1 text-right">Cartas</th><th className="px-3 py-1">Plantilla</th><th className="px-3 py-1" /></tr>
+              <tr>
+                <th className="px-3 py-1">Rol</th><th className="px-3 py-1 text-right">Este mazo</th>
+                <th className="px-3 py-1 text-right">{plantilla.fuente === 'commander_salt' ? 'Promedio' : 'Plantilla'}</th>
+                <th className="px-3 py-1">Rango</th><th className="px-3 py-1" />
+              </tr>
             </thead>
-            <tbody>{analisis.roles.map((r) => <FilaRol key={r.clave} rol={r} />)}</tbody>
+            <tbody>{plantilla.filas.map((r) => <FilaRol key={r.clave} rol={r} />)}</tbody>
           </table>
         </Tarjeta>
         <Tarjeta className="space-y-5 p-4">
@@ -159,7 +316,11 @@ export function AnalisisDelMazo({ analisis }: { analisis: Analisis }) {
       </div>
       {analisis.combos.length > 0 && (
         <Tarjeta className="p-4">
-          <p className="mb-2 text-sm text-suave">Combos según Commander Spellbook</p>
+          <p className="mb-1 text-sm text-suave">Combos según Commander Spellbook</p>
+          <p className="mb-2 text-xs text-tenue">
+            Con lo que el mazo roba y busca, tiene algún combo de dos cartas armado al turno 4 en el {porcentaje(consistencia['4'])} de
+            las partidas simuladas y al turno 6 en el {porcentaje(consistencia['6'])}.
+          </p>
           <ul className="space-y-2 text-sm">
             {analisis.combos.map((c) => (
               <li key={c.cartas.join('+')}>

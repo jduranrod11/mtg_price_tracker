@@ -12,7 +12,8 @@ from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from src import spellbook
+from src import commander_salt, spellbook
+from src.analytics.consistencia import probabilidades
 from src.analytics import analisis_mazo
 from src.analytics.costo_mazo import costo_de_completar
 from src.analytics.valor_coleccion import cargar_indice
@@ -243,6 +244,8 @@ def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
                    if e.seccion in SECCIONES_ARMADAS]
         moxfield = {"estimado": mazo.bracket_moxfield, "declarado": mazo.bracket_declarado,
                     "url": mazo.fuente_url if mazo.fuente_url and "moxfield" in mazo.fuente_url else None}
+        moxfield_o_archidekt = (mazo.fuente_url if mazo.fuente_url
+                                and ("moxfield" in mazo.fuente_url or "archidekt" in mazo.fuente_url) else None)
     if not jugadas:
         raise HTTPException(status_code=422, detail="El mazo no tiene su lista completa: tráela desde su fuente.")
     sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
@@ -265,10 +268,36 @@ def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
                      if comandantes else None)
     finally:
         sesion_catalogo.close()
-    resumen_spellbook = spellbook.consultar([(n, q) for n, q, s in jugadas if s == "comandante"],
-                                            [(n, q) for n, q, s in jugadas if s != "comandante"])
+    comandantes_q = [(n, q) for n, q, s in jugadas if s == "comandante"]
+    principal_q = [(n, q) for n, q, s in jugadas if s != "comandante"]
+    resumen_spellbook = spellbook.consultar(comandantes_q, principal_q)
     combos = spellbook.combos_de(resumen_spellbook) if resumen_spellbook is not None else None
-    propio = analisis_mazo.analizar(fichas, identidad or "", combos)
+    de_dos = [c for c in (combos or []) if c.dos_cartas and c.relevante
+              and all(any(f.nombre == n for f in fichas) for n in c.cartas)]
+    consistencia = probabilidades(fichas, de_dos)
+    propio = analisis_mazo.analizar(fichas, identidad or "", combos, consistencia)
+    # Commander Salt: su lectura del mazo (crea o actualiza el mazo en su sitio, decisión del
+    # usuario) y lo que llevan los mazos del mismo comandante en el bracket estimado.
+    salt = (commander_salt.consultar_mazo(moxfield_o_archidekt, spellbook.clave_mazo(comandantes_q, principal_q))
+            if moxfield_o_archidekt else None)
+    estadisticas = (commander_salt.consultar_estadisticas(salt["comandante"], propio["bracket"]["bracket"])
+                    if salt and salt.get("comandante") else None)
+    if salt and estadisticas:
+        propio["plantilla"] = {
+            "fuente": "commander_salt",
+            # El separador de miles va aparte: el nombre del comandante lleva coma ("Atraxa, Praetors' Voice").
+            "detalle": f"{estadisticas['mazos']:,}".replace(",", ".")
+                       + f" mazos de {comandantes_q[0][0]} en bracket {estadisticas['bracket']}",
+            "filas": analisis_mazo.contra_su_comandante(salt["categorias"], estadisticas["promedios"],
+                                                        propio["tierras"]["cuenta"], estadisticas.get("tierras"),
+                                                        commander_salt.CATEGORIAS),
+        }
+    else:
+        motivo = ("" if salt is None else
+                  f": Commander Salt no tiene suficientes mazos de {comandantes_q[0][0] if comandantes_q else 'este comandante'}"
+                  f" en bracket {propio['bracket']['bracket']}")
+        propio["plantilla"] = {"fuente": "command_zone", "detalle": f"plantilla de The Command Zone (2023){motivo}",
+                               "filas": [r for r in propio["roles"] if r["objetivo"]]}
     return valor_json({
         **propio,
         "identidad": identidad,
@@ -278,8 +307,10 @@ def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
                 k: resumen_spellbook[k] for k in ("etiqueta", "nombre", "game_changers", "tierras_masivas", "turnos_extra")
             } | {"combos": len(resumen_spellbook["combos"])},
             "moxfield": moxfield,
-            # Commander Salt no tiene una API pública (revisado el 2026-11-15): solo el enlace.
-            "commander_salt": {"url": "https://commandersalt.com"},
+            "commander_salt": None if salt is None else {
+                k: salt[k] for k in ("bracket", "bracket_continuo", "poder", "salt", "arquetipo", "categoria", "resena",
+                                     "criterios", "razones", "subirlo", "bajarlo", "combos", "enlace")
+            },
         },
         "combos": [{"cartas": c.cartas, "produce": c.produce, "dos_cartas": c.dos_cartas, "relevante": c.relevante,
                     "enlace": c.enlace} for c in (combos or [])],

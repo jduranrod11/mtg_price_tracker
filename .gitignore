@@ -61,6 +61,8 @@ reportes/
 cache_imagenes.json
 cache_spellbook.json
 cache_spellbook.parcial
+cache_commandersalt.json
+cache_commandersalt.parcial
 
 # Front del móvil compilado y la carpeta que se sube a Cloudflare (se regeneran)
 web/dist-movil/

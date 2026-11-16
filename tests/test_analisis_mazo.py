@@ -52,6 +52,13 @@ TEFERI_MASTER = _ficha("Teferi, Master of Time", "Legendary Planeswalker — Tef
 ARMAGEDDON = _ficha("Armageddon", "Sorcery", 4, "{3}{W}", etiquetas=("mass-land-denial", "removal", "sweeper"))
 
 ATRAXA = [FIERCE, NARSET, ONE_RING, TEFERI_MASTER, DRAMATIC_REVERSAL, ISOCHRON_SCEPTER, TEFERI_SUNSET, CHAIN_VEIL]
+SWAMP = _ficha("Swamp", "Basic Land — Swamp", 0, produce="B")
+
+
+def _relleno(fichas: list) -> list:
+    """Completa el mazo a 99 con básicas: la simulación necesita una biblioteca de verdad."""
+    faltan = 99 - sum(f.cantidad for f in fichas if f.seccion != "comandante")
+    return [*fichas, _ficha("Swamp", "Basic Land — Swamp", 0, produce="B", cantidad=faltan)]
 
 
 def _combos_atraxa():
@@ -99,15 +106,22 @@ def test_la_cara_de_tierra_es_fuente_y_el_coste_es_el_de_adelante() -> None:
 
 # --- Bracket ------------------------------------------------------------------------------
 
-def test_atraxa_irl_sube_al_4_por_combos_de_dos_cartas_tempranos() -> None:
-    resultado = estimar_bracket(ATRAXA, _combos_atraxa())
-    assert (resultado["bracket"], resultado["nombre"], resultado["version"]) == (4, "Optimized", "2026-02-09")
+def test_atraxa_irl_tiene_combos_baratos_pero_no_los_encuentra_y_queda_en_3() -> None:
+    # Pedido del usuario: sin tutores, Dramatic Reversal + Isochron Scepter rara vez está
+    # armado antes del turno 6. Antes el mismo mazo salía 4 por el costo de las piezas.
+    resultado = estimar_bracket(_relleno(ATRAXA), _combos_atraxa())
+    assert (resultado["bracket"], resultado["nombre"], resultado["version"]) == (3, "Upgraded", "2026-02-09")
     combos = next(r for r in resultado["razones"] if r["motivo"].startswith("Combos de dos cartas"))
-    # Ninguna pieza cuesta más de 5: cada una se baja en su turno y el combo llega antes del 6.
-    assert combos["bracket"] == 4 and "Dramatic Reversal + Isochron Scepter" in combos["motivo"]
-    assert "Teferi, Who Slows the Sunset + The Chain Veil" in combos["motivo"]
+    assert "Dramatic Reversal + Isochron Scepter" in combos["motivo"] and "no es consistente" in combos["motivo"]
+    assert resultado["consistencia"]["6"] < 0.25
     gcs = next(r for r in resultado["razones"] if "Game Changers" in r["motivo"])
     assert gcs["bracket"] == 3 and "3: 3" in gcs["motivo"]
+
+
+def test_un_combo_que_se_arma_seguido_es_4() -> None:
+    resultado = estimar_bracket(_relleno(ATRAXA), _combos_atraxa(), consistencia={4: 0.40, 6: 0.64})
+    assert resultado["bracket"] == 4
+    assert "64% de las partidas" in resultado["razones"][-1]["motivo"] and "es consistente" in resultado["razones"][-1]["motivo"]
 
 
 def test_las_reglas_son_datos_una_version_nueva_cambia_el_estimado(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,10 +137,10 @@ def test_las_reglas_son_datos_una_version_nueva_cambia_el_estimado(monkeypatch: 
     assert estimar_bracket(cuatro, [], version="prueba")["bracket"] == 3
 
 
-def test_un_combo_con_una_pieza_sin_catalogo_se_asume_temprano_y_lo_dice() -> None:
+def test_un_combo_con_una_pieza_sin_catalogo_no_se_simula_y_lo_dice() -> None:
     combo = Combo(cartas=["Isochron Scepter", "Carta Que No Está"], produce=[], dos_cartas=True, relevante=True)
-    resultado = estimar_bracket([ISOCHRON_SCEPTER], [combo])
-    assert resultado["bracket"] == 4 and "no se pudo evaluar" in resultado["razones"][-1]["motivo"]
+    resultado = estimar_bracket(_relleno([ISOCHRON_SCEPTER]), [combo])
+    assert resultado["bracket"] == 3 and "no se simularon" in resultado["razones"][-1]["motivo"]
 
 
 def test_cuatro_game_changers_es_4_y_ninguno_es_2() -> None:

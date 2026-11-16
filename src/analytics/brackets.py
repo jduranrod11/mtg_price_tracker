@@ -45,13 +45,17 @@ VIGENTE = "2026-02-09"
 # * "Encadenar turnos extra" no se lee de la lista: desde tantas cartas de turno extra (o un
 #   combo de turnos extra) se asume que el mazo los encadena.
 TURNOS_EXTRA_ENCADENADOS = 3
-# * Un combo de dos cartas es "temprano" (la guía de Wizards del 2025-10-21 pide que en el 3
-#   nadie gane ni pierda en los primeros seis turnos) si **ninguna pieza cuesta más** que
-#   esto: el maná se renueva cada turno, así que cada pieza se baja en su turno y el combo
-#   puede estar armado hacia el 5. La primera versión sumaba las piezas, y dejaba Basalt
-#   Monolith (3) + Forsaken Monument (5) como "no temprano" (lo encontró `revisor-reglas`).
-#   Una pieza sin catálogo no se puede evaluar: se asume temprana y la razón lo dice.
-VALOR_MANA_PIEZA_TEMPRANA = 5
+# * Los combos de dos cartas son "tempranos" (la guía de Wizards del 2025-10-21: en el 3 se
+#   espera jugar al menos seis turnos antes de ganar o perder) si el mazo **arma alguno y lo
+#   puede lanzar al turno 6 en al menos esta fracción de las partidas** (simulación de
+#   `consistencia.py`: tutores, ramp, comandante). Pedido del usuario: un combo barato que no
+#   se puede buscar no es bracket 4; la redundancia sí. Calibrado el 2026-11-15 con sus mazos:
+#   k'rrik irl 64% (19 tutores: el usuario lo ve 4), zhulodok irl 7%, atraxa irl 3% (el
+#   usuario y Commander Salt lo ven 3). Antes era "ninguna pieza de más de 5 de maná", que
+#   ponía a atraxa en el 4 y a k'rrik en el 3 (Peer into the Abyss cuesta 7, pero K'rrik
+#   paga el negro con vida).
+TURNO_TEMPRANO = 6
+PROBABILIDAD_COMBO_TEMPRANO = 0.25
 # * "De dos cartas" es lo que Commander Spellbook marca `definitelyTwoCard` **o**
 #   `arguablyTwoCard` (uno de tres donde una pieza es el comandante, o con requisitos
 #   fáciles): se cuentan los dos, y la razón nombra al comandante cuando está.

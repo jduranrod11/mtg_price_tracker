@@ -1,0 +1,1298 @@
+{
+ "id": "734026566fb06967a8db122ec53039a7",
+ "commanderIndexId": "atraxa_praetors_voice",
+ "bracketRating": 3.4362984567059636,
+ "powerLevelRating": 6.1998207559414,
+ "saltRating": 167.81805966441843,
+ "archetypeLabel": "Control / Combo",
+ "manuel": {
+  "category": "CASUAL/UPGRADED",
+  "listOfResponses": [
+   "The salt label on this list is Locksmith, and that is honestly the most flattering read. Group slug package present. 2 different flavors of stax stacked together — that is a personality, not a strategy. 6.2 power — upgraded-casual range."
+  ]
+ },
+ "name": "atraxa irl",
+ "url": "https://moxfield.com/decks/nqahAZ-ED3KYHIZEf_azhQ",
+ "details": {
+  "brackets": {
+   "reasons": {
+    "earlyGameInfiniteCombos": false,
+    "extraTurns": false,
+    "gameChangers": true,
+    "massLandDenial": false,
+    "twoCardCombos": false
+   },
+   "csBracket": 3,
+   "profile": {
+    "harden": [
+     {
+      "data": {
+       "targetBracket": 4
+      },
+      "id": "addMassLandDenial",
+      "label": "Add mass land denial",
+      "sentiment": "info",
+      "why": "Adding mass land denial triggers a bracket 4 criterion."
+     },
+     {
+      "data": {
+       "targetBracket": 4
+      },
+      "id": "addEarlyGameCombo",
+      "label": "Add an early-game infinite combo",
+      "sentiment": "info",
+      "why": "Adding an infinite combo that can fire in the early game triggers a bracket 4 criterion."
+     },
+     {
+      "data": {
+       "currentCount": 3,
+       "targetBracket": 4,
+       "targetCount": 4
+      },
+      "id": "addGameChangers",
+      "label": "Add Game Changer cards",
+      "sentiment": "info",
+      "why": "Going from 3 to 4 or more Game Changer cards pushes the deck toward bracket 4."
+     },
+     {
+      "data": {
+       "currentDensity": "light",
+       "targetBracket": 4
+      },
+      "id": "addTutors",
+      "label": "Add tutors",
+      "sentiment": "info",
+      "why": "Tutor support is currently light, so adding tutors would push consistency toward bracket 4."
+     },
+     {
+      "data": {
+       "currentDensity": "light",
+       "targetBracket": 4
+      },
+      "id": "addFastMana",
+      "label": "Add fast mana",
+      "sentiment": "info",
+      "why": "Fast mana is currently light, so adding rocks and rituals would speed the deck toward bracket 4."
+     }
+    ],
+    "rationale": [
+     {
+      "data": {
+       "density": "dense"
+      },
+      "direction": "up",
+      "id": "manabaseQuality",
+      "label": "Optimized manabase",
+      "sentiment": "info",
+      "why": "The manabase is highly optimized, so the deck casts its spells on schedule."
+     },
+     {
+      "data": {
+       "effectiveLines": 3,
+       "paths": 2,
+       "winconCount": 2
+      },
+      "direction": "up",
+      "id": "winconDensity",
+      "label": "Multiple ways to win",
+      "sentiment": "info",
+      "why": "The deck can win through 2 distinct paths and 2 combo wins across 3 independent lines."
+     },
+     {
+      "data": {
+       "density": "moderate"
+      },
+      "direction": "up",
+      "id": "efficiencyHigh",
+      "label": "Efficient, low-cost spells",
+      "sentiment": "info",
+      "why": "The spell suite is moderately efficient, keeping costs low and turns fast."
+     },
+     {
+      "data": {
+       "density": "dense"
+      },
+      "direction": "up",
+      "id": "staxDensity",
+      "label": "Stax and resource denial",
+      "sentiment": "info",
+      "why": "A dense layer of stax and resource denial slows opponents down while the deck executes."
+     },
+     {
+      "data": {
+       "density": "dense"
+      },
+      "direction": "up",
+      "id": "interactionDensity",
+      "label": "Strong interaction suite",
+      "sentiment": "info",
+      "why": "A dense interaction suite answers threats while the deck advances its own plan."
+     },
+     {
+      "data": {
+       "effectiveLines": 3
+      },
+      "direction": "up",
+      "id": "comboRedundancy",
+      "label": "Redundant combo lines",
+      "sentiment": "info",
+      "why": "With 3 independent combo lines, the deck can rebuild a win attempt after disruption."
+     }
+    ],
+    "ruleZero": [
+     {
+      "data": {
+       "density": "dense"
+      },
+      "id": "staxPresent",
+      "label": "Stax pieces present",
+      "sentiment": "caution",
+      "why": "The deck plays a dense amount of stax and may restrict what opponents can do."
+     },
+     {
+      "data": {
+       "effectiveLines": 3,
+       "winconCount": 2
+      },
+      "id": "comboRedundancy",
+      "label": "Redundant combo wins",
+      "sentiment": "caution",
+      "why": "The deck has 2 combo wins across 3 independent lines and can attempt them repeatedly."
+     },
+     {
+      "data": {
+       "severity": "minor"
+      },
+      "id": "antiPatternFlagged",
+      "label": "Structural anti-pattern flagged",
+      "sentiment": "caution",
+      "why": "A minor structural anti-pattern was flagged, so the deck may play weaker than its pieces suggest."
+     }
+    ],
+    "soften": [
+     {
+      "data": {
+       "count": 3,
+       "targetBracket": 2
+      },
+      "id": "removeGameChangers",
+      "label": "Remove Game Changer cards",
+      "sentiment": "info",
+      "why": "Cutting the 3 Game Changer cards would help the deck read closer to bracket 2."
+     },
+     {
+      "data": {
+       "density": "dense"
+      },
+      "id": "loosenStax",
+      "label": "Loosen the stax package",
+      "sentiment": "info",
+      "why": "Softening the dense stax package would make games less locked down and lower the bracket read."
+     }
+    ],
+    "summary": "This deck lands at bracket 3, driven mainly by an optimized manabase."
+   }
+  },
+  "combos": {
+   "list": [
+    {
+     "id": "displacer_kitten_sol_ring_teferi_time_raveler",
+     "cards": [
+      "displacer_kitten",
+      "sol_ring",
+      "teferi_time_raveler"
+     ]
+    },
+    {
+     "id": "displacer_kitten_teferi_time_raveler_the_one_ring",
+     "cards": [
+      "displacer_kitten",
+      "teferi_time_raveler",
+      "the_one_ring"
+     ]
+    },
+    {
+     "id": "dramatic_reversal_isochron_scepter",
+     "cards": [
+      "dramatic_reversal",
+      "isochron_scepter"
+     ]
+    },
+    {
+     "id": "teferi_who_slows_the_sunset_the_chain_veil",
+     "cards": [
+      "teferi_who_slows_the_sunset",
+      "the_chain_veil"
+     ]
+    }
+   ]
+  }
+ },
+ "cards": {
+  "mana_confluence": {
+   "name": "Mana Confluence",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "atraxa_praetors_voice": {
+   "name": "Atraxa, Praetors' Voice",
+   "count": 1,
+   "isCommander": true,
+   "categories": {
+    "stats": {
+     "combat": true
+    }
+   }
+  },
+  "island": {
+   "name": "Island",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "plains": {
+   "name": "Plains",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "forest": {
+   "name": "Forest",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "swamp": {
+   "name": "Swamp",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "arcane_signet": {
+   "name": "Arcane Signet",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "manafixing": true
+    }
+   }
+  },
+  "command_tower": {
+   "name": "Command Tower",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "faeburrow_elder": {
+   "name": "Faeburrow Elder",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "manafixing": true,
+     "stompy": true
+    }
+   }
+  },
+  "oko_thief_of_crowns": {
+   "name": "Oko, Thief of Crowns",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "theft": true,
+     "slow": true,
+     "superfriends": true,
+     "tokens": true,
+     "otherControl": true
+    }
+   }
+  },
+  "inexorable_tide": {
+   "name": "Inexorable Tide",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "birds_of_paradise": {
+   "name": "Birds of Paradise",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "manafixing": true
+    }
+   }
+  },
+  "bloom_tender": {
+   "name": "Bloom Tender",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "manafixing": true
+    }
+   }
+  },
+  "farseek": {
+   "name": "Farseek",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "slow": true,
+     "manafixing": true
+    }
+   }
+  },
+  "grasp_of_fate": {
+   "name": "Grasp of Fate",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "spotRemoval": true
+    }
+   }
+  },
+  "path_to_exile": {
+   "name": "Path to Exile",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "spotRemoval": true
+    }
+   }
+  },
+  "sol_ring": {
+   "name": "Sol Ring",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "fastmana": true
+    }
+   }
+  },
+  "swords_to_plowshares": {
+   "name": "Swords to Plowshares",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "spotRemoval": true
+    }
+   }
+  },
+  "thrummingbird": {
+   "name": "Thrummingbird",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "combat": true
+    }
+   }
+  },
+  "heroic_intervention": {
+   "name": "Heroic Intervention",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "evasion": true
+    }
+   }
+  },
+  "teferi_master_of_time": {
+   "name": "Teferi, Master of Time",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "cantrip": true,
+     "spotRemoval": true,
+     "superfriends": true,
+     "wincon": true
+    }
+   }
+  },
+  "dramatic_reversal": {
+   "name": "Dramatic Reversal",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "fellwar_stone": {
+   "name": "Fellwar Stone",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true
+    }
+   }
+  },
+  "astral_cornucopia": {
+   "name": "Astral Cornucopia",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "manafixing": true
+    }
+   }
+  },
+  "exotic_orchard": {
+   "name": "Exotic Orchard",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "windfall": {
+   "name": "Windfall",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "cantrip": true,
+     "discard": true,
+     "wheel": true
+    }
+   }
+  },
+  "yavimaya_coast": {
+   "name": "Yavimaya Coast",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "mana_drain": {
+   "name": "Mana Drain",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "counterspell": true
+    }
+   }
+  },
+  "brushland": {
+   "name": "Brushland",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "city_of_brass": {
+   "name": "City of Brass",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "spike_weaver": {
+   "name": "Spike Weaver",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "plusOnePlusOneCounters": true,
+     "evasion": true
+    }
+   }
+  },
+  "flooded_strand": {
+   "name": "Flooded Strand",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "noble_hierarch": {
+   "name": "Noble Hierarch",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "voltron": true,
+     "manafixing": true,
+     "combat": true
+    }
+   }
+  },
+  "breeding_pool": {
+   "name": "Breeding Pool",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "godless_shrine": {
+   "name": "Godless Shrine",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "watery_grave": {
+   "name": "Watery Grave",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "tangle_wire": {
+   "name": "Tangle Wire",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "stax": true
+    }
+   }
+  },
+  "toxic_deluge": {
+   "name": "Toxic Deluge",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "boardWipes": true
+    }
+   }
+  },
+  "bountiful_promenade": {
+   "name": "Bountiful Promenade",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "morphic_pool": {
+   "name": "Morphic Pool",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "sea_of_clouds": {
+   "name": "Sea of Clouds",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "deathrite_shaman": {
+   "name": "Deathrite Shaman",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "burn": true,
+     "graveyard": true,
+     "manafixing": true
+    }
+   }
+  },
+  "isochron_scepter": {
+   "name": "Isochron Scepter",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "cheat": true
+    }
+   }
+  },
+  "hallowed_fountain": {
+   "name": "Hallowed Fountain",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "assassins_trophy": {
+   "name": "Assassin's Trophy",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "spotRemoval": true
+    }
+   }
+  },
+  "overgrown_tomb": {
+   "name": "Overgrown Tomb",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "temple_garden": {
+   "name": "Temple Garden",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "marsh_flats": {
+   "name": "Marsh Flats",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "misty_rainforest": {
+   "name": "Misty Rainforest",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "verdant_catacombs": {
+   "name": "Verdant Catacombs",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "polluted_delta": {
+   "name": "Polluted Delta",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "windswept_heath": {
+   "name": "Windswept Heath",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "the_chain_veil": {
+   "name": "The Chain Veil",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "umezawas_jitte": {
+   "name": "Umezawa's Jitte",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "voltron": true,
+     "spotRemoval": true
+    }
+   }
+  },
+  "narset_parter_of_veils": {
+   "name": "Narset, Parter of Veils",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "topdeck": true,
+     "stax": true,
+     "slow": true,
+     "cantrip": true,
+     "superfriends": true
+    }
+   }
+  },
+  "dovins_veto": {
+   "name": "Dovin's Veto",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "counterspell": true
+    }
+   }
+  },
+  "evolution_sage": {
+   "name": "Evolution Sage",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "landsmatter": true
+    }
+   }
+  },
+  "flux_channeler": {
+   "name": "Flux Channeler",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "grateful_apparition": {
+   "name": "Grateful Apparition",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "combat": true
+    }
+   }
+  },
+  "jace_wielder_of_mysteries": {
+   "name": "Jace, Wielder of Mysteries",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "mill": true,
+     "cantrip": true,
+     "superfriends": true,
+     "wincon": true
+    }
+   }
+  },
+  "karn_the_great_creator": {
+   "name": "Karn, the Great Creator",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "stax": true,
+     "slow": true,
+     "cantrip": true,
+     "superfriends": true
+    }
+   }
+  },
+  "teferi_time_raveler": {
+   "name": "Teferi, Time Raveler",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "stax": true,
+     "slow": true,
+     "cantrip": true,
+     "spotRemoval": true,
+     "superfriends": true
+    }
+   }
+  },
+  "force_of_vigor": {
+   "name": "Force of Vigor",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "spotRemoval": true
+    }
+   }
+  },
+  "deadly_rollick": {
+   "name": "Deadly Rollick",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "spotRemoval": true,
+     "cheat": true
+    }
+   }
+  },
+  "fierce_guardianship": {
+   "name": "Fierce Guardianship",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "counterspell": true,
+     "cheat": true
+    }
+   }
+  },
+  "sylvan_caryatid": {
+   "name": "Sylvan Caryatid",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "manafixing": true
+    }
+   }
+  },
+  "indatha_triome": {
+   "name": "Indatha Triome",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "cantrip": true,
+     "manafixing": true
+    }
+   }
+  },
+  "zagoth_triome": {
+   "name": "Zagoth Triome",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "cantrip": true,
+     "manafixing": true
+    }
+   }
+  },
+  "shalai_voice_of_plenty": {
+   "name": "Shalai, Voice of Plenty",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "plusOnePlusOneCounters": true,
+     "evasion": true
+    }
+   }
+  },
+  "rejuvenating_springs": {
+   "name": "Rejuvenating Springs",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "vault_of_champions": {
+   "name": "Vault of Champions",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "undergrowth_stadium": {
+   "name": "Undergrowth Stadium",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "damn": {
+   "name": "Damn",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "boardWipes": true,
+     "spotRemoval": true
+    }
+   }
+  },
+  "overgrown_farmland": {
+   "name": "Overgrown Farmland",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "deserted_beach": {
+   "name": "Deserted Beach",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "teferi_who_slows_the_sunset": {
+   "name": "Teferi, Who Slows the Sunset",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "topdeck": true,
+     "slow": true,
+     "cantrip": true,
+     "superfriends": true,
+     "wincon": true
+    }
+   }
+  },
+  "dreamroot_cascade": {
+   "name": "Dreamroot Cascade",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true
+    }
+   }
+  },
+  "toxrill_the_corrosive": {
+   "name": "Toxrill, the Corrosive",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "cantrip": true,
+     "boardWipes": true,
+     "stompy": true,
+     "tokens": true
+    }
+   }
+  },
+  "boseiju_who_endures": {
+   "name": "Boseiju, Who Endures",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "spotRemoval": true
+    }
+   }
+  },
+  "sparas_headquarters": {
+   "name": "Spara's Headquarters",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "cantrip": true,
+     "manafixing": true
+    }
+   }
+  },
+  "raffines_tower": {
+   "name": "Raffine's Tower",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "cantrip": true,
+     "manafixing": true
+    }
+   }
+  },
+  "an_offer_you_cant_refuse": {
+   "name": "An Offer You Can't Refuse",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "counterspell": true
+    }
+   }
+  },
+  "laezel_vlaakiths_champion": {
+   "name": "Lae'zel, Vlaakith's Champion",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "displacer_kitten": {
+   "name": "Displacer Kitten",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "blink": true
+    }
+   }
+  },
+  "plaza_of_heroes": {
+   "name": "Plaza of Heroes",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "manafixing": true,
+     "evasion": true
+    }
+   }
+  },
+  "biophagus": {
+   "name": "Biophagus",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "manafixing": true,
+     "plusOnePlusOneCounters": true
+    }
+   }
+  },
+  "the_eternal_wanderer": {
+   "name": "The Eternal Wanderer",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "blink": true,
+     "slow": true,
+     "boardWipes": true,
+     "superfriends": true,
+     "tokens": true,
+     "otherControl": true
+    }
+   }
+  },
+  "tekuthal_inquiry_dominus": {
+   "name": "Tekuthal, Inquiry Dominus",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "the_one_ring": {
+   "name": "The One Ring",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "cantrip": true,
+     "evasion": true
+    }
+   }
+  },
+  "delighted_halfling": {
+   "name": "Delighted Halfling",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "ramp": true,
+     "manafixing": true,
+     "evasion": true
+    }
+   }
+  },
+  "tomik_wielder_of_law": {
+   "name": "Tomik, Wielder of Law",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "cantrip": true,
+     "groupslug": true,
+     "combat": true
+    }
+   }
+  },
+  "dreamtide_whale": {
+   "name": "Dreamtide Whale",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "stompy": true
+    }
+   }
+  },
+  "pollywog_prodigy": {
+   "name": "Pollywog Prodigy",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "cantrip": true,
+     "plusOnePlusOneCounters": true
+    }
+   }
+  },
+  "mistrise_village": {
+   "name": "Mistrise Village",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {}
+   }
+  },
+  "ouroboroid": {
+   "name": "Ouroboroid",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "stompy": true,
+     "anthem": true,
+     "plusOnePlusOneCounters": true
+    }
+   }
+  },
+  "chandra_chill_of_compliance": {
+   "name": "Chandra, Chill of Compliance",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "topdeck": true,
+     "ramp": true,
+     "slow": true,
+     "cantrip": true,
+     "superfriends": true
+    }
+   }
+  },
+  "the_theorist_jace_beleren": {
+   "name": "The Theorist, Jace Beleren",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "slow": true,
+     "cantrip": true,
+     "spotRemoval": true,
+     "superfriends": true,
+     "tokens": true,
+     "plusOnePlusOneCounters": true
+    }
+   }
+  },
+  "loyal_tutor": {
+   "name": "Loyal Tutor",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "tutor": true
+    }
+   }
+  },
+  "sanctum_lurker": {
+   "name": "Sanctum Lurker",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "burn": true
+    }
+   }
+  },
+  "tomik_orzhov_lawmage": {
+   "name": "Tomik, Orzhov Lawmage",
+   "count": 1,
+   "isCommander": false,
+   "categories": {
+    "stats": {
+     "otherControl": true
+    }
+   }
+  }
+ }
+}

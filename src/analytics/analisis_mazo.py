@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set
 
 from src.analytics.brackets import (
+    PROBABILIDAD_COMBO_TEMPRANO,
+    TURNO_TEMPRANO,
     TURNOS_EXTRA_ENCADENADOS,
-    VALOR_MANA_PIEZA_TEMPRANA,
     VERSIONES,
     VIGENTE,
     ReglasBracket,
@@ -70,6 +71,7 @@ class Ficha:
     texto: str
     game_changer: bool
     etiquetas: Set[str] = field(default_factory=set)   # slugs, ya con sus ancestros
+    colores: str = ""          # los de la carta (no la identidad), para la curva por color
 
     @property
     def es_tierra(self) -> bool:
@@ -102,6 +104,27 @@ def roles(fichas: List[Ficha]) -> List[dict]:
     return resultado
 
 
+_TIPOS_PRINCIPALES = ("Creature", "Planeswalker", "Battle", "Artifact", "Enchantment", "Instant", "Sorcery")
+_PERMANENTES = {"Creature", "Planeswalker", "Battle", "Artifact", "Enchantment", "Land"}
+_NOMBRE_TIPO = {"Creature": "Criatura", "Planeswalker": "Planeswalker", "Battle": "Batalla", "Artifact": "Artefacto",
+                "Enchantment": "Encantamiento", "Instant": "Instantáneo", "Sorcery": "Conjuro", "Otro": "Otro"}
+
+
+def _tipo_principal(tipo: str) -> str:
+    """El tipo que manda en la curva: "Artifact Creature" es criatura (cara de adelante)."""
+    tipos = set(tipo.split("//")[0].split("—")[0].split())
+    return _NOMBRE_TIPO[next((t for t in _TIPOS_PRINCIPALES if t in tipos), "Otro")]
+
+
+def cartas_de_la_curva(fichas: List[Ficha]) -> List[dict]:
+    """Cada carta que no es tierra con lo que la curva puede separar: color, tipo, si es permanente."""
+    return [{"nombre": f.nombre, "cantidad": f.cantidad, "valor": min(int(f.valor_mana), 7),
+             "colores": "".join(c for c in COLORES if c in f.colores), "tipo": _tipo_principal(f.tipo),
+             "permanente": bool(set(f.tipo.split("//")[0].split("—")[0].split()) & _PERMANENTES),
+             "comandante": f.seccion == "comandante"}
+            for f in fichas if not f.es_tierra]
+
+
 def curva(fichas: List[Ficha]) -> dict:
     """Las cartas que no son tierra por valor de maná (7 o más juntas) y el promedio."""
     jugables = [f for f in fichas if not f.es_tierra]
@@ -111,7 +134,8 @@ def curva(fichas: List[Ficha]) -> dict:
     total = sum(f.cantidad for f in jugables)
     promedio = sum(f.valor_mana * f.cantidad for f in jugables) / total if total else 0.0
     return {"barras": [{"valor": v, "cartas": barras.get(v, 0)} for v in range(8)],
-            "promedio": round(promedio, 2), "tierras": sum(f.cantidad for f in fichas if f.es_tierra)}
+            "promedio": round(promedio, 2), "tierras": sum(f.cantidad for f in fichas if f.es_tierra),
+            "cartas": cartas_de_la_curva(fichas)}
 
 
 _SIMBOLO = re.compile(r"\{([^}]+)\}")
@@ -201,13 +225,17 @@ def _cumple(regla: ReglasBracket, gcs: int, tierras_masivas: bool, turnos_extra:
     }
 
 
-def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version: str = VIGENTE) -> dict:
+def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version: str = VIGENTE,
+                    consistencia: Optional[Dict[int, float]] = None) -> dict:
     """El bracket más bajo cuyas reglas (`VERSIONES[version]`) cumple la lista, con cada razón.
 
     Todo sale de los datos de la versión: una versión nueva con otros límites cambia el
     estimado sin tocar este código. Los brackets que distingue la intención (1 y 5) no se
     eligen; la nota dice si la lista también cumple el 1. Sin combos (Spellbook no
     respondió) el estimado lo dice: puede quedarse corto.
+
+    `consistencia` (`{turno: probabilidad}` de tener un combo de dos cartas armado; ver
+    `consistencia.py`) decide si los combos son tempranos; sin ella se calcula acá.
     """
     reglas = VERSIONES[version]
     valor_mana = {f.nombre: f.valor_mana for f in fichas}
@@ -224,8 +252,12 @@ def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version:
     combos = combos or []
     de_dos = [c for c in combos if c.dos_cartas and c.relevante]
     sin_evaluar = [c for c in de_dos if any(n not in valor_mana for n in c.cartas)]
-    tempranos = [c for c in de_dos
-                 if c in sin_evaluar or max(valor_mana[n] for n in c.cartas) <= VALOR_MANA_PIEZA_TEMPRANA]
+    if consistencia is None:
+        # Import diferido: `consistencia` usa las fichas y combos de este módulo.
+        from src.analytics.consistencia import probabilidades
+        consistencia = probabilidades(fichas, [c for c in de_dos if c not in sin_evaluar])
+    prob = consistencia.get(TURNO_TEMPRANO, 0.0)
+    tempranos = list(de_dos) if de_dos and prob >= PROBABILIDAD_COMBO_TEMPRANO else []
     tierras_masivas += sorted({n for c in combos if c.tierras_masivas for n in c.cartas} - set(tierras_masivas))
     encadena = len(turnos_extra) >= TURNOS_EXTRA_ENCADENADOS or any(c.turnos_extra for c in combos)
     hechos = dict(gcs=len(gcs), tierras_masivas=bool(tierras_masivas), turnos_extra=bool(turnos_extra),
@@ -256,17 +288,15 @@ def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version:
                                   f"{regla.numero} los admite ({_DESCRIPCION_TURNOS[regla.turnos_extra]})."})
     if de_dos:
         regla = reglas[desde("combos")]
-        detalle = []
-        if tempranos:
-            detalle.append("tempranos: " + "; ".join(
-                piezas(c) + (" (sin catálogo: no se pudo evaluar)" if c in sin_evaluar else "") for c in tempranos))
-        tardios = [c for c in de_dos if c not in tempranos]
-        if tardios:
-            detalle.append(f"con una pieza de más de {VALOR_MANA_PIEZA_TEMPRANA} de maná: "
-                           + "; ".join(piezas(c) for c in tardios))
+        frecuencia = (f"en el {prob:.0%} de las partidas simuladas tiene uno armado y lanzable al turno "
+                      f"{TURNO_TEMPRANO} ({consistencia.get(4, 0.0):.0%} al 4)")
+        juicio = (f"{'es' if tempranos else 'no es'} consistente (umbral: {PROBABILIDAD_COMBO_TEMPRANO:.0%})")
+        sin_cat = (f" Sin catálogo, no se simularon: {'; '.join(piezas(c) for c in sin_evaluar)}."
+                   if sin_evaluar else "")
         razones.append({"bracket": regla.numero,
-                        "motivo": f"Combos de dos cartas ({' / '.join(detalle)}): el {regla.numero} los admite "
-                                  f"({_DESCRIPCION_COMBOS[regla.combos_dos_cartas]})."})
+                        "motivo": f"Combos de dos cartas ({'; '.join(piezas(c) for c in de_dos)}): {frecuencia}, "
+                                  f"{juicio}. El {regla.numero} los admite "
+                                  f"({_DESCRIPCION_COMBOS[regla.combos_dos_cartas]}).{sin_cat}"})
     if not revisados:
         razones.append({"bracket": minimo, "motivo": "Sin los combos de Commander Spellbook (no respondió): "
                                                     "un combo de dos cartas podría subirlo."})
@@ -288,6 +318,7 @@ def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version:
         "razones": razones,
         "nota": nota,
         "game_changers": gcs,
+        "consistencia": {str(t): round(p, 3) for t, p in consistencia.items()},
     }
 
 
@@ -296,10 +327,12 @@ def ficha(nombre: str, cantidad: int, seccion: str, carta: object, etiquetas: Se
     return Ficha(nombre=nombre, cantidad=cantidad, seccion=seccion, tipo=getattr(carta, "tipo", "") or "",
                  valor_mana=float(getattr(carta, "valor_mana", 0) or 0), coste=getattr(carta, "coste", "") or "",
                  produce=getattr(carta, "produce_mana", "") or "", texto=getattr(carta, "texto", "") or "",
-                 game_changer=bool(getattr(carta, "game_changer", False)), etiquetas=set(etiquetas))
+                 game_changer=bool(getattr(carta, "game_changer", False)), etiquetas=set(etiquetas),
+                 colores=getattr(carta, "colores", "") or "")
 
 
-def analizar(fichas: List[Ficha], identidad: str, combos: Optional[List[Combo]]) -> dict:
+def analizar(fichas: List[Ficha], identidad: str, combos: Optional[List[Combo]],
+             consistencia: Optional[Dict[int, float]] = None) -> dict:
     """Todo el análisis propio de un mazo: roles, curva, colores y bracket estimado."""
     return {
         "roles": roles(fichas),
@@ -307,5 +340,32 @@ def analizar(fichas: List[Ficha], identidad: str, combos: Optional[List[Combo]])
                     "rango": f"{OBJETIVO_TIERRAS[0]}–{OBJETIVO_TIERRAS[1]}"},
         "curva": curva(fichas),
         "colores": colores(fichas, identidad),
-        "bracket": estimar_bracket(fichas, combos),
+        "bracket": estimar_bracket(fichas, combos, consistencia=consistencia),
     }
+
+
+def _margen(referencia: float) -> float:
+    """Dentro de referencia ± esto está bien: un cuarto, y nunca menos de 2 cartas."""
+    return max(2.0, referencia * 0.25)
+
+
+def contra_su_comandante(categorias: Dict[str, List[str]], promedios: Dict[str, float], tierras: int,
+                         tierras_promedio: Optional[float], nombres: Dict[str, tuple]) -> List[dict]:
+    """Las categorías del mazo (las de Commander Salt) contra el promedio de los mazos del mismo
+    comandante en su bracket. `nombres`: `{clave: (categoría de la carta, nombre)}`."""
+    filas = []
+    referencias = [(clave, categoria, nombre, promedios.get(clave)) for clave, (categoria, nombre) in nombres.items()]
+    if tierras_promedio is not None:
+        referencias.append(("tierras", None, "Tierras", tierras_promedio))
+    for clave, categoria, nombre, referencia in referencias:
+        if referencia is None:
+            continue
+        cartas = categorias.get(categoria, []) if categoria else []
+        cuenta = tierras if clave == "tierras" else len(cartas)
+        margen = _margen(referencia)
+        estado = "bajo" if cuenta < referencia - margen else "alto" if cuenta > referencia + margen else "ok"
+        filas.append({"clave": clave, "nombre": nombre, "cuenta": cuenta, "objetivo": round(referencia, 1),
+                      "rango": f"{max(round(referencia - margen), 0)}–{round(referencia + margen)}", "estado": estado,
+                      "cartas": sorted(set(cartas))})
+    return filas
+

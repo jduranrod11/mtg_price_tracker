@@ -16,7 +16,7 @@ paths:
   a httpx con cualquier header (medido el 2026-09-15). Ninguno de los dos es extracción de
   precios ni corre en el pipeline. `requests` (síncrono) para las APIs fuera de la extracción:
   Scryfall (`identidad_tokens.py`, el catálogo, las imágenes), Commander Spellbook
-  (`spellbook.py`) y Telegram
+  (`spellbook.py`), Commander Salt (`commander_salt.py`) y Telegram
 * **Base de Datos:** SQLite vía `SQLAlchemy`, esquema en estrella (`fact_precios`, `dim_cartas`, `dim_tiendas`)
 * **Migraciones:** `Alembic`
 * **App web:** `FastAPI` + `uvicorn` (API JSON sobre `src/analytics`) y un front en `web/` con

@@ -1,0 +1,252 @@
+{
+ "commanderIndexId": "atraxa_praetors_voice",
+ "binKey": "bracket_3",
+ "eligible": true,
+ "status": "ready",
+ "threshold": 50,
+ "deckCount": 12274,
+ "bin": {
+  "binKey": "bracket_3",
+  "deckCount": 2535,
+  "manabaseStats": {
+   "avgLandCount": 34.82,
+   "avgFastManaCount": 0.51
+  },
+  "cardCategoryStats": {
+   "roles": {
+    "consistency": {
+     "avgCardsPerDeck": 14.44,
+     "decksWithAny": 1860,
+     "deckRate": 0.7337278106508875
+    },
+    "interaction": {
+     "avgCardsPerDeck": 15.07,
+     "decksWithAny": 1859,
+     "deckRate": 0.7333333333333333
+    },
+    "efficiency": {
+     "avgCardsPerDeck": 10.06,
+     "decksWithAny": 1859,
+     "deckRate": 0.7333333333333333
+    },
+    "winConditions": {
+     "avgCardsPerDeck": 9.74,
+     "decksWithAny": 1786,
+     "deckRate": 0.7045364891518737
+    }
+   },
+   "subCategories": {
+    "draw": {
+     "role": "consistency",
+     "avgCardsPerDeck": 10.14,
+     "decksWithAny": 1856,
+     "deckRate": 0.7321499013806706
+    },
+    "recursion": {
+     "role": "consistency",
+     "avgCardsPerDeck": 1.81,
+     "decksWithAny": 1605,
+     "deckRate": 0.6331360946745562
+    },
+    "topdeck": {
+     "role": "consistency",
+     "avgCardsPerDeck": 2.25,
+     "decksWithAny": 1653,
+     "deckRate": 0.6520710059171597
+    },
+    "multipliers": {
+     "role": "consistency",
+     "avgCardsPerDeck": 0.84,
+     "decksWithAny": 1104,
+     "deckRate": 0.43550295857988164
+    },
+    "spotRemoval": {
+     "role": "interaction",
+     "avgCardsPerDeck": 6.03,
+     "decksWithAny": 1849,
+     "deckRate": 0.729388560157791
+    },
+    "boardWipes": {
+     "role": "interaction",
+     "avgCardsPerDeck": 2.09,
+     "decksWithAny": 1670,
+     "deckRate": 0.6587771203155819
+    },
+    "counters": {
+     "role": "interaction",
+     "avgCardsPerDeck": 1.52,
+     "decksWithAny": 1326,
+     "deckRate": 0.5230769230769231
+    },
+    "stax": {
+     "role": "interaction",
+     "avgCardsPerDeck": 0.95,
+     "decksWithAny": 1305,
+     "deckRate": 0.514792899408284
+    },
+    "taxes": {
+     "role": "interaction",
+     "avgCardsPerDeck": 0.61,
+     "decksWithAny": 978,
+     "deckRate": 0.3857988165680473
+    },
+    "graveyard": {
+     "role": "interaction",
+     "avgCardsPerDeck": 0.5,
+     "decksWithAny": 922,
+     "deckRate": 0.3637080867850099
+    },
+    "evasion": {
+     "role": "interaction",
+     "avgCardsPerDeck": 3.34,
+     "decksWithAny": 1811,
+     "deckRate": 0.7143984220907298
+    },
+    "otherControl": {
+     "role": "interaction",
+     "avgCardsPerDeck": 1.31,
+     "decksWithAny": 1466,
+     "deckRate": 0.5783037475345167
+    },
+    "fastmana": {
+     "role": "efficiency",
+     "avgCardsPerDeck": 0.75,
+     "decksWithAny": 1653,
+     "deckRate": 0.6520710059171597
+    },
+    "ramp": {
+     "role": "efficiency",
+     "avgCardsPerDeck": 8.97,
+     "decksWithAny": 1855,
+     "deckRate": 0.7317554240631163
+    },
+    "costReduction": {
+     "role": "efficiency",
+     "avgCardsPerDeck": 0.35,
+     "decksWithAny": 620,
+     "deckRate": 0.2445759368836292
+    },
+    "wincon": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0.83,
+     "decksWithAny": 749,
+     "deckRate": 0.2954635108481262
+    },
+    "wincon_overrun": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0.28,
+     "decksWithAny": 571,
+     "deckRate": 0.2252465483234714
+    },
+    "wincon_stompy": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 1.64,
+     "decksWithAny": 1518,
+     "deckRate": 0.5988165680473373
+    },
+    "wincon_burn": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 1.61,
+     "decksWithAny": 1229,
+     "deckRate": 0.48481262327416175
+    },
+    "wincon_animate": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0.12,
+     "decksWithAny": 255,
+     "deckRate": 0.10059171597633136
+    },
+    "wincon_tokens": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0.92,
+     "decksWithAny": 1039,
+     "deckRate": 0.40986193293885603
+    },
+    "wincon_groupslug": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0.1,
+     "decksWithAny": 219,
+     "deckRate": 0.0863905325443787
+    },
+    "wincon_poison": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 4.71,
+     "decksWithAny": 1137,
+     "deckRate": 0.4485207100591716
+    },
+    "tutors": {
+     "role": "consistency",
+     "avgCardsPerDeck": 0.95,
+     "decksWithAny": 1091,
+     "deckRate": 0.43037475345167653
+    },
+    "discard": {
+     "role": "interaction",
+     "avgCardsPerDeck": 0.21,
+     "decksWithAny": 431,
+     "deckRate": 0.17001972386587771
+    },
+    "wincon_anthem": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0.41,
+     "decksWithAny": 708,
+     "deckRate": 0.27928994082840236
+    },
+    "wincon_combat": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0.22,
+     "decksWithAny": 436,
+     "deckRate": 0.17199211045364893
+    },
+    "wincon_voltron": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0.19,
+     "decksWithAny": 112,
+     "deckRate": 0.04418145956607495
+    },
+    "wincon_mill": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0.08,
+     "decksWithAny": 37,
+     "deckRate": 0.014595660749506903
+    },
+    "wincon_extraCombats": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0,
+     "decksWithAny": 7,
+     "deckRate": 0.0027613412228796844
+    },
+    "wincon_freecast": {
+     "role": "winConditions",
+     "avgCardsPerDeck": 0,
+     "decksWithAny": 8,
+     "deckRate": 0.003155818540433925
+    },
+    "counterspell": {
+     "role": "interaction",
+     "avgCardsPerDeck": 0.08,
+     "decksWithAny": 71,
+     "deckRate": 0.028007889546351084
+    },
+    "edict": {
+     "role": "interaction",
+     "avgCardsPerDeck": 0.02,
+     "decksWithAny": 43,
+     "deckRate": 0.016962524654832348
+    },
+    "politics": {
+     "role": "interaction",
+     "avgCardsPerDeck": 0,
+     "decksWithAny": 11,
+     "deckRate": 0.004339250493096647
+    },
+    "spellCopy": {
+     "role": "consistency",
+     "avgCardsPerDeck": 0,
+     "decksWithAny": 1,
+     "deckRate": 0.0003944773175542406
+    }
+   }
+  }
+ }
+}
