@@ -322,7 +322,7 @@ body {
 .deckbox-vacio { border: 2px dashed var(--borde); }
 
 /* El dorso de una carta: la imagen real (assets/dorso.jpg, del CDN de Scryfall). En miniatura en
-   Actualizar y Sondear, donde `.girada` la gira como una carta usada. */
+   Actualizar (y Sondear, que usa su tablero), donde `.girada` la gira como una carta usada. */
 .dorso-mini {
   display: inline-block;
   width: 15px;

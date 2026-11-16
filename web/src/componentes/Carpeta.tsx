@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState, type AnimationEvent, type KeyboardEvent, 
 import { urlImagen } from '../api/cliente'
 import type { CopiaColeccion } from '../api/tipos'
 import { clp, entero } from '../lib/formato'
-import { BOLSILLOS, ordenarParaCarpeta, paginasDe } from '../lib/carpeta'
+import { BOLSILLOS, carasDeVuelta, ordenarParaCarpeta, paginasDe } from '../lib/carpeta'
 
 const ACABADO: Record<string, string> = { foil: 'foil', etched: 'etched' }
 type Pagina = (CopiaColeccion | undefined)[]
@@ -35,6 +35,8 @@ function urlDe(copia: CopiaColeccion): string {
 function Bolsillo({ copia }: { copia: CopiaColeccion | undefined }) {
   // El brillo foil espera a la carta: sobre el bolsillo vacío se veía un arcoíris suelto.
   const [cargada, setCargada] = useState(false)
+  // Si la imagen falla, se ve el nombre: transparente quedaba un bolsillo vacío sin decir qué es.
+  const [fallo, setFallo] = useState(false)
   // Una carta ya en caché (al terminar de girar la hoja) no vuelve a aparecer de a poco.
   const yaEsta = (img: HTMLImageElement | null) => { if (img?.complete && img.naturalWidth && !cargada) setCargada(true) }
   if (!copia) return <div className="bolsillo aspect-[488/680]" aria-hidden />
@@ -52,9 +54,14 @@ function Bolsillo({ copia }: { copia: CopiaColeccion | undefined }) {
     <figure className="min-w-0" title={titulo}>
       <div className="bolsillo relative aspect-[488/680] overflow-hidden">
         <img src={urlDe(copia)}
-             alt={copia.carta_nombre} ref={yaEsta} onLoad={() => setCargada(true)}
+             alt={copia.carta_nombre} ref={yaEsta} onLoad={() => setCargada(true)} onError={() => setFallo(true)}
              className={clsx('size-full rounded-[4.5%] object-cover transition-opacity duration-300',
-                             cargada ? 'opacity-100' : 'opacity-0')} />
+                             cargada ? 'opacity-100' : 'opacity-0', fallo && 'hidden')} />
+        {fallo && (
+          <span className="absolute inset-0 flex items-center justify-center p-2 text-center font-titulo text-xs text-suave">
+            {copia.carta_nombre}
+          </span>
+        )}
         {brilla && cargada && <span aria-hidden className="brillo-foil rounded-[4.5%]" />}
         {copia.cantidad > 1 && (
           <span className="cifra absolute top-1.5 right-1.5 rounded-md bg-black/70 px-1.5 text-xs font-semibold text-white">×{copia.cantidad}</span>
@@ -118,9 +125,17 @@ export function Carpeta({ copias }: { copias: CopiaColeccion[] }) {
     if (quieta) setPliego(destino)
     else setVuelta({ sentido: delta > 0 ? 'adelante' : 'atras', destino })
   }
+  // Si la animación se cancela (por ejemplo, se activa el movimiento reducido a mitad de giro)
+  // no llega su fin: un tiempo límite cierra el giro igual, o la carpeta quedaba trabada.
+  // React no expone animationcancel. La animación dura 0,75 s.
+  useEffect(() => {
+    if (!vuelta) return
+    const t = window.setTimeout(() => { setPliego(vuelta.destino); setVuelta(null) }, 1500)
+    return () => window.clearTimeout(t)
+  }, [vuelta])
   const terminarVuelta = (e: AnimationEvent) => {
     // La sombra de cada cara también es una animación: solo cuenta la de la hoja.
-    if (!vuelta || !e.animationName.startsWith('hoja-')) return
+    if (!vuelta || !(e.animationName ?? '').startsWith('hoja-')) return
     setPliego(vuelta.destino)
     setVuelta(null)
   }
@@ -139,38 +154,28 @@ export function Carpeta({ copias }: { copias: CopiaColeccion[] }) {
   // Las páginas llevan su número de clave: la que sigue a la vista no se vuelve a montar.
   let base: ReactNode
   let hoja: ReactNode = null
-  if (porPliego === 2) {
-    const [vi, vd] = [primera, primera + 1]
-    if (!vuelta) {
-      base = <><Hoja key={vi} copias={pagina(vi)} numero={existe(vi)} lado="izq" /><Hoja key={vd} copias={pagina(vd)} numero={existe(vd)} lado="der" /></>
-    } else {
-      const [ni, nd] = [vuelta.destino * 2, vuelta.destino * 2 + 1]
-      const adelante = vuelta.sentido === 'adelante'
-      // Adelante: la página derecha gira hacia la izquierda; por detrás trae la nueva izquierda.
-      base = adelante
-        ? <><Hoja key={vi} copias={pagina(vi)} numero={existe(vi)} lado="izq" /><Hoja key={nd} copias={pagina(nd)} numero={existe(nd)} lado="der" /></>
-        : <><Hoja key={ni} copias={pagina(ni)} numero={existe(ni)} lado="izq" /><Hoja key={vd} copias={pagina(vd)} numero={existe(vd)} lado="der" /></>
-      hoja = (
-        <div className={clsx('hoja-que-gira', adelante ? 'adelante' : 'atras')} onAnimationEnd={terminarVuelta}>
-          <div className="cara">
-            <Hoja copias={pagina(adelante ? vd : vi)} numero={null} lado={adelante ? 'der' : 'izq'} oculta />
-          </div>
-          <div className="cara reverso">
-            <Hoja copias={pagina(adelante ? ni : nd)} numero={null} lado={adelante ? 'izq' : 'der'} oculta />
-          </div>
-        </div>
-      )
-    }
-  } else if (!vuelta) {
-    base = <Hoja copias={pagina(primera)} numero={existe(primera)} lado="sola" />
+  if (!vuelta) {
+    base = porPliego === 2
+      ? <><Hoja key={primera} copias={pagina(primera)} numero={existe(primera)} lado="izq" />
+          <Hoja key={primera + 1} copias={pagina(primera + 1)} numero={existe(primera + 1)} lado="der" /></>
+      : <Hoja key={primera} copias={pagina(primera)} numero={existe(primera)} lado="sola" />
   } else {
-    // En el teléfono: adelante, la página se va girando y deja ver la siguiente; atrás, la
-    // anterior vuelve girando encima de la actual.
+    const caras = carasDeVuelta(primera, vuelta.destino, vuelta.sentido, porPliego)
     const adelante = vuelta.sentido === 'adelante'
-    base = <Hoja copias={pagina(adelante ? vuelta.destino : primera)} numero={null} lado="sola" />
+    const lados: ('izq' | 'der' | 'sola')[] = porPliego === 2 ? ['izq', 'der'] : ['sola']
+    base = <>{caras.abajo.map((i, k) => <Hoja key={i} copias={pagina(i)} numero={existe(i)} lado={lados[k]} />)}</>
     hoja = (
-      <div className={clsx('hoja-que-gira sola', adelante ? 'adelante' : 'atras')} onAnimationEnd={terminarVuelta}>
-        <div className="cara"><Hoja copias={pagina(adelante ? primera : vuelta.destino)} numero={null} lado="sola" oculta /></div>
+      <div className={clsx('hoja-que-gira', porPliego === 1 && 'sola', adelante ? 'adelante' : 'atras')}
+           onAnimationEnd={terminarVuelta}>
+        <div className="cara">
+          <Hoja copias={pagina(caras.frente)} numero={null} oculta
+                lado={porPliego === 1 ? 'sola' : adelante ? 'der' : 'izq'} />
+        </div>
+        {caras.reverso !== null && (
+          <div className="cara reverso">
+            <Hoja copias={pagina(caras.reverso)} numero={null} oculta lado={adelante ? 'izq' : 'der'} />
+          </div>
+        )}
       </div>
     )
   }

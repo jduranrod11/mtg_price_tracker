@@ -20,3 +20,22 @@ export function paginasDe(copias: CopiaColeccion[]): (CopiaColeccion | undefined
   }
   return paginas
 }
+
+/**
+ * Qué páginas se ven al pasar de un pliego a otro: las de abajo (en su lugar: izquierda y
+ * derecha, o una sola) y las dos caras de la hoja que gira. `primera` es la primera página del
+ * pliego actual y `destino` el pliego al que se va; los índices pueden pasar del final (página
+ * vacía). Con dos páginas, adelante gira la derecha (su reverso es la nueva izquierda) y atrás
+ * la izquierda (su reverso es la nueva derecha). Con una, la hoja no tiene reverso: adelante se
+ * va la actual y deja ver la siguiente; atrás la anterior llega encima de la actual.
+ */
+export function carasDeVuelta(primera: number, destino: number, sentido: 'adelante' | 'atras', porPliego: 1 | 2): {
+  abajo: number[]; frente: number; reverso: number | null
+} {
+  const adelante = sentido === 'adelante'
+  if (porPliego === 1) {
+    return adelante ? { abajo: [destino], frente: primera, reverso: null } : { abajo: [primera], frente: destino, reverso: null }
+  }
+  const [vi, vd, ni, nd] = [primera, primera + 1, destino * 2, destino * 2 + 1]
+  return adelante ? { abajo: [vi, nd], frente: vd, reverso: ni } : { abajo: [ni, vd], frente: vi, reverso: nd }
+}

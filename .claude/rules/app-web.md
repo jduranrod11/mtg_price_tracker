@@ -223,6 +223,6 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
 | `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta, también por impresión exacta |
 | `web/src/componentes/ManoDePrueba.tsx`, `web/src/lib/mano.ts` | Mano de prueba del mazo (barajar, mulligan, robar) |
 | `web/src/componentes/Carpeta.tsx`, `web/src/lib/carpeta.ts` | La colección como carpeta de nueve bolsillos |
-| `web/src/componentes/Deckbox.tsx`, `Dorso.tsx`, `CuadroDelSet.tsx`, `CartaAsomada.tsx` (y `elementos.test.tsx`) | El elemento de Mazos, Buscar carta, Sondear set y Evolución |
+| `web/src/componentes/Deckbox.tsx`, `Dorso.tsx` (con `web/src/assets/dorso.jpg`, el dorso real), `CuadroDelSet.tsx`, `CartaAsomada.tsx` (y `elementos.test.tsx`) | El elemento de Mazos, Buscar carta, Sondear set y Evolución |
 | `web/src/index.css` | Diseño: los tokens de color (claro y oscuro), las fuentes y el arte de la cabecera del mazo |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |

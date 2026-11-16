@@ -34,6 +34,7 @@ export function Deckbox({ mazo }: { mazo: ResumenMazo }) {
     <div aria-hidden className="deckbox-escena h-36 w-28 shrink-0" style={estilo}>
       <div className="deckbox-3d">
         <div className="cara-caja frente">
+          {/* 'normal' y no 'small': la cara mide 88 px, 176 reales en pantallas densas (small trae 146). */}
           <img src={urlImagen(comandante, mazo.imagen_comandante?.edicion, 'normal', mazo.imagen_comandante)} alt=""
                loading="lazy" className="absolute inset-[5px] h-[calc(100%-10px)] w-[calc(100%-10px)] rounded-[5%] object-cover" />
           <span className="acrilico" />
