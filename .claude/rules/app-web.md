@@ -27,7 +27,7 @@ paths:
    respaldo por falla de red, 429 o 5xx no se guarda.
    La carta de un mazo pide su impresión exacta (`id`, `numero`, `idioma`), que va primero en
    las búsquedas (`analisis-mazos.md`).
-   **Desde el 2026-11-16 el catálogo local va primero** (cambio a Reglas #5 pendiente de autorización; ver
+   **Desde el 2026-11-16 el catálogo local va primero** (cambio a Reglas #5 autorizado por el usuario ese día; ver
    *Deuda conocida*): si se sabe la impresión (su id, su set y número o, con ese nombre, la
    inglesa más reciente; con un idioma que el catálogo no tiene sigue a la API), la URL del CDN
    se arma con su id, sin pedirle nada a la API (los tokens siguen por la API). Armar un mazo pedía 99 imágenes en fila,

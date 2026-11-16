@@ -148,7 +148,7 @@ Esta es la numeración que cita el código. Son resúmenes: el detalle está en 
    `src/analytics/dolar_efectivo.py`, y ninguna vista lo recalcula. La ganadora sale de
    `ORDEN_PREFERENCIA` con 15% de tolerancia. El benchmark es del mismo acabado y estado. La oferta
    que no puede ganar se marca con su motivo, no se borra.
-5. **Imágenes** (`app-web.md`): de Scryfall, resueltas por el servidor (`/api/imagen`) con caché.
+5. **Imágenes** (`app-web.md`): de Scryfall, resueltas por el servidor (`/api/imagen`): del catálogo local primero, la API con caché y respetando sus 429.
 6. **Escrituras desde la app web** (`app-web.md`): solo por los helpers de `src/db/`. El formato de
    las líneas de avance es contrato con el tablero, y la corrida es un subproceso exclusivo.
 7. **Costo real de compra** (`costos-compra.md`): se compara por `Precio_Total_CLP` (descuento,
