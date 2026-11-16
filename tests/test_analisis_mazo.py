@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from src import spellbook
-from src.analytics.analisis_mazo import Combo, Ficha, analizar, colores, curva, estimar_bracket, roles
+from src.analytics.analisis_mazo import Combo, Ficha, analizar, colores, curva, estimar_bracket, plantilla, roles
 
 SPELLBOOK = Path(__file__).parent / "fixtures" / "spellbook" / "estimate_bracket_atraxa.json"
 
@@ -137,10 +137,11 @@ def test_las_reglas_son_datos_una_version_nueva_cambia_el_estimado(monkeypatch: 
     assert estimar_bracket(cuatro, [], version="prueba")["bracket"] == 3
 
 
-def test_un_combo_con_una_pieza_sin_catalogo_no_se_simula_y_lo_dice() -> None:
+def test_un_combo_con_una_pieza_sin_catalogo_se_asume_temprano_y_lo_dice() -> None:
+    # Lo conservador (declarado en brackets.py): no se puede simular, mejor un bracket de más.
     combo = Combo(cartas=["Isochron Scepter", "Carta Que No Está"], produce=[], dos_cartas=True, relevante=True)
     resultado = estimar_bracket(_relleno([ISOCHRON_SCEPTER]), [combo])
-    assert resultado["bracket"] == 3 and "no se simularon" in resultado["razones"][-1]["motivo"]
+    assert resultado["bracket"] == 4 and "se asumen tempranos" in resultado["razones"][-1]["motivo"]
 
 
 def test_cuatro_game_changers_es_4_y_ninguno_es_2() -> None:
@@ -245,3 +246,24 @@ def test_un_cache_roto_no_tumba_la_consulta(tmp_path: Path, monkeypatch: pytest.
     datos = json.loads(SPELLBOOK.read_text(encoding="utf-8"))
     monkeypatch.setattr(spellbook.requests, "post", lambda *a, **k: _Respuesta(datos))
     assert spellbook.consultar([("A", 1)], [], ahora=1.0)["nombre"] == "Spicy"
+
+
+# --- Contra qué se comparan los roles (`plantilla`) --------------------------------------------
+
+def _propio() -> dict:
+    return analizar(_relleno([SOL_RING, FAREWELL]), "W", [])
+
+
+def test_sin_commander_salt_la_plantilla_trae_tierras_y_roles_informativos() -> None:
+    p = plantilla(_propio(), None, None, "Atraxa, Praetors' Voice", {})
+    claves = [f["clave"] for f in p["filas"]]
+    assert p["fuente"] == "command_zone" and p["detalle"] == "plantilla de The Command Zone (2023)"
+    assert "tierras" in claves and "tutores" in claves
+
+
+def test_la_plantilla_dice_por_que_no_compara_con_el_comandante() -> None:
+    salt = {"categorias": {}}
+    no_respondio = plantilla(_propio(), salt, None, "Atraxa, Praetors' Voice", {})
+    pocos = plantilla(_propio(), salt, {"elegible": False, "bracket": 2, "mazos": 30}, "Atraxa, Praetors' Voice", {})
+    assert "no respondió" in no_respondio["detalle"]
+    assert "pocos mazos de Atraxa, Praetors' Voice en bracket 2" in pocos["detalle"]

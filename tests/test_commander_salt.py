@@ -30,8 +30,14 @@ def test_los_promedios_se_corrigen_por_los_mazos_sin_categorias() -> None:
     assert r["promedios"]["ramp"] == 12.23 and r["promedios"]["draw"] == 13.82 and r["tierras"] == 34.82
 
 
-def test_pocos_mazos_no_dan_referencia() -> None:
-    assert cs.resumir_estadisticas({**ESTADISTICAS, "eligible": False}) is None
+def test_pocos_mazos_es_una_respuesta_y_no_un_fallo() -> None:
+    assert cs.resumir_estadisticas({**ESTADISTICAS, "eligible": False}) == {"elegible": False, "bracket": 3, "mazos": 2535}
+
+
+def test_una_respuesta_sin_el_mazo_es_un_fallo_y_no_se_guarda() -> None:
+    # Si su API cambia de forma pero responde 200, no se guarda una semana un resumen vacío.
+    with pytest.raises(ValueError):
+        cs.resumir_mazo({"name": "atraxa irl"})
 
 
 def test_atraxa_irl_contra_los_atraxa_de_bracket_3() -> None:
@@ -40,7 +46,7 @@ def test_atraxa_irl_contra_los_atraxa_de_bracket_3() -> None:
                                                             cs.CATEGORIAS)}
     assert (filas["ramp"]["cuenta"], filas["ramp"]["estado"]) == (13, "ok")
     assert (filas["spotRemoval"]["cuenta"], filas["spotRemoval"]["estado"]) == (12, "alto")   # 8,2 ± 2,1
-    assert (filas["tierras"]["cuenta"], filas["tierras"]["estado"]) == (38, "ok")             # 34,8 ± 8,7
+    assert (filas["tierras"]["cuenta"], filas["tierras"]["estado"]) == (38, "alto")           # 34,8 ± 3
     assert filas["tutors"]["rango"] == "0–3"
 
 

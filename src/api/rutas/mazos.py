@@ -272,9 +272,8 @@ def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     principal_q = [(n, q) for n, q, s in jugadas if s != "comandante"]
     resumen_spellbook = spellbook.consultar(comandantes_q, principal_q)
     combos = spellbook.combos_de(resumen_spellbook) if resumen_spellbook is not None else None
-    de_dos = [c for c in (combos or []) if c.dos_cartas and c.relevante
-              and all(any(f.nombre == n for f in fichas) for n in c.cartas)]
-    consistencia = probabilidades(fichas, de_dos)
+    sin_ficha = sum(q for n, q, s in jugadas if s != "comandante" and cartas[n] is None)
+    consistencia = probabilidades(fichas, analisis_mazo.combos_de_dos(combos, fichas), sin_ficha=sin_ficha)
     propio = analisis_mazo.analizar(fichas, identidad or "", combos, consistencia)
     # Commander Salt: su lectura del mazo (crea o actualiza el mazo en su sitio, decisión del
     # usuario) y lo que llevan los mazos del mismo comandante en el bracket estimado.
@@ -282,22 +281,9 @@ def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
             if moxfield_o_archidekt else None)
     estadisticas = (commander_salt.consultar_estadisticas(salt["comandante"], propio["bracket"]["bracket"])
                     if salt and salt.get("comandante") else None)
-    if salt and estadisticas:
-        propio["plantilla"] = {
-            "fuente": "commander_salt",
-            # El separador de miles va aparte: el nombre del comandante lleva coma ("Atraxa, Praetors' Voice").
-            "detalle": f"{estadisticas['mazos']:,}".replace(",", ".")
-                       + f" mazos de {comandantes_q[0][0]} en bracket {estadisticas['bracket']}",
-            "filas": analisis_mazo.contra_su_comandante(salt["categorias"], estadisticas["promedios"],
-                                                        propio["tierras"]["cuenta"], estadisticas.get("tierras"),
-                                                        commander_salt.CATEGORIAS),
-        }
-    else:
-        motivo = ("" if salt is None else
-                  f": Commander Salt no tiene suficientes mazos de {comandantes_q[0][0] if comandantes_q else 'este comandante'}"
-                  f" en bracket {propio['bracket']['bracket']}")
-        propio["plantilla"] = {"fuente": "command_zone", "detalle": f"plantilla de The Command Zone (2023){motivo}",
-                               "filas": [r for r in propio["roles"] if r["objetivo"]]}
+    propio["plantilla"] = analisis_mazo.plantilla(propio, salt, estadisticas,
+                                                  comandantes_q[0][0] if comandantes_q else None,
+                                                  commander_salt.CATEGORIAS)
     return valor_json({
         **propio,
         "identidad": identidad,

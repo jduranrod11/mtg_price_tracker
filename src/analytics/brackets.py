@@ -49,13 +49,14 @@ TURNOS_EXTRA_ENCADENADOS = 3
 #   espera jugar al menos seis turnos antes de ganar o perder) si el mazo **arma alguno y lo
 #   puede lanzar al turno 6 en al menos esta fracción de las partidas** (simulación de
 #   `consistencia.py`: tutores, ramp, comandante). Pedido del usuario: un combo barato que no
-#   se puede buscar no es bracket 4; la redundancia sí. Calibrado el 2026-11-15 con sus mazos:
-#   k'rrik irl 64% (19 tutores: el usuario lo ve 4), zhulodok irl 7%, atraxa irl 3% (el
-#   usuario y Commander Salt lo ven 3). Antes era "ninguna pieza de más de 5 de maná", que
-#   ponía a atraxa en el 4 y a k'rrik en el 3 (Peer into the Abyss cuesta 7, pero K'rrik
-#   paga el negro con vida).
+#   se puede buscar no es bracket 4; la redundancia sí. Calibración y versiones anteriores,
+#   en `analisis-mazos.md`.
 TURNO_TEMPRANO = 6
+# El bracket 4 espera al menos cuatro turnos (misma guía): la cifra al 4 se muestra al lado.
+TURNO_RAPIDO = 4
 PROBABILIDAD_COMBO_TEMPRANO = 0.25
+# * Un combo con una pieza sin catálogo no se puede simular: **se asume temprano** (lo
+#   conservador: mejor un bracket de más que uno de menos) y la razón lo dice.
 # * "De dos cartas" es lo que Commander Spellbook marca `definitelyTwoCard` **o**
 #   `arguablyTwoCard` (uno de tres donde una pieza es el comandante, o con requisitos
 #   fáciles): se cuentan los dos, y la razón nombra al comandante cuando está.

@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Set
 
 from src.analytics.brackets import (
     PROBABILIDAD_COMBO_TEMPRANO,
+    TURNO_RAPIDO,
     TURNO_TEMPRANO,
     TURNOS_EXTRA_ENCADENADOS,
     VERSIONES,
@@ -225,6 +226,12 @@ def _cumple(regla: ReglasBracket, gcs: int, tierras_masivas: bool, turnos_extra:
     }
 
 
+def combos_de_dos(combos: Optional[List[Combo]], fichas: List[Ficha]) -> List[Combo]:
+    """Los combos de dos cartas relevantes cuyas piezas están todas en el catálogo (los que se simulan)."""
+    nombres = {f.nombre for f in fichas}
+    return [c for c in (combos or []) if c.dos_cartas and c.relevante and all(n in nombres for n in c.cartas)]
+
+
 def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version: str = VIGENTE,
                     consistencia: Optional[Dict[int, float]] = None) -> dict:
     """El bracket más bajo cuyas reglas (`VERSIONES[version]`) cumple la lista, con cada razón.
@@ -255,9 +262,10 @@ def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version:
     if consistencia is None:
         # Import diferido: `consistencia` usa las fichas y combos de este módulo.
         from src.analytics.consistencia import probabilidades
-        consistencia = probabilidades(fichas, [c for c in de_dos if c not in sin_evaluar])
+        consistencia = probabilidades(fichas, combos_de_dos(combos, fichas))
     prob = consistencia.get(TURNO_TEMPRANO, 0.0)
-    tempranos = list(de_dos) if de_dos and prob >= PROBABILIDAD_COMBO_TEMPRANO else []
+    # Una pieza sin catálogo no se simula: se asume temprano (lo conservador, ver brackets.py).
+    tempranos = list(de_dos) if de_dos and (prob >= PROBABILIDAD_COMBO_TEMPRANO or sin_evaluar) else []
     tierras_masivas += sorted({n for c in combos if c.tierras_masivas for n in c.cartas} - set(tierras_masivas))
     encadena = len(turnos_extra) >= TURNOS_EXTRA_ENCADENADOS or any(c.turnos_extra for c in combos)
     hechos = dict(gcs=len(gcs), tierras_masivas=bool(tierras_masivas), turnos_extra=bool(turnos_extra),
@@ -289,10 +297,10 @@ def estimar_bracket(fichas: List[Ficha], combos: Optional[List[Combo]], version:
     if de_dos:
         regla = reglas[desde("combos")]
         frecuencia = (f"en el {prob:.0%} de las partidas simuladas tiene uno armado y lanzable al turno "
-                      f"{TURNO_TEMPRANO} ({consistencia.get(4, 0.0):.0%} al 4)")
+                      f"{TURNO_TEMPRANO} ({consistencia.get(TURNO_RAPIDO, 0.0):.0%} al {TURNO_RAPIDO})")
         juicio = (f"{'es' if tempranos else 'no es'} consistente (umbral: {PROBABILIDAD_COMBO_TEMPRANO:.0%})")
-        sin_cat = (f" Sin catálogo, no se simularon: {'; '.join(piezas(c) for c in sin_evaluar)}."
-                   if sin_evaluar else "")
+        sin_cat = (f" Con una pieza sin catálogo no se pueden simular, y se asumen tempranos: "
+                   f"{'; '.join(piezas(c) for c in sin_evaluar)}." if sin_evaluar else "")
         razones.append({"bracket": regla.numero,
                         "motivo": f"Combos de dos cartas ({'; '.join(piezas(c) for c in de_dos)}): {frecuencia}, "
                                   f"{juicio}. El {regla.numero} los admite "
@@ -344,9 +352,10 @@ def analizar(fichas: List[Ficha], identidad: str, combos: Optional[List[Combo]],
     }
 
 
-def _margen(referencia: float) -> float:
-    """Dentro de referencia ± esto está bien: un cuarto, y nunca menos de 2 cartas."""
-    return max(2.0, referencia * 0.25)
+def _margen(referencia: float, clave: str = "") -> float:
+    """Dentro de referencia ± esto está bien: un cuarto, y nunca menos de 2 cartas. Las tierras,
+    ± 3: un cuarto de 35 (± 9) casi nunca salía de "ok"."""
+    return 3.0 if clave == "tierras" else max(2.0, referencia * 0.25)
 
 
 def contra_su_comandante(categorias: Dict[str, List[str]], promedios: Dict[str, float], tierras: int,
@@ -362,10 +371,37 @@ def contra_su_comandante(categorias: Dict[str, List[str]], promedios: Dict[str, 
             continue
         cartas = categorias.get(categoria, []) if categoria else []
         cuenta = tierras if clave == "tierras" else len(cartas)
-        margen = _margen(referencia)
+        margen = _margen(referencia, clave)
         estado = "bajo" if cuenta < referencia - margen else "alto" if cuenta > referencia + margen else "ok"
         filas.append({"clave": clave, "nombre": nombre, "cuenta": cuenta, "objetivo": round(referencia, 1),
                       "rango": f"{max(round(referencia - margen), 0)}–{round(referencia + margen)}", "estado": estado,
                       "cartas": sorted(set(cartas))})
     return filas
+
+
+def plantilla(propio: dict, salt: Optional[dict], estadisticas: Optional[dict], comandante: Optional[str],
+              categorias_salt: Dict[str, tuple]) -> dict:
+    """Contra qué se comparan los roles, y por qué (idea del usuario: los mazos del mismo
+    comandante en el bracket estimado). `estadisticas` es lo de Commander Salt: `None` si no
+    respondió, `elegible` falso si tiene pocos mazos de ese comandante en ese bracket."""
+    quien = comandante or "este comandante"
+    if salt and estadisticas and estadisticas.get("elegible"):
+        detalle = (f"{estadisticas['mazos']:,}".replace(",", ".")   # el nombre lleva coma: el separador va aparte
+                   + f" mazos de {quien} en bracket {estadisticas['bracket']}")
+        filas = contra_su_comandante(salt["categorias"], estadisticas["promedios"], propio["tierras"]["cuenta"],
+                                     estadisticas.get("tierras"), categorias_salt)
+        return {"fuente": "commander_salt", "detalle": detalle, "filas": filas}
+    if salt is None:
+        motivo = ""
+    elif estadisticas is None:
+        motivo = ": Commander Salt no respondió con los mazos del comandante"
+    else:
+        motivo = f": Commander Salt tiene pocos mazos de {quien} en bracket {estadisticas.get('bracket')}"
+    tierras = propio["tierras"]["cuenta"]
+    fila_tierras = {"clave": "tierras", "nombre": "Tierras", "cuenta": tierras, "objetivo": None,
+                    "rango": propio["tierras"]["rango"],
+                    "estado": "bajo" if tierras < OBJETIVO_TIERRAS[0] else "alto" if tierras > OBJETIVO_TIERRAS[1] else "ok",
+                    "cartas": []}
+    return {"fuente": "command_zone", "detalle": f"plantilla de The Command Zone (2023){motivo}",
+            "filas": [*propio["roles"], fila_tierras]}
 

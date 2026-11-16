@@ -214,3 +214,31 @@ def test_sin_lista_no_hay_analisis(base, entorno, catalogo) -> None:
     with _cliente(base, entorno) as cliente:
         respuesta = cliente.get(f"/api/mazos/{_id(cliente)}/analisis")
     assert respuesta.status_code == 422
+
+
+def test_el_analisis_no_se_cae_sin_commander_salt_ni_estadisticas(base, entorno, catalogo,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    from src import commander_salt, spellbook
+    from src.db.models import Mazo
+
+    monkeypatch.setattr(spellbook, "consultar", lambda comandantes, principal: None)
+    monkeypatch.setattr(commander_salt, "consultar_mazo",
+                        lambda url, clave: {"comandante": "sheoldred_the_apocalypse", "categorias": {}, "bracket": 3,
+                                            "bracket_continuo": 3.7, "poder": 6.9, "salt": 10.0, "arquetipo": None,
+                                            "categoria": None, "resena": None, "criterios": {}, "razones": [],
+                                            "subirlo": [], "bajarlo": [], "combos": 0, "enlace": None})
+    monkeypatch.setattr(commander_salt, "consultar_estadisticas", lambda comandante, bracket: None)
+    _, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        _con_lista(base)
+        mazo_id = _id(cliente)
+        with Sesion() as sesion:
+            sesion.get(Mazo, mazo_id).fuente_url = "https://moxfield.com/decks/LFKfAemPYnmSvpMIdjELCA"
+            sesion.commit()
+        respuesta = cliente.get(f"/api/mazos/{mazo_id}/analisis")
+
+    assert respuesta.status_code == 200
+    datos = respuesta.json()
+    # El mazo de la prueba no tiene sección comandante: identidad desconocida, y la plantilla lo dice bien.
+    assert datos["identidad"] is None and datos["fuentes"]["commander_salt"]["bracket"] == 3
+    assert "no respondió" in datos["plantilla"]["detalle"]
