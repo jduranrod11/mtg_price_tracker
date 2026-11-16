@@ -133,6 +133,28 @@ integrar y su sección acá al cerrar. Ninguna toca el pipeline de precios: se a
   en pesos** para lo que haya que comprar. Modos: solo mi colección, colección + $X, y
   mejorar un mazo (propone cambios). Cada carta trae su porqué; determinista y auditable. Un
   modelo de lenguaje, si suma, después y solo para explicar el tema del mazo.
+* **F5, diseño propuesto (2026-11-16, para que el usuario lo apruebe; sin código todavía).**
+  Decisiones tomadas en su ausencia, cada una revisable:
+  - **Primero "mejorar un mazo", después "armar desde cero".** Con 7 mazos reales, el valor
+    inmediato es proponer cambios (qué sacar, qué meter) con su porqué y su costo; armar 99
+    desde cero reusa todo lo mismo con más restricciones.
+  - **Candidatas**: cartas legales en Commander dentro de la identidad del comandante (catálogo
+    de Scryfall), sin las prohibidas, y con al menos un rol o sinergia; el grupo se acota a
+    unas pocas centenas antes de optimizar.
+  - **Puntaje sin popularidad** (decisión del usuario sobre EDHREC, que vale igual para la
+    inclusión de Commander Salt): sinergia por texto y tipos con el comandante y el mazo
+    (palabras clave, tipos de criatura, disparadores que el mazo alimenta), rol que le falta
+    contra el promedio de su comandante y bracket (F4), combos de Spellbook que completa, y
+    si ya se tiene (colección del dueño, copias compartidas por impresión).
+  - **Optimizador**: programación lineal entera con `scipy.optimize.milp` (ya está en el
+    stack por el optimizador del carrito): una carta 0/1 por candidata, singleton salvo
+    básicas, 99 cartas, cuotas por rol con rango, curva aproximada por tramos de valor de
+    maná, tope de Game Changers y de combos tempranos según el **bracket objetivo** (las
+    reglas versionadas de la F4) y **presupuesto en CLP** para lo que no se tiene, con el
+    precio local vigente o la referencia de Card Kingdom marcada (como el costo de completar).
+  - **Modos**: solo mi colección; mi colección + $X; mejorar un mazo con a lo más N cambios.
+  - **Salida auditable**: cada carta que entra o sale con su porqué (rol, sinergia, combo,
+    precio) y el bracket estimado del resultado con las mismas razones de la F4.
 * **F6. Escáner propio.** Cámara del móvil, OCR del código de set y número de coleccionista
   (las cartas modernas lo imprimen abajo a la izquierda), validación contra Scryfall y el
   nombre como respaldo. Solo si, medido con cartas del usuario, se acerca a ManaBox.
