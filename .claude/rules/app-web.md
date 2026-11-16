@@ -166,21 +166,29 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   días"): el efecto no es la única señal.
   En **Colección**, la **carpeta** (`Carpeta.tsx`, `lib/carpeta.ts`): nueve bolsillos por
   página, dos páginas abiertas en pantalla ancha y una en el teléfono, las más valiosas
-  primero, cada carta en su impresión exacta con su valor debajo; las foil y etched brillan.
-  Se pasa de página con botones o flechas. Al pie, "N mazos" si la copia se mueve entre mazos
+  primero, cada carta en su impresión exacta con su valor debajo; las foil y etched brillan
+  (recién cuando la carta cargó: antes el arcoíris aparecía sobre el bolsillo vacío). Se pasa
+  de página con botones o flechas y **la hoja gira sobre el lomo** (3D: por delante la página
+  que se va, por detrás la que llega, con sombra al pasar de canto); las páginas vecinas se
+  precargan para que el reverso no llegue vacío. Al pie, "N mazos" si la copia se mueve entre mazos
   y "≈" si el valor es de otra impresión (como la insignia de la tabla). La tabla sigue al lado
   (*Carpeta | Tabla*, se recuerda en el navegador), con la misma búsqueda, y **sacar una
   suelta se hace desde la tabla**.
   El resto (2026-11-16, ideas del usuario para el deckbox): **lista de Mazos**, cada mazo en
-  su deckbox (`Deckbox.tsx`) con los colores de su identidad, el arte del comandante de
-  etiqueta y una ventana con la pila de cartas que ya tiene (`lleno`: lo que no falta, sin
-  básicas); con el puntero se abre la tapa y asoma el comandante; sin lista (o sin comandante),
-  la caja vacía.
+  su deckbox **3D isométrico** (`Deckbox.tsx`, seis caras con CSS): el comandante de frente
+  tras una ventana de acrílico, la caja en los colores de su identidad y, por el costado, la
+  pila de cartas que ya tiene (`lleno`: lo que no falta, sin básicas). Con el puntero gira
+  hacia uno y la tapa se levanta. La primera versión (caja plana con el arte de etiqueta y el
+  comandante saliendo) la descartó el usuario: tapaba al comandante y lo mostraba dos veces.
+  Sin lista (o sin comandante), la caja vacía.
   **Actualizar**: cada tienda del tablero es un dorso en miniatura que **se gira** al terminar
   (como una carta usada), y mientras busca dice qué carta (`ultima_carta`; leerla con su
   apóstrofo, "Akroma's Memorial", pidió arreglar `src/progreso.py`). **Buscar carta**:
-  la carta espera boca abajo (`Dorso.tsx`, un homenaje dibujado, no el arte real) y se da
-  vuelta cuando llegan los precios; la página vacía muestra el dorso. **Sondear set**: el
+  la carta espera boca abajo y se da vuelta cuando llegan los precios; la página vacía muestra
+  el dorso. **El dorso es el real** (pedido del usuario): `web/src/assets/dorso.jpg`, bajado
+  una vez del CDN de Scryfall (`backs.scryfall.io`, 488 × 680, 80 KB) y servido con la app,
+  como los símbolos de maná; también en miniatura en Actualizar. Es arte de Wizards en uso de
+  fan, no comercial, como el logo: si el sistema se publica, se revisa. **Sondear set**: el
   cuadro del set (`CuadroDelSet.tsx`), cada número con el color de su rareza y lleno si tiene
   oferta, enlazado a la mejor. **WhatsApp**: cada grupo como una saga de `dias_mensajes`
   capítulos, uno por día desde la importación (verde, ámbar desde `dias_aviso`, rojo al
