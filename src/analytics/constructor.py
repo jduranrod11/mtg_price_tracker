@@ -37,7 +37,10 @@ from src.analytics.analisis_mazo import (
 TEMAS: Dict[str, Tuple[str, str]] = {
     "contadores": ("contadores +1/+1", r"\+1/\+1 counter|proliferate|counter on (it|target|each)"),
     "fichas": ("fichas", r"create (a|an|one|two|three|x|that many) .*token|tokens? you control"),
-    "sacrificio": ("sacrificio", r"sacrifice (a|an|another|two)|whenever (a|another) (creature|permanent) .*dies"),
+    # Con las muertes: Teysa Karlov ("if a creature dying causes a triggered ability...") no tocaba
+    # ningún tema y armar un mazo para ella salía sin su paquete (Zulaport, Blood Artist).
+    "sacrificio": ("sacrificio y muertes", r"sacrifice (a|an|another|two)|whenever [^.]*\bdies\b|"
+                                           r"\bdying\b"),
     "cementerio": ("cementerio", r"from your graveyard|return target .* card from your graveyard|mill"),
     # El paquete de reanimación de k'rrik irl (Animate Dead, Necromancy) no tocaba ningún tema.
     "reanimar": ("reanimar", r"creature card (in|from) a graveyard|from a graveyard onto the battlefield|"
@@ -134,9 +137,13 @@ def temas_de(f: Ficha, pesos: Dict[str, float]) -> List[str]:
     return tocados
 
 
-def puntaje(f: Ficha, pesos: Dict[str, float]) -> Tuple[float, List[str], Set[str]]:
-    """(puntaje, temas que toca, roles). Sin popularidad: texto, tipos, roles y Game Changer."""
-    tocados = temas_de(f, pesos)
+def puntaje(f: Ficha, pesos: Dict[str, float], max_temas: Optional[int] = None) -> Tuple[float, List[str], Set[str]]:
+    """(puntaje, temas que toca, roles). Sin popularidad: texto, tipos, roles y Game Changer.
+
+    `max_temas` cuenta solo los temas de más peso que toca (armar desde cero usa 2): sin tope,
+    una carta que nombra cinco temas a la vez sumaba más que una buena para el comandante.
+    """
+    tocados = sorted(temas_de(f, pesos), key=lambda t: -pesos[t])[:max_temas] if max_temas else temas_de(f, pesos)
     roles = roles_de(f)
     extra = PESO_GAME_CHANGER if f.game_changer else 0.0
     eficiencia = PESO_EFICIENCIA * max(0.0, 3 - f.valor_mana) if roles else 0.0
@@ -168,7 +175,8 @@ class Restricciones:
 
 
 def preseleccionar(candidatas: List[Candidata], pesos: Dict[str, float], deficit: Set[str],
-                   maximo: int = CANDIDATAS_MAXIMO, aseguradas: Optional[Set[str]] = None) -> List[Candidata]:
+                   maximo: int = CANDIDATAS_MAXIMO, aseguradas: Optional[Set[str]] = None,
+                   max_temas: Optional[int] = None) -> List[Candidata]:
     """Las mejores candidatas para optimizar: por puntaje y por los roles que faltan (el valor
     se calcula una vez: son ~25 mil cartas con ~20 expresiones cada una).
 
@@ -177,7 +185,7 @@ def preseleccionar(candidatas: List[Candidata], pesos: Dict[str, float], deficit
     """
     valores = []
     for c in candidatas:
-        p, _, roles = puntaje(c.ficha, pesos)
+        p, _, roles = puntaje(c.ficha, pesos, max_temas)
         valor = p + PESO_FALTA_ROL * len(roles & deficit) + (0.5 if c.propia else 0)
         if valor > 0:
             valores.append((-valor, c.ficha.nombre, c))

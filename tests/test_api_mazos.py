@@ -276,3 +276,24 @@ def test_mejorar_un_mazo_desde_la_api(base, entorno, catalogo, monkeypatch: pyte
     assert datos["edhrec"]["enlace"].startswith("https://edhrec.com/commanders/")
     assert all("edhrec" in c for c in datos["entran"] + datos["salen"])
     assert sin_comandante.status_code == 422 and fuera_de_rango.status_code == 422
+
+
+def test_armar_un_mazo_desde_la_api(base, entorno, catalogo, monkeypatch: pytest.MonkeyPatch) -> None:
+    """El buscador de comandantes, la validación y lo que dice cuando la colección no alcanza
+    (el catálogo de prueba trae pocas cartas). Sin red: EDHREC no responde."""
+    from src import edhrec
+
+    ATRAXA = "Atraxa, Praetors' Voice"
+    monkeypatch.setattr(edhrec, "consultar", lambda comandantes, bracket: None)
+    with _cliente(base, entorno) as cliente:
+        sugerencias = cliente.get("/api/mazos/comandantes", params={"q": "atra"}).json()["comandantes"]
+        # Sin signos: "krrik" encuentra a K'rrik; acá, "praetorsvoice" a Atraxa, Praetors' Voice.
+        sin_signos = cliente.get("/api/mazos/comandantes", params={"q": "praetorsvoice"}).json()["comandantes"]
+        no_comandante = cliente.post("/api/mazos/armar", json={"comandante": "Sol Ring", "dueno": "Pepe"})
+        corta = cliente.post("/api/mazos/armar", json={"comandante": ATRAXA, "dueno": "Pepe", "bracket_objetivo": 4})
+        fuera_de_rango = cliente.post("/api/mazos/armar", json={"comandante": ATRAXA, "dueno": "Pepe", "bracket_objetivo": 9})
+    assert ATRAXA in sugerencias and ATRAXA in sin_signos
+    assert no_comandante.status_code == 422 and "no puede ser comandante" in no_comandante.json()["detail"]
+    assert fuera_de_rango.status_code == 422
+    datos = corta.json()
+    assert corta.status_code == 200 and not datos["ok"] and "cartas jugables" in datos["motivo"]

@@ -62,7 +62,7 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 | `src/api/`, `web/` | App web: FastAPI (`rutas/` por área) y front React (`src/paginas/`, `src/componentes/`) |
 | `src/movil.py`, `web/movil/`, `web/src/movil/` | Foto y PWA de solo lectura para el móvil |
 | `src/alertas.py`, `src/imagenes_telegram.py`, `src/bot_telegram.py` | Telegram: alertas, imágenes y bot |
-| `src/busqueda.py`, `src/sondeo_set.py`, `src/mazos.py`, `src/identidad_tokens.py`, `src/catalogo_scryfall.py`, `src/spellbook.py`, `src/commander_salt.py`, `src/edhrec.py` | Búsqueda puntual y sondeo de un set (sin escribir precios), mazos, tokens, el catálogo de Scryfall y las fuentes del bracket y de EDHREC (`coleccion-mazos.md`, `analisis-mazos.md`) |
+| `src/busqueda.py`, `src/sondeo_set.py`, `src/mazos.py`, `src/identidad_tokens.py`, `src/catalogo_scryfall.py`, `src/spellbook.py`, `src/commander_salt.py`, `src/edhrec.py` | Búsqueda puntual y sondeo de un set (sin escribir precios), mazos, tokens, el catálogo de Scryfall y las fuentes del bracket y de EDHREC (`coleccion-mazos.md`, `analisis-mazos.md`, `constructor.md`) |
 | `src/whatsapp.py`, `src/listas_venta.py`, `src/importar_whatsapp.py`, `src/correo_whatsapp.py` | Ofertas de WhatsApp |
 | `src/runner.py`, `src/progreso.py`, `src/programacion.py`, `src/consola_corrida.py` | Subprocesos, avance del tablero, tarea diaria y su ventana |
 | `src/utils/` | `parsers.py` (atributos del título), `tokens.py`, `logger.py`, `energia.py` (no suspender en corrida) |
@@ -89,7 +89,7 @@ regla**: ahí está por qué las cosas son como son, y casi todo está medido.
 | `app-web.md` | Reglas #5 imágenes, #6 escrituras y líneas de avance, *App web* |
 | `movil.md` | *Foto para el móvil* |
 | `whatsapp.md` | *Ofertas de WhatsApp* |
-| `catalogo.md`, `coleccion-mazos.md`, `analisis-mazos.md` | *Catálogo de cartas*, *Identidad de un token*, *Importar un mazo entero*; el **plan** de colección, mazos y constructor de Commander (F1-F6); el análisis y bracket de un mazo (F4) |
+| `catalogo.md`, `coleccion-mazos.md`, `analisis-mazos.md`, `constructor.md` | *Catálogo de cartas*, *Identidad de un token*, *Importar un mazo entero*; el **plan** de colección, mazos y constructor de Commander (F1-F6); el análisis y bracket de un mazo (F4); el constructor: mejorar y armar (F5) |
 | `busqueda.md` | *Buscar una sola carta* |
 | `sondeo.md` | *Sondear un set entero* |
 | `bot-telegram.md` | *Bot de Telegram* |

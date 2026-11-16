@@ -8,6 +8,8 @@ en cambio, se reemplazan enteras: una etiqueta que Scryfall retiró tiene que ir
 """
 import json
 import os
+import re
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple, Type
@@ -327,6 +329,46 @@ def etiquetas_con_ancestros(session: Session, oracle_ids: Iterable[str]) -> Dict
             if etiqueta_id in por_id:
                 resultado[oracle_id] |= subir(por_id[etiqueta_id])
     return resultado
+
+
+def puede_ser_comandante(carta: CartaOracle) -> bool:
+    """Legal en Commander y comandante por sí misma: criatura legendaria (la cara de adelante)
+    o el texto que lo permite ("can be your commander", algunos planeswalkers y fondos).
+    Primera versión de armar desde cero: un solo comandante (los compañeros, después)."""
+    if carta.legal_commander != "legal" or carta.layout in LAYOUTS_NO_CARTA:
+        return False
+    frente = (carta.tipo or "").split("//")[0]
+    return ("Legendary" in frente and "Creature" in frente) or "can be your commander" in (carta.texto or "")
+
+
+def _llano(texto: str) -> str:
+    """Minúsculas, sin acentos ni signos: "K'rrik" y "krrik" son lo mismo para buscar."""
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower())
+
+
+def comandantes_que_calzan(session: Session, texto: str, limite: int = 15) -> List[str]:
+    """Nombres de cartas que pueden ser comandante y contienen `texto` sin importar signos ni
+    acentos (para el buscador de *armar un mazo*: "krrik" encuentra a K'rrik), los que
+    empiezan así primero. Son unas pocas miles de legendarias: se filtran en Python."""
+    buscado = _llano(texto or "")
+    if len(buscado) < 2:
+        return []
+    filas = session.scalars(select(CartaOracle).where(
+        CartaOracle.legal_commander == "legal",
+        (CartaOracle.tipo.like("%Legendary%")) | (CartaOracle.texto.like("%can be your commander%"))))
+    calzan = [(not _llano(c.nombre).startswith(buscado), len(c.nombre), c.nombre) for c in filas
+              if buscado in _llano(c.nombre) and puede_ser_comandante(c)]
+    return list(dict.fromkeys(n for _, _, n in sorted(calzan)))[:limite]
+
+
+def tierras_de(session: Session, identidad: str) -> List[CartaOracle]:
+    """Las tierras legales en Commander dentro de una identidad, sin las básicas (armar un
+    mazo pone las básicas aparte)."""
+    permitidos = set(identidad)
+    filas = session.scalars(select(CartaOracle).where(CartaOracle.legal_commander == "legal"))
+    return [c for c in filas
+            if c.layout not in LAYOUTS_NO_CARTA and "Land" in (c.tipo or "").split("//")[0]
+            and not (c.tipo or "").startswith("Basic") and set(c.identidad_color or "") <= permitidos]
 
 
 def candidatas_de(session: Session, identidad: str) -> List[CartaOracle]:

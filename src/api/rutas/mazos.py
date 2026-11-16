@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from src import commander_salt, edhrec, spellbook
 from src.analytics.consistencia import probabilidades
 from src.analytics import analisis_mazo, constructor
+from src.analytics import armar_mazo as desde_cero
 from src.analytics.brackets import VERSIONES, VIGENTE
 from src.analytics.costo_mazo import costo_de_completar
 from src.analytics.valor_coleccion import cargar_indice
@@ -95,6 +96,95 @@ def listar(cache: CacheDatos = Depends(obtener_cache)) -> dict:
     for m in mazos:
         m["identidad"] = _identidad(m["comandantes"])
     return valor_json({"mazos": mazos})
+
+
+@router.get("/comandantes")
+def comandantes(q: str = "") -> dict:
+    """Cartas que pueden ser comandante con ese texto (el buscador de *armar un mazo*)."""
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
+    if sesion_catalogo is None:
+        return {"comandantes": []}
+    try:
+        return {"comandantes": db_catalogo.comandantes_que_calzan(sesion_catalogo, q)}
+    finally:
+        sesion_catalogo.close()
+
+
+class PedidoArmar(BaseModel):
+    comandante: str = Field(min_length=1, max_length=200)
+    dueno: str = Field(min_length=1, max_length=100)
+    bracket_objetivo: int = Field(default=3, ge=1, le=5)
+    presupuesto_clp: Optional[float] = Field(default=None, gt=0)
+    fijas: List[str] = Field(default_factory=list, max_length=60)
+
+
+@router.post("/armar")
+def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Un mazo de 100 para ese comandante, con la colección del dueño o con un presupuesto (F5,
+    `armar_mazo.py`). No escribe nada: guardarlo es importar su lista como cualquier mazo."""
+    with cache.sesiones() as sesion:
+        propias = {carta for d, carta in quien_la_tiene(sesion) if d == pedido.dueno}
+        # Los comandantes de los mazos que ya existen no entran: moverlos rompería ese mazo.
+        comandantes_ajenos = db_mazos.comandantes_de_otros(sesion, 0)
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
+    if sesion_catalogo is None:
+        raise HTTPException(status_code=409,
+                            detail="El catálogo de Scryfall no está cargado: uv run scripts/actualizar_catalogo.py")
+    try:
+        carta = db_catalogo.carta_por_nombre(sesion_catalogo, pedido.comandante.strip())
+        if carta is None or not db_catalogo.puede_ser_comandante(carta):
+            raise HTTPException(status_code=422, detail=f"«{pedido.comandante}» no puede ser comandante.")
+        identidad = carta.identidad_color or ""
+        hechizos = db_catalogo.candidatas_de(sesion_catalogo, identidad)
+        tierras = db_catalogo.tierras_de(sesion_catalogo, identidad)
+        etiquetas = db_catalogo.etiquetas_con_ancestros(sesion_catalogo, {c.oracle_id for c in [carta, *hechizos, *tierras]})
+    finally:
+        sesion_catalogo.close()
+    comandante = analisis_mazo.ficha(carta.nombre, 1, "comandante", carta, etiquetas.get(carta.oracle_id, set()))
+
+    def candidata(c: CartaOracle) -> constructor.Candidata:
+        return constructor.Candidata(analisis_mazo.ficha(c.nombre, 1, "mainboard", c, etiquetas.get(c.oracle_id, set())),
+                                     propia=c.nombre in propias)
+
+    reglas = VERSIONES[VIGENTE][pedido.bracket_objetivo]
+    restricciones = desde_cero.RestriccionesArmado(
+        presupuesto_clp=pedido.presupuesto_clp, tope_game_changers=reglas.max_game_changers,
+        admite_tierras_masivas=reglas.destruccion_masiva_de_tierras, admite_turnos_extra=reglas.turnos_extra != "ninguno",
+        fijas=set(pedido.fijas))
+    con_plata = pedido.presupuesto_clp is not None
+    pedido_de, tasar = _tasadores(cache, con_plata)
+    resumen_edhrec = edhrec.consultar([carta.nombre], pedido.bracket_objetivo)
+    resultado = desde_cero.armar([comandante], identidad, [candidata(c) for c in hechizos], [candidata(c) for c in tierras],
+                                 restricciones, tasar if con_plata else None, excluidas=comandantes_ajenos,
+                                 aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)))
+    for c in resultado.get("hechizos", []) + resultado.get("tierras", []):
+        c["edhrec"] = None if c.get("basica") else edhrec.dato_de(resumen_edhrec, c["nombre"])
+    compras = [h["nombre"] for h in resultado.get("hechizos", []) if not h["propia"]]
+    if con_plata and compras:
+        costo = pedido_de(compras)   # lo que se paga es el pedido (Reglas #7)
+        resultado["costo_clp"], resultado["pedidos"] = costo["total_clp"], costo["pedidos"]
+    resultado["edhrec"] = ({"mazos": resumen_edhrec["mazos"], "bracket": resumen_edhrec["bracket"],
+                            "enlace": edhrec.enlace(resumen_edhrec)} if resumen_edhrec else None)
+    return valor_json({**resultado, "dueno": pedido.dueno, "identidad": identidad, "bracket_objetivo": pedido.bracket_objetivo,
+                       "modo": "coleccion" if pedido.presupuesto_clp is None else "presupuesto"})
+
+
+def _tasadores(cache: CacheDatos, con_plata: bool) -> Tuple:
+    """`(pedido_de, tasar)`: el costo de comprar unas cartas (el mismo cálculo que "para
+    completarlo": la oferta local que gana o Card Kingdom × tasa) y su precio por carta.
+    Sin presupuesto no se lee nada: "solo mi colección" no compra."""
+    tasa = cache.tasa() if con_plata else None
+    indice = cargar_indice() if con_plata else None
+    snapshot = cache.snapshot() if con_plata else None
+
+    def pedido_de(nombres: List[str]) -> dict:
+        return costo_de_completar([{"carta_nombre": n, "cantidad": 1, "scryfall_id": None, "acabado": "nonfoil"}
+                                   for n in nombres], snapshot, tasa, indice)
+
+    def tasar(nombres: List[str]) -> Dict[str, dict]:
+        return {c["carta_nombre"]: c for c in pedido_de(nombres)["cartas"]}
+
+    return pedido_de, tasar
 
 
 @router.get("/{mazo_id}")
@@ -398,17 +488,7 @@ def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_ca
         pisos=pisos, promedios=promedios, protegidas=protegidas | set(pedido.fijas))
     # Precios solo si hay presupuesto: "solo mi colección" no compra nada.
     con_plata = pedido.presupuesto_clp is not None
-    tasa = cache.tasa() if con_plata else None
-    indice = cargar_indice() if con_plata else None
-    snapshot = cache.snapshot() if con_plata else None
-
-    def pedido_de(nombres: List[str]) -> dict:
-        # El mismo cálculo que "para completarlo": la oferta local que gana o Card Kingdom × tasa.
-        return costo_de_completar([{"carta_nombre": n, "cantidad": 1, "scryfall_id": None, "acabado": "nonfoil"}
-                                   for n in nombres], snapshot, tasa, indice)
-
-    def tasar(nombres: List[str]) -> Dict[str, dict]:
-        return {c["carta_nombre"]: c for c in pedido_de(nombres)["cartas"]}
+    pedido_de, tasar = _tasadores(cache, con_plata)
 
     # Lo que Commander Salt ve en las cartas del mazo y las etiquetas no (maná rápido, stax...).
     extra_mazo: Dict[str, float] = {}

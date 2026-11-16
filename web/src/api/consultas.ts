@@ -21,6 +21,7 @@ import type {
   Estado,
   Evolucion,
   ImpresionCatalogo,
+  MazoArmadoNuevo,
   MejoraMazo,
   OfertasCarta,
   Optimizacion,
@@ -545,6 +546,46 @@ export function useAnalisisMazo(id: number, habilitado: boolean) {
     queryFn: () => api.get<AnalisisMazo>(`/api/mazos/${id}/analisis`),
     enabled: habilitado,
     staleTime: 5 * 60 * 1000,
+  })
+}
+
+/** Cartas que pueden ser comandante con ese texto (el buscador de armar un mazo). */
+export function useComandantes(texto: string) {
+  const q = texto.trim()
+  return useQuery({
+    queryKey: ['comandantes', q],
+    queryFn: () => api.get<{ comandantes: string[] }>(`/api/mazos/comandantes?q=${encodeURIComponent(q)}`),
+    enabled: q.length >= 2,
+    staleTime: 60 * 60 * 1000,
+  })
+}
+
+export interface PedidoArmar {
+  comandante: string
+  dueno: string
+  bracket_objetivo: number
+  presupuesto_clp: number | null
+  fijas: string[]
+}
+
+/** Arma un mazo desde cero (F5). No escribe nada. */
+export function useArmarDesdeCero() {
+  return useMutation({ mutationFn: (pedido: PedidoArmar) => api.post<MazoArmadoNuevo>('/api/mazos/armar', pedido) })
+}
+
+/**
+ * Guarda el mazo armado como un mazo más, en diseño: su lista pasa por el mismo importador que
+ * una lista pegada en Ajustes (comandante y principal), y lo que falta queda en la wishlist.
+ */
+export function useGuardarMazoArmado() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ texto, nombre, dueno }: { texto: string; nombre: string; dueno: string }) => {
+      const cargado = await api.post<{ id: string }>('/api/ajustes/mazos', { texto, nombre })
+      return api.post<{ mazo: string }>(`/api/ajustes/mazos/${cargado.id}/importar`,
+                                        { secciones: ['comandante', 'mainboard'], nombre_mazo: nombre, dueno })
+    },
+    onSuccess: () => cliente.invalidateQueries(),
   })
 }
 

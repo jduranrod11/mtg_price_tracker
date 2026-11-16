@@ -1,0 +1,81 @@
+import { fireEvent, screen } from '@testing-library/react'
+
+import type { MazoArmadoNuevo } from '../api/tipos'
+import { renderizar } from '../pruebas/render'
+import { ArmarMazo } from './ArmarMazo'
+
+// Lo que armó para K'rrik con la colección de Pepe el 2026-11-16 (recortado).
+const MAZO: MazoArmadoNuevo = {
+  ok: true, modo: 'coleccion', dueno: 'Pepe', identidad: 'B', bracket_objetivo: 4,
+  comandantes: ["K'rrik, Son of Yawgmoth"], temas: [{ clave: 'color:B', nombre: 'hechizos negros', peso: 3 }],
+  hechizos: [
+    { nombre: 'Necropotence', valor_mana: 3, tipo: 'Enchantment', puntaje: 5.5, roles: ['robo'], motivo: 'sinergia: hechizos negros',
+      propia: true, precio_clp: null, origen_precio: 'sin_precio', tienda: null, game_changer: true,
+      edhrec: { inclusion: 0.6357, synergy: 0.498, mazos: 1216 } },
+    { nombre: 'Blood Pet', valor_mana: 1, tipo: 'Creature', puntaje: 3.5, roles: ['ramp'], motivo: 'rol: ramp',
+      propia: true, precio_clp: null, origen_precio: 'sin_precio', tienda: null, game_changer: false, edhrec: null },
+  ],
+  tierras: [{ nombre: 'Cabal Coffers', cantidad: 1, propia: true, basica: false, motivo: 'da B', edhrec: null },
+            { nombre: 'Swamp', cantidad: 22, propia: true, basica: true, motivo: 'básica', edhrec: null }],
+  cartas: 100, costo_clp: 0, roles: [{ rol: 'ramp', piso: 8, promedio: 10, cuenta: 11 }], curva: [3, 11, 16, 11, 10, 6, 2, 4],
+  sin_curva: false, game_changers_fuera: [], candidatas: 230, texto: "Commander\n1 K'rrik, Son of Yawgmoth\n\nDeck\n1 Necropotence",
+  edhrec: { mazos: 1913, bracket: 4, enlace: 'https://edhrec.com/commanders/krrik-son-of-yawgmoth/optimized' },
+}
+
+function servidor() {
+  const fetchFalso = vi.fn(async (url: string) => {
+    const responder = (cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status: 200 })
+    if (url.includes('/api/mazos/comandantes')) return responder({ comandantes: ["K'rrik, Son of Yawgmoth"] })
+    if (url.endsWith('/api/mazos/armar')) return responder(MAZO)
+    if (url.endsWith('/api/ajustes/mazos')) return responder({ id: 'abc123' })
+    return responder({ mazo: "K'rrik (armado)" })
+  })
+  vi.stubGlobal('fetch', fetchFalso)
+  return fetchFalso
+}
+
+const llamadas = (f: ReturnType<typeof servidor>) =>
+  f.mock.calls.map((c) => {
+    const [url, opciones] = c as unknown as [string, RequestInit | undefined]
+    return { url, cuerpo: opciones?.body ? JSON.parse(String(opciones.body)) : null }
+  })
+
+describe('Armar un mazo', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('arma con la colección, muestra el mazo por tipo y lo guarda con el importador', async () => {
+    const fetchFalso = servidor()
+    renderizar(<ArmarMazo duenos={['Mari', 'Pepe']} alCerrar={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Comandante'), { target: { value: "K'rrik, Son of Yawgmoth" } })
+    fireEvent.change(screen.getByLabelText('Bracket objetivo'), { target: { value: '4' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Armar' }))
+
+    expect(await screen.findByText('Encantamientos (1)')).toBeInTheDocument()
+    expect(screen.getByText('2 de 2 hechizos ya los tiene Pepe', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('Tierras (23)')).toBeInTheDocument()
+    expect(screen.getByText(/EDHREC 64%/)).toBeInTheDocument()
+    const armado = llamadas(fetchFalso).find((l) => l.url.endsWith('/api/mazos/armar'))!
+    expect(armado.cuerpo).toEqual({ comandante: "K'rrik, Son of Yawgmoth", dueno: 'Pepe', bracket_objetivo: 4,
+                                    presupuesto_clp: null, fijas: [] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar como mazo de Pepe' }))
+    expect(await screen.findByText(/Guardado en diseño/)).toBeInTheDocument()
+    const guardado = llamadas(fetchFalso).filter((l) => l.url.includes('/api/ajustes/mazos'))
+    expect(guardado[0].cuerpo).toEqual({ texto: MAZO.texto, nombre: "K'rrik, Son of Yawgmoth (armado)" })
+    expect(guardado[1].url).toContain('/api/ajustes/mazos/abc123/importar')
+    expect(guardado[1].cuerpo).toEqual({ secciones: ['comandante', 'mainboard'], nombre_mazo: "K'rrik, Son of Yawgmoth (armado)", dueno: 'Pepe' })
+  })
+
+  it('una carta pedida vuelve a armar con ella', async () => {
+    const fetchFalso = servidor()
+    renderizar(<ArmarMazo duenos={['Pepe']} alCerrar={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Comandante'), { target: { value: "K'rrik, Son of Yawgmoth" } })
+    fireEvent.click(screen.getByRole('button', { name: 'Armar' }))
+    await screen.findByText('Encantamientos (1)')
+    fireEvent.change(screen.getByLabelText('Carta que quieres en el mazo'), { target: { value: 'Zulaport Cutthroat' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Agregarla y volver a armar' }))
+    await screen.findByText(/Pedidas: Zulaport Cutthroat/)
+    const armados = llamadas(fetchFalso).filter((l) => l.url.endsWith('/api/mazos/armar'))
+    expect(armados.at(-1)!.cuerpo.fijas).toEqual(['Zulaport Cutthroat'])
+  })
+})

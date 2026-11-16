@@ -791,6 +791,31 @@ export interface AnalisisMazo {
 /** Una carta en EDHREC: en qué fracción de los mazos de su comandante va y su synergy. */
 export interface DatoEdhrec { inclusion: number | null; synergy: number; mazos: number }
 
+/** Un mazo armado desde cero (F5, `armar_mazo.py`): no se guarda hasta que el usuario lo pide. */
+export interface MazoArmadoNuevo {
+  ok: boolean
+  motivo?: string
+  modo: 'coleccion' | 'presupuesto'
+  dueno: string
+  identidad: string
+  bracket_objetivo: number
+  comandantes: string[]
+  temas: { clave: string; nombre: string; peso: number }[]
+  hechizos: { nombre: string; valor_mana: number; tipo: string; puntaje: number; roles: string[]; motivo: string;
+              propia: boolean; precio_clp: number | null; origen_precio: string; tienda: string | null;
+              game_changer: boolean; edhrec?: DatoEdhrec | null }[]
+  tierras: { nombre: string; cantidad: number; propia: boolean; basica: boolean; motivo: string; edhrec?: DatoEdhrec | null }[]
+  cartas: number
+  costo_clp: number
+  roles: { rol: string; piso: number; promedio: number; cuenta: number }[]
+  curva: number[]
+  sin_curva: boolean
+  game_changers_fuera: string[]
+  candidatas: number
+  texto: string
+  edhrec?: { mazos: number; bracket: number | null; enlace: string } | null
+}
+
 export interface MejoraMazo {
   ok: boolean
   motivo?: string

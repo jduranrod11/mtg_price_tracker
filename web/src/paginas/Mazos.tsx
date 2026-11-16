@@ -4,7 +4,7 @@
 // columna para el bracket según varias fuentes, que llega con la F4.
 // Marcar un mazo como armado pasa sus cartas a la colección del dueño, en dos pasos.
 
-import { ArrowLeft, Check, Download, ExternalLink, Layers, Pencil, RefreshCw, Shield, X } from 'lucide-react'
+import { ArrowLeft, Check, Download, ExternalLink, Hammer, Layers, Pencil, RefreshCw, Shield, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
@@ -13,6 +13,7 @@ import {
   useAnalisisMazo, useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo,
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
+import { ArmarMazo } from '../componentes/ArmarMazo'
 import { Deckbox } from '../componentes/Deckbox'
 import { ManoDePrueba } from '../componentes/ManoDePrueba'
 import { MejorarMazo } from '../componentes/MejorarMazo'
@@ -87,6 +88,7 @@ function Reimportar({ mazo }: { mazo: ResumenMazo }) {
 export function Mazos() {
   const { data, isLoading, error } = useMazos()
   const [dueno, setDueno] = useState('Todos')
+  const [armando, setArmando] = useState(false)
 
   if (isLoading) return <Cargando texto="Cargando los mazos…" />
   if (error) return <Aviso tono="malo" titulo="No se pudieron cargar los mazos">{error.message}</Aviso>
@@ -102,10 +104,17 @@ export function Mazos() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmentado etiqueta="De quién" valor={dueno} alCambiar={setDueno} opciones={duenos.map((d) => ({ valor: d, etiqueta: d }))} />
-        <Link to="/ajustes/wishlist" className="inline-flex items-center gap-1.5 text-sm text-acento hover:underline">
-          <Download className="size-4" /> Importar un mazo
-        </Link>
+        <div className="flex items-center gap-4">
+          <button type="button" onClick={() => setArmando((a) => !a)} aria-expanded={armando}
+                  className="inline-flex items-center gap-1.5 text-sm text-acento hover:underline">
+            <Hammer className="size-4" /> Armar un mazo
+          </button>
+          <Link to="/ajustes/wishlist" className="inline-flex items-center gap-1.5 text-sm text-acento hover:underline">
+            <Download className="size-4" /> Importar un mazo
+          </Link>
+        </div>
       </div>
+      {armando && <ArmarMazo duenos={duenos.filter((d) => d !== 'Todos')} alCerrar={() => setArmando(false)} />}
       {sinLista > 0 && (
         <Aviso tono="info" titulo={`${sinLista} mazo(s) sin su lista completa`}>
           Son de antes de que el sistema guardara el mazo entero (básicas, cantidades e impresión). Ábrelos y usa
