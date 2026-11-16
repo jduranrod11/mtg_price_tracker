@@ -18,6 +18,7 @@ Es `requests` síncrono a propósito: no es extracción de precios (Arquitectura
 """
 
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -110,6 +111,26 @@ def _url_por_nombre(carta: str, version: str) -> str:
     )
 
 
+# Lo que puede ir en la ruta de la API de Scryfall. `quote()` deja pasar "/" por defecto: sin
+# esto, un número como "../../bulk-data" pedía otra ruta de su API (lo encontró revisor-reglas).
+_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_EDICION = re.compile(r"^[a-z0-9]{2,6}$")
+_NUMERO = re.compile(r"^[0-9a-z★†\-]{1,10}$")
+_IDIOMA = re.compile(r"^[a-z]{2,3}$")
+
+
+def impresion_valida(scryfall_id: Optional[str], edicion: Optional[str], numero: Optional[str],
+                     idioma: Optional[str]) -> tuple:
+    """La impresión con solo lo que tiene forma válida; lo demás se ignora (cae al nombre) en
+    vez de rechazar el pedido: un dato mal guardado no rompe la imagen."""
+    sid = (scryfall_id or "").lower()
+    ed = (edicion or "").lower()
+    num = (numero or "").lower()
+    lang = (idioma or "").lower()
+    return (sid if _ID.match(sid) else None, ed if _EDICION.match(ed) else None,
+            num if _NUMERO.match(num) else None, lang if _IDIOMA.match(lang) else None)
+
+
 def _consultas(carta: str, edicion: Optional[str], scryfall_id: Optional[str] = None,
                numero: Optional[str] = None, idioma: Optional[str] = None) -> List[str]:
     """Búsquedas a intentar, de la más precisa a la más general.
@@ -124,12 +145,13 @@ def _consultas(carta: str, edicion: Optional[str], scryfall_id: Optional[str] = 
     """
     base = "https://api.scryfall.com/cards/search?q="
     consultas = []
-    if scryfall_id:
-        consultas.append(f"https://api.scryfall.com/cards/{urllib.parse.quote(scryfall_id)}")
-    if edicion and numero:
-        sufijo = f"/{urllib.parse.quote(idioma)}" if idioma and idioma != "en" else ""
-        consultas.append(f"https://api.scryfall.com/cards/{urllib.parse.quote(edicion.lower())}/"
-                         f"{urllib.parse.quote(numero)}{sufijo}")
+    sid, ed, num, lang = impresion_valida(scryfall_id, edicion, numero, idioma)
+    if sid:
+        consultas.append(f"https://api.scryfall.com/cards/{urllib.parse.quote(sid, safe='')}")
+    if ed and num:
+        sufijo = f"/{urllib.parse.quote(lang, safe='')}" if lang and lang != "en" else ""
+        consultas.append(f"https://api.scryfall.com/cards/{urllib.parse.quote(ed, safe='')}/"
+                         f"{urllib.parse.quote(num, safe='')}{sufijo}")
     if es_token(carta):
         if carta.lower().endswith(" emblem"):
             nombre, tipo = carta, "emblem"
@@ -196,10 +218,12 @@ def imagen(
     carta: str,
     edicion: Optional[str] = None,
     version: str = Query("normal", pattern="^(small|normal|large|art_crop)$"),
-    id: Optional[str] = Query(None, pattern="^[0-9a-f-]{36}$", description="scryfall_id de la impresión exacta"),
+    id: Optional[str] = Query(None, max_length=40, description="scryfall_id de la impresión exacta"),
     numero: Optional[str] = Query(None, max_length=20),
-    idioma: Optional[str] = Query(None, pattern="^[a-z]{2,3}$"),
+    idioma: Optional[str] = Query(None, max_length=5),
 ) -> RedirectResponse:
-    url = url_imagen(carta, edicion, version, id, numero, idioma)
+    # La impresión se valida campo a campo y lo inválido se ignora: la imagen cae al nombre.
+    sid, _, num, lang = impresion_valida(id, edicion, numero, idioma)
+    url = url_imagen(carta, edicion, version, sid, num, lang)
     # El navegador también la recuerda: la misma carta no vuelve a pasar por acá.
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=86400"})

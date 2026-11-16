@@ -1,5 +1,6 @@
 ---
 paths:
+  - "tests/test_imagen_impresion.py"
   - "src/api/**"
   - "web/src/**"
   - "web/index.html"
@@ -139,4 +140,5 @@ historial tarda ~2 s.
 | `web/` | Front: React + TypeScript + Vite. `src/paginas/` (Comprar, Actualizar, Buscar, Sondeos, Evolución, WhatsApp, Mazos, Colección, Ajustes), `src/componentes/`, `src/api/` (tipos y hooks) |
 | `marca/` | Logo: el medallón (`medallon.svg`, y `medallon-1024.png` para la foto del bot). El sello chico es `web/public/sello.svg` |
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
+| `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta, también por impresión exacta |
 | `src/progreso.py` | Traduce el log de una corrida al avance por tienda del tablero |

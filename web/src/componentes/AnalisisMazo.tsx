@@ -31,21 +31,34 @@ function EscalaBracket({ marcadores }: { marcadores: Marcador[] }) {
     return () => cancelAnimationFrame(id)
   }, [])
   const posicion = (v: number) => `${((Math.min(Math.max(v, 1), 5) - 1) / 4) * 100}%`
+  const texto = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ','))
+  // Los que caen en el mismo punto (Propio 3 y Moxfield 3) van juntos, con los nombres unidos.
+  const grupos: Marcador[][] = []
+  for (const m of marcadores) {
+    const grupo = grupos.find((g) => Math.abs(g[0].valor - m.valor) < 0.15)
+    if (grupo) grupo.push(m)
+    else grupos.push([m])
+  }
   return (
     <div className="px-4 pt-1 pb-2" role="img"
-         aria-label={marcadores.map((m) => `${m.nombre} ${String(m.valor).replace('.', ',')}`).join(', ')}>
+         aria-label={marcadores.map((m) => `${m.nombre} ${texto(m.valor)}`).join(', ')}>
       <div className="relative h-12">
         <div className="absolute top-7 right-0 left-0 h-1.5 rounded-full bg-superficie-2" />
         {[1, 2, 3, 4, 5].map((n) => (
           <div key={n} className="absolute top-6 h-3.5 w-px bg-borde" style={{ left: posicion(n) }} />
         ))}
-        {marcadores.map((m, i) => (
-          <div key={m.clave} className="sin-movimiento-reducido absolute top-0 -translate-x-1/2 transition-[left] duration-700 ease-out"
-               style={{ left: listo ? posicion(m.valor) : '0%', transitionDelay: `${i * 90}ms` }}
-               title={`${m.nombre}: ${String(m.valor).replace('.', ',')}`}>
-            <span className="mb-0.5 block text-center text-[10px] whitespace-nowrap text-suave">{m.nombre}</span>
-            <span className="mx-auto block size-3.5 rounded-full border-2"
-                  style={{ borderColor: m.color, background: m.hueco ? 'var(--superficie)' : m.color }} />
+        {grupos.map((grupo, i) => (
+          <div key={grupo.map((m) => m.clave).join('-')}
+               className="sin-movimiento-reducido absolute top-0 -translate-x-1/2 transition-[left] duration-700 ease-out"
+               style={{ left: listo ? posicion(grupo[0].valor) : '0%', transitionDelay: `${i * 90}ms` }}
+               title={grupo.map((m) => `${m.nombre}: ${texto(m.valor)}`).join(' · ')}>
+            <span className="mb-0.5 block text-center text-[10px] whitespace-nowrap text-suave">{grupo.map((m) => m.nombre).join(' · ')}</span>
+            <span className="flex justify-center gap-0.5">
+              {grupo.map((m) => (
+                <span key={m.clave} className="block size-3.5 rounded-full border-2"
+                      style={{ borderColor: m.color, background: m.hueco ? 'var(--superficie)' : m.color }} />
+              ))}
+            </span>
           </div>
         ))}
       </div>
@@ -60,12 +73,13 @@ function EscalaBracket({ marcadores }: { marcadores: Marcador[] }) {
   )
 }
 
-function FichaFuente({ activa, titulo, valor, detalle, alElegir }: {
-  activa: boolean; titulo: string; valor: string; detalle?: string; alElegir: () => void
+function FichaFuente({ clave, activa, titulo, valor, detalle, alElegir }: {
+  clave: FuenteBracket; activa: boolean; titulo: string; valor: string; detalle?: string; alElegir: () => void
 }) {
   return (
-    <button type="button" role="tab" aria-selected={activa} onClick={alElegir}
-            className={`rounded-lg border px-3 py-2 text-left transition hover:-translate-y-0.5 hover:shadow-sm ${
+    <button type="button" role="tab" id={`ficha-${clave}`} aria-selected={activa} aria-controls="panel-bracket"
+            tabIndex={activa ? 0 : -1} onClick={alElegir}
+            className={`rounded-lg border px-3 py-2 text-left transition hover:-translate-y-0.5 hover:shadow-sm motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
               activa ? 'border-acento bg-acento-suave' : 'border-borde bg-superficie'}`}>
       <span className="block text-xs text-suave">{titulo}</span>
       <span className="block text-xl font-semibold">{valor}</span>
@@ -115,19 +129,32 @@ function ContenidoBracket({ analisis, fuente, setFuente }: {
   return (
     <div className="space-y-3">
       <EscalaBracket marcadores={marcadores} />
-      <div role="tablist" aria-label="Fuentes del bracket" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
-        <FichaFuente activa={fuente === 'propio'} alElegir={() => setFuente('propio')} titulo="Estimado propio"
+      {/* Pestañas con el patrón ARIA: flechas, Inicio y Fin mueven entre fichas. */}
+      <div role="tablist" aria-label="Fuentes del bracket" className="grid grid-cols-2 gap-2 xl:grid-cols-4"
+           onKeyDown={(e) => {
+             const orden: FuenteBracket[] = ['propio', 'salt', 'moxfield', 'spellbook']
+             const i = orden.indexOf(fuente)
+             const siguiente = e.key === 'ArrowRight' ? orden[(i + 1) % 4] : e.key === 'ArrowLeft' ? orden[(i + 3) % 4]
+               : e.key === 'Home' ? orden[0] : e.key === 'End' ? orden[3] : null
+             if (siguiente) {
+               e.preventDefault()
+               setFuente(siguiente)
+               document.getElementById(`ficha-${siguiente}`)?.focus()
+             }
+           }}>
+        <FichaFuente clave="propio" activa={fuente === 'propio'} alElegir={() => setFuente('propio')} titulo="Estimado propio"
                      valor={`${bracket.bracket} ${bracket.nombre}`} detalle={`${bracket.razones.length} razón(es)`} />
-        <FichaFuente activa={fuente === 'salt'} alElegir={() => setFuente('salt')} titulo="Commander Salt"
+        <FichaFuente clave="salt" activa={fuente === 'salt'} alElegir={() => setFuente('salt')} titulo="Commander Salt"
                      valor={cs?.bracket ? String(cs.bracket) : '—'}
                      detalle={cs ? `${decimal(cs.bracket_continuo, 2)} · poder ${decimal(cs.poder)}` : 'sin lectura'} />
-        <FichaFuente activa={fuente === 'moxfield'} alElegir={() => setFuente('moxfield')} titulo="Moxfield"
+        <FichaFuente clave="moxfield" activa={fuente === 'moxfield'} alElegir={() => setFuente('moxfield')} titulo="Moxfield"
                      valor={mx.estimado ? String(mx.estimado) : '—'} detalle={mx.declarado ? `declarado ${mx.declarado}` : undefined} />
-        <FichaFuente activa={fuente === 'spellbook'} alElegir={() => setFuente('spellbook')} titulo="Commander Spellbook"
+        <FichaFuente clave="spellbook" activa={fuente === 'spellbook'} alElegir={() => setFuente('spellbook')} titulo="Commander Spellbook"
                      valor={sb ? sb.nombre : '—'} detalle={sb ? `${sb.combos} combo(s)` : 'no respondió'} />
       </div>
       {/* La clave reinicia la animación al cambiar de ficha. */}
-      <div key={fuente} role="tabpanel" className="animate-aparecer rounded-lg bg-superficie-2 p-3 text-xs">
+      <div key={fuente} id="panel-bracket" role="tabpanel" aria-labelledby={`ficha-${fuente}`} tabIndex={0}
+           className="animate-aparecer rounded-lg bg-superficie-2 p-3 text-xs">
         {fuente === 'propio' && (
           <div className="space-y-1.5">
             <ul className="space-y-1">
@@ -304,7 +331,7 @@ function Curva({ analisis }: { analisis: Analisis }) {
             <div key={c.valor} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
               <span className="text-xs text-tenue">{c.total || ''}</span>
               {/* De arriba hacia abajo: el último segmento queda en la base. 2px de separación entre segmentos. */}
-              <div className="flex w-full flex-col-reverse gap-[2px] transition-[height] duration-500 ease-out" style={{ height: `${(c.total / maximo) * 100}px` }}>
+              <div className="flex w-full flex-col-reverse gap-[2px] transition-[height] duration-500 ease-out motion-reduce:transition-none" style={{ height: `${(c.total / maximo) * 100}px` }}>
                 {c.segmentos.map((g, i) => (
                   <button key={g.serie.clave} type="button"
                           aria-label={`${etiqueta(c.valor)} · ${g.serie.nombre}: ${g.cuenta}`}

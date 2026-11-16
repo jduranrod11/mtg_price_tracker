@@ -338,11 +338,11 @@ export function Mazo() {
                                   { id: comandante.scryfall_id, numero: comandante.numero, idioma: comandante.idioma })}
                    alt={comandante.carta_nombre}
                    // La proporción de una carta reserva el espacio: mientras carga, nada salta.
-                   className="aspect-[488/680] w-full rounded-xl bg-superficie-2 object-cover shadow-lg transition duration-300 hover:-translate-y-1 hover:shadow-xl" />
+                   className="aspect-[488/680] w-full rounded-xl bg-superficie-2 object-cover shadow-lg transition duration-300 hover:-translate-y-1 hover:shadow-xl motion-reduce:transition-none motion-reduce:hover:translate-y-0" />
             : <Tarjeta className="flex aspect-[5/7] items-center justify-center"><Layers className="size-10 text-tenue" /></Tarjeta>}
           {comandante?.set_code && (
             <p className="text-center text-xs text-tenue">
-              {comandante.set_code.toUpperCase()} #{comandante.numero}{comandante.idioma && comandante.idioma !== 'en' ? ` · ${comandante.idioma}` : ''}
+              {comandante.set_code.toUpperCase()}{comandante.numero ? ` #${comandante.numero}` : ''}{comandante.idioma && comandante.idioma !== 'en' ? ` · ${comandante.idioma}` : ''}
               {comandante.acabado !== 'nonfoil' ? ` · ${comandante.acabado}` : ''}
             </p>
           )}

@@ -17,7 +17,7 @@ paths:
 
 F4 del plan de `coleccion-mazos.md` (decisiones del usuario, visión de la página del mazo).
 `GET /api/mazos/{id}/analisis`, aparte del detalle porque consulta fuentes externas (2 a 6 s
-la primera vez, después de caché): la columna *Bracket* y la sección *Análisis*. Mostrar el
+la primera vez, después de caché): el panel *Bracket* y la sección *Análisis*. Mostrar el
 desacuerdo entre fuentes es parte del valor: los brackets son una conversación.
 
 ## Estado del arte (investigado el 2026-11-15)
@@ -100,9 +100,10 @@ con las razones de Commander Salt. Ahora la carta del comandante va **fija a la 
 en una columna ancha. El bracket es una **escala de 1 a 5** con un marcador animado por fuente
 (Commander Salt en su valor continuo, el declarado de Moxfield hueco si difiere) y **cuatro
 fichas** que hacen de pestañas: el detalle de una fuente a la vez, a todo el ancho. Las
-animaciones respetan `prefers-reduced-motion`. **La imagen del comandante es su impresión
+animaciones (marcadores, fichas, carta, curva) se apagan con `prefers-reduced-motion`; las fichas siguen el patrón ARIA de pestañas (flechas, Inicio, Fin). Marcadores que coinciden van juntos. **La imagen del comandante es su impresión
 exacta**: `/api/imagen` acepta `id`, `numero` e `idioma` y los consulta antes que nombre y
-set (el de "k'rrik irl" es la SLD #1204 en phyrexiano y salía la #2732 en inglés).
+set (el de "k'rrik irl" es la SLD #1204 en phyrexiano y salía la #2732 en inglés). Cada campo
+se valida (`impresion_valida`) y lo inválido se ignora; van escapados enteros, también la "/".
 
 ## Roles, curva y colores
 
@@ -148,5 +149,5 @@ set (el de "k'rrik irl" es la SLD #1204 en phyrexiano y salía la #2732 en ingl�
 | `src/analytics/consistencia.py` | La simulación: qué tan seguido el mazo arma un combo de dos cartas |
 | `src/spellbook.py`, `src/commander_salt.py` | Las fuentes externas, con caché |
 | `src/api/rutas/mazos.py` | La ruta `/api/mazos/{id}/analisis`: junta catálogo, fuentes y análisis (la lógica vive arriba) |
-| `web/src/componentes/AnalisisMazo.tsx`, `web/src/paginas/Mazos.test.tsx` | La columna *Bracket* y la sección *Análisis*, y su prueba |
+| `web/src/componentes/AnalisisMazo.tsx`, `web/src/paginas/Mazos.test.tsx` | El panel *Bracket* (`PanelBracket`) y la sección *Análisis*, y su prueba |
 | `tests/test_analisis_mazo.py`, `tests/test_consistencia.py`, `tests/test_commander_salt.py`, `tests/fixtures/spellbook/`, `tests/fixtures/commander_salt/` | Con cartas reales del catálogo y las respuestas reales para "atraxa irl" |

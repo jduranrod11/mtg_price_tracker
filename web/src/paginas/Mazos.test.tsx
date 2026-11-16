@@ -211,7 +211,7 @@ describe('Mazos', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Moxfield/ }))
     expect(screen.getByText(/el dueño lo declaró 3/)).toBeInTheDocument()
     // La escala pone cada fuente en su lugar, Commander Salt en su valor continuo.
-    expect(screen.getByRole('img', { name: 'Propio 3, Salt 3,4363, Moxfield 3' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Propio 3, Salt 3,44, Moxfield 3' })).toBeInTheDocument()
     // Los roles contra los Atraxa de su bracket, y los combos con qué tan seguido se arman.
     expect(screen.getByText(/2.535 mazos de Atraxa/)).toBeInTheDocument()
     expect(screen.getByText('alto')).toBeInTheDocument()
