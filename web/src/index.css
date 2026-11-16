@@ -259,7 +259,10 @@ body {
   --fo: 64px;
   --ta: 26px;
   display: grid;
-  place-items: center;
+  /* La caja apoyada abajo: arriba queda lugar para la tapa abierta, que si no pisaba la tarjeta
+     de la fila de arriba (lo encontró revisor-reglas). */
+  place-items: end center;
+  padding-bottom: 6px;
   perspective: 800px;
 }
 .deckbox-3d {
@@ -272,7 +275,7 @@ body {
   transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.3, 1.1);
 }
 .group:hover .deckbox-3d, .group:focus-visible .deckbox-3d { transform: translateY(4px) rotateX(-24deg) rotateY(24deg); }
-.cara-caja, .forro, .interior { position: absolute; backface-visibility: hidden; }
+.cara-caja, .deckbox-forro, .deckbox-interior { position: absolute; backface-visibility: hidden; }
 .cara-caja {
   background: linear-gradient(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.3)), var(--caja);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.45);
@@ -286,7 +289,7 @@ body {
 .cara-caja.cuerpo.derecha { left: calc(var(--an) - var(--fo) / 2); transform: rotateY(90deg); }
 .cara-caja.base { left: 0; top: calc(var(--al) - var(--fo) / 2); width: var(--an); height: var(--fo); transform: rotateX(-90deg); }
 /* Adentro, a la altura de la tapa: el mazo enfundado desde atrás (--lleno) y el forro delante. */
-.interior {
+.deckbox-interior {
   left: 0;
   top: calc(var(--ta) - var(--fo) / 2);
   width: var(--an);
@@ -308,7 +311,7 @@ body {
   transform: rotateX(var(--giro-tapa, 0deg));
   transition: transform 0.55s cubic-bezier(0.3, 0.7, 0.25, 1.05);
 }
-.group:hover .tapa-3d, .group:focus-visible .tapa-3d { --giro-tapa: 100deg; }
+.group:hover .tapa-3d, .group:focus-visible .tapa-3d { --giro-tapa: 96deg; }
 .cara-caja.tapa { top: 0; height: var(--ta); }
 .cara-caja.tapa.frente { left: 0; width: var(--an); transform: translateZ(calc(var(--fo) / 2)); }
 .cara-caja.tapa.izquierda, .cara-caja.tapa.derecha { width: var(--fo); }
@@ -323,8 +326,8 @@ body {
   filter: brightness(1.15);
 }
 /* El forro de la tapa (gamuza, como las cajas de cuero): solo se ve desde adentro, al abrirla. */
-.forro { background: #9a5a2c; box-shadow: inset 0 0 8px rgb(0 0 0 / 0.45); }
-.forro.arriba {
+.deckbox-forro { background: #9a5a2c; box-shadow: inset 0 0 8px rgb(0 0 0 / 0.45); }
+.deckbox-forro.arriba {
   left: 0;
   top: calc(var(--fo) / -2);
   width: var(--an);
@@ -332,11 +335,11 @@ body {
   transform: translateY(1px) rotateX(-90deg);
 }
 /* Las paredes por dentro, a 1 px de las de afuera y mirando hacia adentro. */
-.forro.pared-atras { left: 0; top: 0; width: var(--an); height: var(--al); transform: translateZ(calc(var(--fo) / -2 + 1px)); }
-.forro.pared-izquierda, .forro.pared-derecha { top: 0; width: var(--fo); height: var(--al); }
-.forro.pared-izquierda { left: calc(var(--fo) / -2); transform: translateX(1px) rotateY(90deg); }
-.forro.pared-derecha { left: calc(var(--an) - var(--fo) / 2); transform: translateX(-1px) rotateY(-90deg); }
-.forro.frente { left: 0; top: 0; width: var(--an); height: var(--ta); transform: translateZ(calc(var(--fo) / 2 - 1px)) rotateY(180deg); }
+.deckbox-forro.pared-atras { left: 0; top: 0; width: var(--an); height: var(--al); transform: translateZ(calc(var(--fo) / -2 + 1px)); }
+.deckbox-forro.pared-izquierda, .deckbox-forro.pared-derecha { top: var(--ta); width: var(--fo); height: calc(var(--al) - var(--ta)); }
+.deckbox-forro.pared-izquierda { left: calc(var(--fo) / -2); transform: translateX(1px) rotateY(90deg); }
+.deckbox-forro.pared-derecha { left: calc(var(--an) - var(--fo) / 2); transform: translateX(-1px) rotateY(-90deg); }
+.deckbox-forro.frente { left: 0; top: 0; width: var(--an); height: var(--ta); transform: translateZ(calc(var(--fo) / 2 - 1px)) rotateY(180deg); }
 /* La ventana de acrílico del frente: un reflejo en diagonal sobre el comandante. */
 .cara-caja .acrilico {
   position: absolute;

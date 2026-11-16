@@ -27,17 +27,17 @@ export function Deckbox({ mazo }: { mazo: ResumenMazo }) {
   const comandante = mazo.comandantes[0]
   if (fraccion === null || !comandante) {
     // Sin lista (o sin comandante): la caja vacía, solo el contorno.
-    return <div aria-hidden className="deckbox-vacio h-40 w-36 shrink-0 rounded-md" />
+    return <div aria-hidden className="deckbox-vacio h-48 w-36 shrink-0 rounded-md" />
   }
   const colores = (mazo.identidad || 'C').split('').map((c) => COLOR_CAJA[c] ?? COLOR_CAJA.C)
   const tinte = colores.length === 1 ? `${colores[0]}, ${colores[0]}` : colores.join(', ')
   const estilo = { '--caja': `linear-gradient(135deg, ${tinte})`, '--lleno': fraccion } as CSSProperties
   return (
-    <div aria-hidden className="deckbox-escena h-40 w-36 shrink-0" style={estilo}>
+    <div aria-hidden className="deckbox-escena h-48 w-36 shrink-0" style={estilo}>
       <div className="deckbox-3d">
         {/* El cuerpo: de la línea de la tapa hacia abajo. */}
         <div className="cara-caja cuerpo frente">
-          {/* 'normal' y no 'small': la ventana mide ~84 px, 168 reales en pantallas densas (small trae 146). */}
+          {/* 'normal' y no 'small': la imagen mide 74 px, 148 reales en pantallas densas (small trae 146, justo). */}
           <img src={urlImagen(comandante, mazo.imagen_comandante?.edicion, 'normal', mazo.imagen_comandante)} alt=""
                loading="lazy" className="absolute inset-[5px] h-[calc(100%-10px)] w-[calc(100%-10px)] rounded-[5%] object-cover object-top" />
           <span className="acrilico" />
@@ -48,10 +48,10 @@ export function Deckbox({ mazo }: { mazo: ResumenMazo }) {
         <div className="cara-caja cuerpo derecha" />
         <div className="cara-caja base" />
         {/* El forro de adentro: se ve por arriba con la tapa abierta (las caras ocultan su reverso). */}
-        <div className="forro pared-atras" />
-        <div className="forro pared-izquierda" />
-        <div className="forro pared-derecha" />
-        <div className="interior" />
+        <div className="deckbox-forro pared-atras" />
+        <div className="deckbox-forro pared-izquierda" />
+        <div className="deckbox-forro pared-derecha" />
+        <div className="deckbox-interior" />
         {/* La tapa abatible (techo, solapa delantera y solapas laterales): gira sobre el borde de
             arriba de la pared trasera. */}
         <div className="tapa-3d">
@@ -59,8 +59,8 @@ export function Deckbox({ mazo }: { mazo: ResumenMazo }) {
           <div className="cara-caja tapa izquierda" />
           <div className="cara-caja tapa derecha" />
           <div className="cara-caja tapa arriba" />
-          <div className="forro arriba" />
-          <div className="forro frente" />
+          <div className="deckbox-forro arriba" />
+          <div className="deckbox-forro frente" />
         </div>
       </div>
     </div>
