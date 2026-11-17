@@ -214,3 +214,25 @@ def test_un_changeling_es_de_la_tribu_del_comandante() -> None:
     nexus = ficha("Maskwood Nexus", "Artifact", "Creatures you control are every creature type.")
     assert es_changeling(entity) and not es_changeling(nexus)
     assert "tipo:Vampire" in temas_de(entity, pesos)
+
+
+def test_mejorar_respeta_un_techo_y_una_cuota_de_tipo() -> None:
+    """Los techos llegan a *mejorar* (como al armar): con 8 removal y techo (3, 5), salen removal;
+    y una cuota de criaturas en déficit trae candidatas que la cumplen."""
+    from src.analytics.analisis_mazo import Ficha
+    from src.analytics.constructor import Candidata, Restricciones, mejorar
+
+    def ficha(nombre: str, tipo: str, texto: str = "", etiquetas: tuple = (), seccion: str = "mainboard") -> Ficha:
+        return Ficha(nombre=nombre, cantidad=1, seccion=seccion, tipo=tipo, valor_mana=2, coste="{1}{B}", produce="",
+                     texto=texto, game_changer=False, etiquetas=set(etiquetas), colores="B")
+    comandante = ficha("Kardur", "Legendary Creature — Demon", seccion="comandante")
+    quemas = [ficha(f"Quema {i}", "Instant", "Destroy target creature.", ("spot-removal",)) for i in range(8)]
+    otras = [ficha(f"Otra {i}", "Sorcery") for i in range(4)]
+    candidatas = [Candidata(ficha(f"Bicho {i}", "Creature — Demon"), propia=True) for i in range(10)]
+    r = Restricciones(cambios=6, pisos={"tipo:Creature": 4.0}, promedios={"tipo:Creature": 4.0},
+                      techos={"removal": (3.0, 5.0)})
+    resultado = mejorar([comandante, *quemas, *otras], candidatas, r)
+    salen = {s["nombre"] for s in resultado["salen"]}
+    assert resultado["ok"] and sum(1 for n in salen if n.startswith("Quema")) >= 3
+    assert sum(1 for e in resultado["entran"] if e["nombre"].startswith("Bicho")) >= 4
+    assert any("Creature" in e["motivo"] for e in resultado["entran"])   # cubre lo que falta: Creature

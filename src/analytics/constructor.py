@@ -120,8 +120,11 @@ def temas_del_mazo(comandantes: List[Ficha], mazo: List[Ficha]) -> Dict[str, flo
     for letra, nombre in _COLOR.items():
         if re.search(rf"\b{nombre} spells?\b", texto_comandante):
             pesos[f"color:{letra}"] = PESO_COMANDANTE
-    # Los tipos de criatura del comandante que su texto nombra ("Elves you control").
+    # Los tipos de criatura del comandante que su texto nombra ("Elves you control"). Solo de una
+    # criatura: el subtipo de un planeswalker ("Teferi") no es una tribu, y los changelings la tocan.
     for c in comandantes:
+        if "Creature" not in (c.tipo or "").split("//")[0]:
+            continue
         for subtipo in _subtipos(c.tipo):
             if re.search(rf"\b{re.escape(subtipo.lower())}s?\b", texto_comandante):
                 pesos[f"tipo:{subtipo}"] = PESO_COMANDANTE
@@ -150,9 +153,6 @@ _CHANGELING = re.compile(r"(^|\n)changeling\b", re.IGNORECASE)
 
 def es_changeling(f: Ficha) -> bool:
     return "Creature" in (f.tipo or "").split("//")[0] and bool(_CHANGELING.search(f.texto or ""))
-
-
-_TIPOS_DE_CUOTA = ("Creature", "Artifact", "Enchantment", "Instant", "Sorcery", "Planeswalker")
 
 
 def cumple(rol: str, f: Ficha, roles: Set[str]) -> bool:
@@ -447,8 +447,9 @@ def _entrada(c: Candidata, p: Tuple[float, List[str], Set[str]], deficit: Set[st
     motivos = [m for m in [motivo_de_juego(juego, c.ficha.nombre)] if m]
     if temas:
         motivos.append("sinergia: " + ", ".join(_nombre_tema(t) for t in temas))
-    if roles & deficit:
-        motivos.append("cubre lo que falta: " + ", ".join(sorted(roles & deficit)))
+    cubre = sorted(r for r in deficit if cumple(r, c.ficha, roles))
+    if cubre:
+        motivos.append("cubre lo que falta: " + ", ".join(r.split(":")[-1] for r in cubre))
     return {"nombre": c.ficha.nombre, "puntaje": puntos, "roles": sorted(roles), "motivo": "; ".join(motivos) or "rol",
             "propia": c.propia, "precio_clp": None if c.propia else c.precio_clp, "origen_precio": c.origen_precio,
             "tienda": c.tienda}

@@ -255,7 +255,7 @@ def test_mejorar_un_mazo_desde_la_api(base, entorno, catalogo, monkeypatch: pyte
     # EDHREC sin red: su respuesta real recortada (K'rrik en el 4), para ver que el dato llega.
     respuesta = json.loads((Path(__file__).parent / "fixtures" / "edhrec" / "krrik_optimized.json").read_text(encoding="utf-8"))
     pedidos = []
-    monkeypatch.setattr(edhrec, "consultar", lambda comandantes, bracket: pedidos.append(bracket) or edhrec.resumir(respuesta, bracket))
+    monkeypatch.setattr(edhrec, "consultar", lambda comandantes, bracket, ahora=None, tema=None: pedidos.append(bracket) or edhrec.resumir(respuesta, bracket))
     _, Sesion, _ = base
     with Sesion() as sesion:
         importar_a_wishlist(sesion, parsear_moxfield(json.loads((MOXFIELD / "mazo_priest.json").read_text(encoding="utf-8"))),
@@ -284,7 +284,7 @@ def test_armar_un_mazo_desde_la_api(base, entorno, catalogo, monkeypatch: pytest
     from src import edhrec
 
     ATRAXA = "Atraxa, Praetors' Voice"
-    monkeypatch.setattr(edhrec, "consultar", lambda comandantes, bracket: None)
+    monkeypatch.setattr(edhrec, "consultar", lambda comandantes, bracket, ahora=None, tema=None: None)
     with _cliente(base, entorno) as cliente:
         sugerencias = cliente.get("/api/mazos/comandantes", params={"q": "atra"}).json()["comandantes"]
         # Sin signos: "krrik" encuentra a K'rrik; acá, "praetorsvoice" a Atraxa, Praetors' Voice.
@@ -306,7 +306,7 @@ def test_armar_un_cuatro_elige_el_regimen_por_edhtop16(base, entorno, catalogo, 
     from src import edhrec, edhtop16
 
     ATRAXA = "Atraxa, Praetors' Voice"
-    monkeypatch.setattr(edhrec, "consultar", lambda comandantes, bracket: None)
+    monkeypatch.setattr(edhrec, "consultar", lambda comandantes, bracket, ahora=None, tema=None: None)
     pedido = {"comandante": ATRAXA, "dueno": "Pepe", "bracket_objetivo": 4, "presupuesto_clp": 1000000}
     with _cliente(base, entorno) as cliente:
         monkeypatch.setattr(edhtop16, "staples", lambda comandantes: {"entradas": 300, "cartas": {"Sol Ring": 0.9}})

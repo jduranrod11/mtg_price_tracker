@@ -318,12 +318,47 @@ Punto 7 del mismo informe, más un techo de no básicas. Pedido por el usuario.
   Arcane Signet, Fellwar Stone), no la lista del usuario (0).
 * **Pruebas**: 1603 pytest y 91 vitest el 2026-11-17.
 
+### Tribales, changelings y arquetipos en *mejorar* (2026-11-17)
+
+Pedido del usuario: validar tribales con The Ur-Dragon, Edgar Markov y The Unbeatable Squirrel
+Girl, considerar los changelings y seguir con lo pendiente.
+
+* **Tribus validadas**: The Ur-Dragon elige "dragons" (3.952 mazos) y arma 28-30 dragones (su
+  mazo promedio, 26) con el apoyo tribal (Cavern of Souls, Path of Ancestry, Secluded Courtyard,
+  Unclaimed Territory, Urza's Incubator). Edgar Markov elige "vampires" (4.960): 33 vampiros en B3
+  y 39 en B4. Squirrel Girl elige "tokens" (629); "squirrels" (274) queda en el selector.
+* **Changelings**: `es_changeling` (`constructor.py`: criatura con la palabra clave al inicio de
+  una línea; Maskwood Nexus no) cuenta para el tema `tipo:X` en `temas_de`, no solo para la
+  cuota. Medido: sin esto no entraba ningún changeling (puntuaban sin el tema). Ahora The
+  Ur-Dragon por defecto lleva 1 (Amoeboid Changeling) junto a 30 dragones, y con el arquetipo
+  "shapeshifters", 12. La tribu del comandante (`tipo:X`) solo se crea si el comandante es una
+  criatura: el subtipo de un planeswalker no es tribu.
+* **Arquetipos en *mejorar***: `cumple` vive en `constructor.py` (lo usan los dos modelos).
+  `mejorar` tiene techos (holguras `PESO_SOBRE_TECHO` 2 y `PESO_SOBRE_TECHO_DURO` 10, definidos
+  ahora solo en `constructor.py`) y cuotas `tipo:` y `tribu:` con candidatas extra. La ruta
+  comparte `_arquetipo` y `_mezclar_senal` con *armar*. *Mejorar* aplica el régimen del bracket
+  como *armar* (4cedh si el comandante tiene 20 o más entradas en EDHTop16; en cEDH solo las
+  cuotas de tipo y tribu del arquetipo) y los techos del bracket también sin arquetipo. Un piso
+  o promedio sobre el techo blando se recorta, y ningún techo queda bajo su piso. Selector de
+  arquetipo en `MejorarMazo.tsx`.
+* **Decisión tomada por Claude, pendiente de confirmar con el usuario**: al *mejorar*, el
+  arquetipo por defecto no es el de más mazos sino el que más se parece al mazo entre los 5 más
+  jugados (`arquetipos.mas_parecido`: suma de la inclusión de sus cartas en la página de cada
+  uno). Medido: con el de más mazos, Atraxa (mazo del usuario) se mejoraba como "infect" sin
+  serlo. Ahora Atraxa sale planeswalkers, K'rrik reanimator, Sheoldred wheels, Zhulodok ramp,
+  Jin equipment y Squiwels tokens. Una página de arquetipo que no existe (403/404) se guarda en
+  caché como vacía y no se vuelve a pedir en cada mejora.
+* **Pruebas**: unas 1610 pytest y 91 vitest el 2026-11-17.
+
 ## Deuda conocida
 
-* **Arquetipos (2026-11-17)**: *mejorar* no usa arquetipos todavía. El ramp según el coste del
-  comandante y la curva solo lo cubre el mazo promedio cuando hay arquetipo. Las cuotas de tipo
-  en un mazo con mucha colección propia pueden dejar el modelo sin curva. Falta validar con más
-  comandantes tribales (Edgar Markov, etc.).
+* **Arquetipos (2026-11-17)**: el ramp según el coste del comandante y la curva solo lo cubre
+  el mazo promedio cuando hay arquetipo. Las cuotas de tipo en un mazo con mucha colección
+  propia pueden dejar el modelo sin curva. Las tierras con etiquetas de rol (Wasteland, Blast
+  Zone: spot-removal) cuentan en los roles del mazo pero no en la plantilla del promedio (solo
+  hechizos). Los changelings que no son criaturas (Kindred: Crib Swap) no cuentan. Elegir por
+  parecido cuesta hasta 5 páginas por mejora (en caché una semana). Confirmar con el usuario esa
+  elección por defecto.
 
 * **Cuotas de rol y protección (2026-11-17)**: la diferencia de fondo con las listas del
   usuario son las cuotas de rol (ramp, robo y removal genéricos) y la falta de cuota de
@@ -337,10 +372,10 @@ Punto 7 del mismo informe, más un techo de no básicas. Pedido por el usuario.
   ajustables desde la app, pendientes.
 * **Poder por bracket**: no hay rol de condición de victoria ni combos como paquetes; las
   fuentes de color de Karsten no se modelan (solo el tope de incoloras).
-* **Techos y regímenes (2026-11-17)**: los techos solo rigen en *armar*, no en *mejorar*. En
-  el régimen "4cedh" la señal de juego sigue siendo la de EDHREC del 4, sin los staples de
-  EDHTop16 que ya se bajaron para elegir el régimen (pendiente decidir si suman).
-  El techo de no básicas también rige solo en *armar*. El robo cuenta los cantrips a peso 1. Pendientes del informe: ramp
+* **Techos y regímenes (2026-11-17)**: en el régimen "4cedh" la señal de juego sigue siendo la
+  de EDHREC del 4, sin los staples de EDHTop16 que ya se bajaron para elegir el régimen
+  (pendiente decidir si suman).
+  El techo de no básicas rige solo en *armar*. El robo cuenta los cantrips a peso 1. Pendientes del informe: ramp
   según el valor de maná del comandante (punto 5), efectos que no se acumulan (6), cuota de
   tutores en B5 (8), ajustes menores (9). Los videos de YouTube ya se revisaron (73 transcritos).
 * **EDHREC**: un fallo de red bloquea las consultas de todos los comandantes 10 minutos

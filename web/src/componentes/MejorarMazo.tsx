@@ -7,12 +7,13 @@ import { ArrowDownRight, ArrowUpRight, Lock, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { useMejorarMazo } from '../api/consultas'
-import { SelectorDeArquetipo } from './ArmarMazo'
+import { SelectorDeArquetipo, nombreDeCuota } from './ArmarMazo'
 import type { DatoEdhrec, MejoraMazo } from '../api/tipos'
 import { clp } from '../lib/formato'
 import { Aviso, Boton, Insignia, Segmentado, Tarjeta } from './ui/base'
 
-const ROLES: Record<string, string> = { ramp: 'Ramp', robo: 'Robo', removal: 'Removal', barridas: 'Barridas', tutores: 'Tutores' }
+const ROLES: Record<string, string> = { ramp: 'Ramp', robo: 'Robo', removal: 'Removal', barridas: 'Barridas', tutores: 'Tutores',
+                                        proteccion: 'Protección' }
 
 export function MejorarMazo({ mazoId, bracketPropio }: { mazoId: number; bracketPropio?: number }) {
   const mejorar = useMejorarMazo(mazoId)
@@ -158,7 +159,7 @@ function Resultado({ mejora, alMantener }: { mejora: MejoraMazo; alMantener: (no
         <tbody>
           {mejora.roles.map((r) => (
             <tr key={r.rol}>
-              <td className="pr-4">{ROLES[r.rol] ?? r.rol}</td>
+              <td className="pr-4">{ROLES[r.rol] ?? nombreDeCuota(r.rol)}</td>
               <td className="cifra pr-4 text-right">{String(r.piso).replace('.', ',')}</td>
               <td className="cifra pr-4 text-right">{String(r.promedio).replace('.', ',')}</td>
               <td className="cifra pr-4 text-right">{r.antes}</td>

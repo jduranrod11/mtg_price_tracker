@@ -53,7 +53,7 @@ from src.analytics.analisis_mazo import (
     _simbolos,
     simbolos_de_color,
 )
-from src.analytics.arquetipos import cumple
+from src.analytics.constructor import cumple
 from src.analytics.senal_juego import de_carta
 from src.analytics.constructor import (
     PESO_BAJO_PROMEDIO,
@@ -61,6 +61,8 @@ from src.analytics.constructor import (
     PESO_ROL,
     PESO_ROL_INFORMATIVO,
     PESO_SINERGIA,
+    PESO_SOBRE_TECHO,
+    PESO_SOBRE_TECHO_DURO,
     ROLES_CON_TOPE,
     Candidata,
     Tasador,
@@ -121,8 +123,6 @@ TECHO_NO_BASICAS: Dict[Tuple[str, int], Tuple[int, int]] = {
     ("casual", 1): (10, 14), ("casual", 2): (19, 23), ("casual", 3): (26, 29),
     ("cedh", 1): (20, 24), ("cedh", 2): (25, 27),
 }
-PESO_SOBRE_TECHO = 2.0
-PESO_SOBRE_TECHO_DURO = 10.0
 TIERRAS_POR_BRACKET: Dict[Regimen, int] = {1: 37, 2: 36, 3: 36, 4: 34, REGIMEN_CEDH: 28, 5: 27}
 # Un poco sobre la mediana medida (3,18 / 2,80 / 2,10; en las listas de videos, 2,19 el 4 cEDH y
 # 2,01 el 5): es un tope, no un objetivo, y la mitad de los mazos está sobre su mediana.

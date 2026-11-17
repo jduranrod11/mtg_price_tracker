@@ -62,3 +62,14 @@ def test_edhrec_lee_los_arquetipos_y_el_mazo_promedio() -> None:
     promedio = {"deck": {"commander": ["Ekthi, Contaminator Priest"],
                          "cards": {"Artifact": [["Sol Ring", 1]], "Basic Land": [["Plains", 25]]}}}
     assert edhrec.leer_mazo_promedio(promedio) == [("Sol Ring", 1), ("Plains", 25)]
+
+
+def test_al_mejorar_se_elige_el_arquetipo_que_mas_se_parece_al_mazo() -> None:
+    """atraxa irl se mejoraba como "infect" (el más jugado de Atraxa) sin serlo."""
+    paginas = {"infect": {"cartas": {"Blighted Agent": {"inclusion": 0.9}, "Sol Ring": {"inclusion": 0.9}}},
+               "planeswalkers": {"cartas": {"Doubling Season": {"inclusion": 0.8}, "Oko, Thief of Crowns": {"inclusion": 0.5},
+                                            "Sol Ring": {"inclusion": 0.9}}},
+               "proliferate": None}
+    mazo = {"Sol Ring", "Doubling Season", "Oko, Thief of Crowns"}
+    assert arq.mas_parecido(["infect", "planeswalkers", "proliferate"], mazo, paginas) == "planeswalkers"
+    assert arq.mas_parecido(["proliferate"], mazo, paginas) is None   # sin páginas no se elige

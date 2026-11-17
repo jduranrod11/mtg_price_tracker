@@ -19,7 +19,7 @@ no juegan (Ekthi: 4 de ramp y 12 de protección; Tsagan aggro: 0 de ramp y 34 cr
 from typing import Dict, List, Optional, Set, Tuple
 
 from src.analytics.analisis_mazo import Ficha
-from src.analytics.constructor import _subtipos, cumple, es_changeling, roles_de  # noqa: F401 (cumple: la reexporta)
+from src.analytics.constructor import _subtipos, es_changeling, roles_de
 
 ROLES_DEL_ARQUETIPO = ("ramp", "robo", "removal", "barridas", "proteccion", "tutores")
 # Los tipos que pueden definir la forma de un arquetipo ("tipo:Creature" en las cuotas del modelo).
@@ -122,3 +122,14 @@ def cuotas(p: dict, techos_bracket: Dict[str, Tuple[float, float]]
 
 def tierras_de(p: dict) -> int:
     return int(min(max(p["tierras"], TIERRAS_ARQUETIPO[0]), TIERRAS_ARQUETIPO[1]))
+
+
+def mas_parecido(candidatos: List[str], mazo: Set[str], paginas: Dict[str, Optional[dict]]) -> Optional[str]:
+    """Al mejorar, el arquetipo que más se parece al mazo: la suma de la inclusión de sus cartas en
+    la página del comandante en cada arquetipo (EDHREC). Medido el 2026-11-17: con el de más mazos
+    atraxa irl se mejoraba como "infect"; así sale "planeswalkers". Sin páginas, None."""
+    def parecido(slug: str) -> float:
+        cartas = (paginas.get(slug) or {}).get("cartas") or {}
+        return sum((cartas.get(n) or cartas.get(n.split(" // ")[0]) or {}).get("inclusion") or 0.0 for n in mazo)
+    con_pagina = [s for s in candidatos if (paginas.get(s) or {}).get("cartas")]
+    return max(con_pagina, key=lambda s: (parecido(s), -candidatos.index(s))) if con_pagina else None

@@ -189,6 +189,12 @@ def consultar(comandantes: List[str], bracket: Optional[int], ahora: Optional[fl
         respuesta = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
         if tema and respuesta.status_code in (403, 404):
             logger.info(f"EDHREC no tiene la página de {nombre} en «{tema}» ({respuesta.status_code}).")
+            vacia = {"comandante": None, "slug": nombre, "mazos": 0, "bracket": None, "cartas": {}, "arquetipos": [],
+                     "composicion": {}, "tema": tema}
+            with _lock:
+                cache = _leer_cache()
+                cache[clave] = {"consultado": ahora, "resumen": vacia}
+                _guardar_cache(cache)
             return None
         respuesta.raise_for_status()
         datos = respuesta.json()

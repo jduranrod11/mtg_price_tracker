@@ -151,12 +151,10 @@ def _arquetipo(comandantes: List[str], pedido_arquetipo: Optional[str], cartas: 
     valido = pedido_arquetipo if pedido_arquetipo in slugs or pedido_arquetipo == "ninguno" else None
     elegido = None if valido == "ninguno" else (valido or (lista[0]["slug"] if lista else None))
     paginas: Dict[str, Optional[dict]] = {}
-    if mazo and not pedido_arquetipo and lista:
-        def parecido(slug: str) -> float:
-            paginas[slug] = edhrec.consultar(comandantes, None, tema=slug)
-            datos = (paginas[slug] or {}).get("cartas", {})
-            return sum((edhrec.dato_de(paginas[slug], n) or {}).get("inclusion") or 0.0 for n in mazo) if datos else 0.0
-        elegido = max((a["slug"] for a in lista[:ARQUETIPOS_A_COMPARAR]), key=parecido)
+    if mazo and not valido and lista:
+        candidatos = [a["slug"] for a in lista[:ARQUETIPOS_A_COMPARAR]]
+        paginas = {slug: edhrec.consultar(comandantes, None, tema=slug) for slug in candidatos}
+        elegido = arq.mas_parecido(candidatos, mazo, paginas) or elegido
     por_nombre = {c.nombre: c for c in cartas}
     # EDHREC puede nombrar una carta de dos caras por su primera cara.
     for c in cartas:
@@ -573,7 +571,7 @@ class Mejora(BaseModel):
     bracket_objetivo: int = Field(3, ge=1, le=5)
     # Las que el usuario quiere mantener: el modelo propone sin tocarlas (botón "Mantener").
     fijas: List[str] = Field(default_factory=list, max_length=100)
-    # El arquetipo, como al armar: None el de más mazos, "ninguno" sin arquetipo.
+    # El arquetipo: None el que más se parece al mazo (entre los más jugados), "ninguno" sin arquetipo.
     arquetipo: Optional[str] = Field(default=None, max_length=60, pattern=r"^[a-z0-9-]+$")
 
 
@@ -655,15 +653,29 @@ def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_ca
     elegido_arq = _arquetipo(nombres_cmd, pedido.arquetipo, catalogo, etiquetas,
                              mazo={n for n, _, s in jugadas if s != "comandante"})
     juego = _mezclar_senal(juego, elegido_arq["pagina"], pedido.bracket_objetivo, " / ".join(nombres_cmd))
-    restricciones.techos = dict(desde_cero.restricciones_del_bracket(pedido.bracket_objetivo).techos)
+    # El régimen del bracket como al armar: un 4 cuyo comandante se juega en cEDH (EDHTop16).
+    entradas_cedh = ((edhtop16.staples(nombres_cmd) or {}).get("entradas", 0) if pedido.bracket_objetivo == 4 else 0)
+    del_bracket = desde_cero.restricciones_del_bracket(pedido.bracket_objetivo, entradas_cedh=entradas_cedh)
+    es_cedh = del_bracket.regimen in (desde_cero.REGIMEN_CEDH, 5)
+    restricciones.techos = dict(del_bracket.techos)
     if elegido_arq["plantilla"]:
         pisos_a, promedios_a, techos_a = arq.cuotas(elegido_arq["plantilla"], restricciones.techos)
-        restricciones.pisos.update(pisos_a)
-        restricciones.promedios.update(promedios_a)
-        for clave, (blando, duro) in techos_a.items():
-            piso = restricciones.pisos.get(clave, 0.0)
-            restricciones.techos[clave] = (max(blando, piso), max(duro, piso))
+        for clave in pisos_a:
+            # En cEDH mandan los roles medidos del bracket; del arquetipo, solo tipos y tribu.
+            if es_cedh and not clave.startswith(("tipo:", "tribu:")):
+                continue
+            restricciones.pisos[clave], restricciones.promedios[clave] = pisos_a[clave], promedios_a[clave]
+        for clave, techo in techos_a.items():
+            if not (es_cedh and not clave.startswith(("tipo:", "tribu:"))):
+                restricciones.techos[clave] = techo
         fuente_pisos = f"el mazo promedio de su comandante en «{elegido_arq['elegido']}» (EDHREC)"
+    # Un piso o promedio (de Commander Salt o del arquetipo) sobre el techo blando se recorta, y
+    # ningún techo queda bajo su piso: si no, el modelo pagaba por los dos lados.
+    for clave, (blando, duro) in list(restricciones.techos.items()):
+        if clave in restricciones.promedios:
+            restricciones.promedios[clave] = min(restricciones.promedios[clave], blando)
+        piso = restricciones.pisos.get(clave, 0.0)
+        restricciones.techos[clave] = (max(blando, piso), max(duro, piso))
     resultado = constructor.mejorar(fichas, candidatas, restricciones, tasar if con_plata else None,
                                     excluidas=comandantes_ajenos, extra_mazo=extra_mazo,
                                     aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec))
