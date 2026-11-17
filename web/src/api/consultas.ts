@@ -561,6 +561,8 @@ export function useComandantes(texto: string) {
 }
 
 export interface PedidoArmar {
+  /** El arquetipo de EDHREC (slug); sin él, el de más mazos del comandante; 'ninguno', sin arquetipo. */
+  arquetipo?: string | null
   comandante: string
   dueno: string
   bracket_objetivo: number

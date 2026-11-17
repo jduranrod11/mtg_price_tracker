@@ -53,6 +53,7 @@ from src.analytics.analisis_mazo import (
     _simbolos,
     simbolos_de_color,
 )
+from src.analytics.arquetipos import cumple
 from src.analytics.senal_juego import de_carta
 from src.analytics.constructor import (
     PESO_BAJO_PROMEDIO,
@@ -300,7 +301,7 @@ def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: Restriccio
         fila([1.0 if t and not colores_que_da(c.ficha, identidad) else 0.0 for t, c in zip(es_tierra, elegibles)],
              None, 0, math.floor(r.tierras * PARTE_INCOLORAS))
     for i, rol in enumerate(roles):
-        coef = [1.0 if rol in rs else 0.0 for (_, _, rs) in puntajes]
+        coef = [1.0 if cumple(rol, c.ficha, rs) else 0.0 for c, (_, _, rs) in zip(elegibles, puntajes)]
         h = np.zeros(nh)
         h[i] = 1
         fila(coef, h, r.pisos[rol], np.inf)
@@ -310,7 +311,7 @@ def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: Restriccio
     # Los techos: la cuenta del rol menos su holgura no pasa el techo (blando y duro).
     for j, (rol, (blando, duro)) in enumerate(techos):
         coef = [1.0 if t else 0.0 for t in es_tierra] if rol == "no básicas" else \
-            [1.0 if rol in rs else 0.0 for (_, _, rs) in puntajes]
+            [1.0 if cumple(rol, c.ficha, rs) else 0.0 for c, (_, _, rs) in zip(elegibles, puntajes)]
         h = np.zeros(nh)
         h[2 * nr + j] = -1
         fila(coef, h, -np.inf, blando)
@@ -434,6 +435,14 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
                             if c.ficha.nombre not in ya and not (roles_de(c.ficha) & set(r.techos))),
                            key=lambda v: (-v[0], v[1]))
         grupo = grupo + [c for p, _, c in sin_techo[:2 * n] if p > 0]
+    # Las cuotas del arquetipo (tipos y tribu: `arquetipos.py`) necesitan con qué cumplirse: las
+    # mejores que las cumplen entran al grupo, como las sin techo (la preselección no las ve).
+    for clave in [k for k, piso in r.pisos.items() if k.startswith(("tipo:", "tribu:")) and piso > 0]:
+        ya = {c.ficha.nombre for c in grupo}
+        extra = sorted(((puntaje(c.ficha, pesos, MAX_TEMAS, r.juego)[0] + (0.5 if c.propia else 0.0), c.ficha.nombre, c)
+                        for c in admitidas if c.ficha.nombre not in ya and cumple(clave, c.ficha, set())),
+                       key=lambda v: (-v[0], v[1]))
+        grupo = grupo + [c for _, _, c in extra[:int(2 * r.promedios.get(clave, r.pisos[clave]))]]
     grupo = grupo + grupo_tierras
     if tasar is not None:
         faltan = [c.ficha.nombre for c in grupo if not c.propia]
@@ -464,7 +473,7 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
     hechizos = [c.ficha for c in elegidas]
     reparto = basicas(hechizos, identidad, r.tierras - len(no_basicas))
     mostrados = list(r.pisos) + [rol for rol in r.techos if rol not in r.pisos]
-    roles = {rol: sum(1 for f in hechizos + [t.ficha for t in no_basicas] if rol in roles_de(f)) for rol in mostrados}
+    roles = {rol: sum(1 for f in hechizos + [t.ficha for t in no_basicas] if cumple(rol, f, roles_de(f))) for rol in mostrados}
     curva = [0] * 8
     for f in hechizos:
         curva[min(int(f.valor_mana), 7)] += 1

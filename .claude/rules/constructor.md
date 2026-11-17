@@ -5,6 +5,8 @@ paths:
   - "src/edhrec.py"
   - "src/edhtop16.py"
   - "src/analytics/senal_juego.py"
+  - "src/analytics/arquetipos.py"
+  - "tests/test_arquetipos.py"
   - "tests/test_edhtop16.py"
   - "web/src/componentes/MejorarMazo*"
   - "web/src/componentes/ArmarMazo*"
@@ -22,7 +24,8 @@ La F5 del plan de `coleccion-mazos.md`: **mejorar un mazo** (hasta N cambios) y 
 desde cero** (las 99), con cuotas por rol, los límites del bracket y un presupuesto en pesos.
 El diseño lo aprobó el usuario el 2026-11-16 (está en el plan); acá van lo hecho, lo medido y
 la deuda. **Popularidad en el puntaje solo en los brackets 3-5** (decisión del usuario del
-2026-11-16, abajo, *Poder por bracket*): en el 1 y el 2 el puntaje sigue sin popularidad.
+2026-11-16, abajo, *Poder por bracket*): en el 1 y el 2 el puntaje sigue sin popularidad
+(el mazo promedio solo da las cuotas, ver *Arquetipos y tribales*).
 
 ## F5: mejorar un mazo (2026-11-16)
 
@@ -274,7 +277,53 @@ Punto 7 del mismo informe, más un techo de no básicas. Pedido por el usuario.
   equipos).
 * **Pruebas**: 1598 pytest el 2026-11-17.
 
+### Arquetipos y tribales (2026-11-17)
+
+* **Pedido del usuario**: "profundizar en arquetipos de mazos y tribales: no se trata de armar un
+  mazo generalmente bueno, sino maximizar las capacidades y colores del comandante". Contra sus
+  listas de Ekthi (ramp 4, robo 7, removal 3, protección 12) y Tsagan (ramp 0, robo 5, removal 4,
+  protección 6), el constructor reservaba cuotas genéricas por bracket.
+* **Decisiones del usuario**: (1) el arquetipo es **automático** (el de más mazos del comandante
+  en EDHREC) y **elegible en *armar*** (selector con todos y "Sin arquetipo"); (2) en B1-B2 el
+  mazo promedio de EDHREC se usa **solo para las cuotas** (la forma del mazo), **no para el
+  puntaje**, que sigue sin popularidad.
+* **`src/edhrec.py`**: lee los arquetipos del comandante (`panels.taglinks`: Ekthi equipos 366,
+  fichas 159, artefactos 98, pirexianos 81, voltron 40; Tsagan aggro 197, combates extra 57,
+  velocidad 56), la composición por tipo, la página comandante+arquetipo
+  (`commanders/<slug>/<tema>.json`), el mazo promedio (`average-decks/<slug>/<tema>.json`) y la
+  página de un tema (`tags/<tema>.json`; las tribus son temas, `tags/phyrexians`; `typal/` y
+  `tribes/` dan 403). Mismo caché semanal; un resumen guardado sin arquetipos se renueva una vez.
+* **`src/analytics/arquetipos.py`** (nuevo): `tribu_de` (el arquetipo es tribu si su singular es
+  el subtipo de al menos 25 % de las criaturas del mazo promedio; el changeling cuenta);
+  `plantilla` (el mazo promedio contado con las etiquetas del proyecto: roles con protección,
+  tipos, tierras, densidad de tribu); y las cuotas:
+  * roles con promedio: el del mazo promedio (sin pasar el techo blando del bracket); piso 30 %
+    más abajo (al menos 2); techo propio +3/×1,3 y +6/×1,6 sin pasar el del bracket;
+  * tipos con 8 o más cartas: piso 80 %, techos 120 %+1 y 140 %+2; tribu: piso 70 %;
+  * tierras del arquetipo entre 27 y 38.
+* **`armar_mazo.py`**: cuotas de tipo (`tipo:Creature`) y de tribu (`tribu:Phyrexian`) en el
+  MILP, con "cumple"; el grupo suma las mejores que cumplen cada cuota.
+* **Ruta** (`src/api/rutas/mazos.py`): `PedidoArmar.arquetipo` (slug o `"ninguno"`). En B3-B4 la
+  señal de juego es el máximo por carta entre la página del bracket y la del arquetipo. Las
+  cuotas del arquetipo **reemplazan** las del bracket, salvo en los regímenes cEDH (4cedh y 5):
+  ahí solo se aplican las de tipo y tribu y las tierras siguen las del bracket. Candidatas
+  aseguradas: el mazo promedio, la synergy de la página del arquetipo y, si es tribu, lo más
+  jugado de `tags/<tribu>`.
+* **Vista**: selector de arquetipo en el resultado (vuelve a armar con el elegido), con la tribu.
+* **Medido** (B3/B4, presupuesto $500.000): Ekthi equipos, protección 12 (la lista del usuario
+  lleva 12; antes sin cuota), 16 criaturas, 41 artefactos, 34 tierras, removal 7. Ekthi
+  pirexianos, tribu Phyrexian con densidad 6 (su mazo promedio, 5). Tsagan aggro B3: 41
+  criaturas, robo 10 (19 sin el techo del arquetipo; su promedio, 7), protección 7, 36 tierras;
+  B4: 35 criaturas, protección 9. El ramp sigue el mazo promedio de EDHREC (Tsagan 10: Sol Ring,
+  Arcane Signet, Fellwar Stone), no la lista del usuario (0).
+* **Pruebas**: 1603 pytest y 91 vitest el 2026-11-17.
+
 ## Deuda conocida
+
+* **Arquetipos (2026-11-17)**: *mejorar* no usa arquetipos todavía. El ramp según el coste del
+  comandante y la curva solo lo cubre el mazo promedio cuando hay arquetipo. Las cuotas de tipo
+  en un mazo con mucha colección propia pueden dejar el modelo sin curva. Falta validar con más
+  comandantes tribales (Edgar Markov, etc.).
 
 * **Cuotas de rol y protección (2026-11-17)**: la diferencia de fondo con las listas del
   usuario son las cuotas de rol (ramp, robo y removal genéricos) y la falta de cuota de
@@ -317,5 +366,6 @@ Punto 7 del mismo informe, más un techo de no básicas. Pedido por el usuario.
 | `src/analytics/senal_juego.py` | La señal de juego (EDHREC + EDHTop16) que entra al puntaje en los brackets 3-5 |
 | `reports/Videos de tres canales Commander.md` | Informe de origen de los techos y regímenes (2026-11-17); datos en `research_notes/` |
 | `tests/fixtures/edhrec/chandler_cedh_vacia.json` | Página de EDHREC que existe sin cardlists (0 mazos) |
+| `src/analytics/arquetipos.py`, `tests/test_arquetipos.py` | Arquetipos del comandante en EDHREC: tribu, plantilla del mazo promedio y cuotas |
 | `src/analytics/armar_mazo.py`, `web/src/componentes/ArmarMazo.tsx` | F5: armar un mazo desde cero (tierras, modelo, básicas) y su panel |
 | `tests/test_armar_mazo.py`, `web/src/componentes/ArmarMazo.test.tsx` | F5: con los textos reales de K'rrik, Teysa y Zulaport, y lo que destapó medirlo |

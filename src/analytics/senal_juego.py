@@ -72,7 +72,8 @@ def senal(bracket: int, comandante: str, edhrec: Optional[dict], staples: Option
 
     if edhrec and edhrec.get("cartas"):
         sumar({n: d.get("inclusion") for n, d in edhrec["cartas"].items()}, confianza(edhrec.get("mazos", 0)))
-        pagina = {1: "exhibition", 2: "core", 3: "upgraded", 4: "optimized", 5: "cedh"}.get(edhrec.get("bracket") or 0, "general")
+        pagina = edhrec.get("tema") or {1: "exhibition", 2: "core", 3: "upgraded", 4: "optimized", 5: "cedh"}.get(
+            edhrec.get("bracket") or 0, "general")
         fuentes.append(f"EDHREC: {edhrec.get('mazos', 0)} mazos de {comandante} ({pagina})")
     if bracket == 5:
         if staples and staples.get("cartas"):

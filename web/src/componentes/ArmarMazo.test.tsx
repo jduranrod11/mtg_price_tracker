@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 
 import type { MazoArmadoNuevo } from '../api/tipos'
 import { renderizar } from '../pruebas/render'
@@ -7,6 +7,8 @@ import { ArmarMazo } from './ArmarMazo'
 // Lo que armó para K'rrik con la colección de Pepe el 2026-11-16 (recortado).
 const MAZO: MazoArmadoNuevo = {
   ok: true, modo: 'coleccion', dueno: 'Pepe', identidad: 'B', bracket_objetivo: 4,
+  arquetipos: [{ slug: 'reanimator', nombre: 'Reanimator', mazos: 512 }, { slug: 'zombies', nombre: 'Zombies', mazos: 140 }],
+  arquetipo: { slug: 'reanimator', nombre: 'Reanimator', mazos: 512, tribu: null },
   comandantes: ["K'rrik, Son of Yawgmoth"], temas: [{ clave: 'color:B', nombre: 'hechizos negros', peso: 3 }],
   hechizos: [
     { nombre: 'Necropotence', valor_mana: 3, valor: 3, tipo: 'Enchantment', pips: 3, puntaje: 5.5, roles: ['robo'], motivo: 'sinergia: hechizos negros',
@@ -74,7 +76,7 @@ describe('Armar un mazo', () => {
     expect(screen.getByRole('table', { name: /Cartas por valor de maná/ })).toBeInTheDocument()
     const armado = llamadas(fetchFalso).find((l) => l.url.endsWith('/api/mazos/armar'))!
     expect(armado.cuerpo).toEqual({ comandante: "K'rrik, Son of Yawgmoth", dueno: 'Pepe', bracket_objetivo: 4,
-                                    presupuesto_clp: null, fijas: [] })
+                                    presupuesto_clp: null, fijas: [], arquetipo: null })
 
     fireEvent.click(screen.getByRole('button', { name: 'Guardar como mazo de Pepe' }))
     expect(await screen.findByText(/Guardado en diseño/)).toBeInTheDocument()
@@ -95,5 +97,20 @@ describe('Armar un mazo', () => {
     await screen.findByText(/Pedidas: Zulaport Cutthroat/)
     const armados = llamadas(fetchFalso).filter((l) => l.url.endsWith('/api/mazos/armar'))
     expect(armados.at(-1)!.cuerpo.fijas).toEqual(['Zulaport Cutthroat'])
+  })
+
+  it('elegir otro arquetipo vuelve a armar con él', async () => {
+    const fetchFalso = servidor()
+    renderizar(<ArmarMazo duenos={['Pepe']} alCerrar={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Comandante'), { target: { value: "K'rrik, Son of Yawgmoth" } })
+    fireEvent.click(screen.getByRole('button', { name: 'Armar' }))
+    const selector = await screen.findByLabelText('Arquetipo')
+    expect(selector).toHaveValue('reanimator')
+    expect(screen.getByRole('option', { name: 'Zombies · 140 mazos' })).toBeInTheDocument()
+    fireEvent.change(selector, { target: { value: 'zombies' } })
+    await waitFor(() => {
+      const armados = llamadas(fetchFalso).filter((l) => l.url.endsWith('/api/mazos/armar'))
+      expect(armados.at(-1)!.cuerpo.arquetipo).toBe('zombies')
+    })
   })
 })

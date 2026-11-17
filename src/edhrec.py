@@ -26,7 +26,7 @@ import threading
 import time
 import unicodedata
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 import requests
 
@@ -81,7 +81,42 @@ def resumir(respuesta: dict, bracket: Optional[int]) -> dict:
         raise KeyError("sin cartas")
     carta = pagina.get("card") or {}
     return {"comandante": carta.get("name"), "slug": carta.get("sanitized"), "mazos": int(carta.get("num_decks") or 0),
-            "bracket": bracket, "cartas": cartas}
+            "bracket": bracket, "cartas": cartas, "arquetipos": arquetipos_de(respuesta),
+            "composicion": composicion_de(respuesta)}
+
+
+# Los tipos de carta de la composición promedio de una página (EDHREC los trae arriba del todo).
+TIPOS_COMPOSICION = ("creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "land", "basic", "nonbasic")
+
+
+def arquetipos_de(respuesta: dict) -> List[dict]:
+    """Los arquetipos y tribus con que EDHREC etiqueta los mazos del comandante, de más a menos
+    mazos: [{"slug": "equipment", "nombre": "Equipment", "mazos": 366}, ...]."""
+    enlaces = ((respuesta.get("panels") or {}).get("taglinks") or []) if isinstance(respuesta, dict) else []
+    salida = [{"slug": e["slug"], "nombre": e.get("value") or e["slug"], "mazos": int(e.get("count") or 0)}
+              for e in enlaces if isinstance(e, dict) and e.get("slug")]
+    return sorted(salida, key=lambda a: -a["mazos"])
+
+
+def composicion_de(respuesta: dict) -> Dict[str, float]:
+    """Cuántas cartas de cada tipo lleva el mazo promedio de la página."""
+    if not isinstance(respuesta, dict):
+        return {}
+    return {t: float(respuesta[t]) for t in TIPOS_COMPOSICION if isinstance(respuesta.get(t), (int, float))}
+
+
+def leer_mazo_promedio(respuesta: dict) -> List[Tuple[str, int]]:
+    """[(carta, cantidad)] del mazo promedio (`average-decks/...`), sin el comandante."""
+    mazo = respuesta.get("deck") or {}
+    cartas = mazo.get("cards") or {}
+    salida: List[Tuple[str, int]] = []
+    for grupo in cartas.values():
+        for entrada in grupo or []:
+            if isinstance(entrada, list) and entrada and isinstance(entrada[0], str):
+                salida.append((entrada[0], int(entrada[1]) if len(entrada) > 1 else 1))
+    if not salida:
+        raise KeyError("mazo promedio vacío")
+    return salida
 
 
 def dato_de(resumen: Optional[dict], nombre: str) -> Optional[dict]:
@@ -129,23 +164,32 @@ def _guardar_cache(cache: Dict[str, dict]) -> None:
         temporal.unlink(missing_ok=True)
 
 
-def consultar(comandantes: List[str], bracket: Optional[int], ahora: Optional[float] = None) -> Optional[dict]:
-    """La página de ese comandante en ese bracket (o la general si `bracket` es None).
-    `None` si no respondió y no hay nada guardado."""
+def consultar(comandantes: List[str], bracket: Optional[int], ahora: Optional[float] = None,
+              tema: Optional[str] = None) -> Optional[dict]:
+    """La página de ese comandante en ese bracket (o la general si `bracket` es None), o la de
+    ese comandante en un arquetipo (`tema`: "equipment", "aggro", "phyrexians"...; entonces el
+    bracket no se usa). `None` si no respondió y no hay nada guardado."""
     nombre = slug(comandantes)
     if not nombre:
         return None
-    clave = f"{nombre}|{bracket or ''}"
+    clave = f"{nombre}|t:{tema}" if tema else f"{nombre}|{bracket or ''}"
     ahora = time.time() if ahora is None else ahora
     with _lock:
         guardado = _leer_cache().get(clave)
-    if guardado and ahora - guardado["consultado"] < SEGUNDOS_CACHE:
+    # Uno guardado antes de leer los arquetipos (2026-11-17) se renueva una vez.
+    if guardado and ahora - guardado["consultado"] < SEGUNDOS_CACHE and "arquetipos" in guardado["resumen"]:
         return guardado["resumen"]
     if ahora - _ultimo_fallo[0] < SEGUNDOS_ENTRE_INTENTOS:
         return guardado["resumen"] if guardado else None
-    url = f"{API}/{nombre}{'/' + BRACKETS[bracket] if bracket in BRACKETS else ''}.json"
+    if tema:
+        url = f"{API}/{nombre}/{tema}.json"
+    else:
+        url = f"{API}/{nombre}{'/' + BRACKETS[bracket] if bracket in BRACKETS else ''}.json"
     try:
         respuesta = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+        if tema and respuesta.status_code in (403, 404):
+            logger.info(f"EDHREC no tiene la página de {nombre} en «{tema}» ({respuesta.status_code}).")
+            return None
         respuesta.raise_for_status()
         datos = respuesta.json()
         try:
@@ -158,8 +202,10 @@ def consultar(comandantes: List[str], bracket: Optional[int], ahora: Optional[fl
             if not (isinstance(datos, dict) and datos.get("header") and "card" in pagina and "cardlists" not in pagina):
                 raise
             resumen = {"comandante": None, "slug": nombre, "mazos": 0,
-                       "bracket": bracket if bracket in BRACKETS else None, "cartas": {}}
+                       "bracket": bracket if bracket in BRACKETS else None, "cartas": {},
+                       "arquetipos": arquetipos_de(datos), "composicion": composicion_de(datos)}
         resumen["slug"] = resumen.get("slug") or nombre   # sin el suyo, el enlace decía "None"
+        resumen["tema"] = tema
     except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
         logger.warning(f"EDHREC no respondió ({nombre}, bracket {bracket}): {e}")
         _ultimo_fallo[0] = ahora
@@ -168,5 +214,60 @@ def consultar(comandantes: List[str], bracket: Optional[int], ahora: Optional[fl
         cache = _leer_cache()
         cache[clave] = {"consultado": ahora, "resumen": resumen}
         _guardar_cache(cache)
-    logger.info(f"EDHREC: {resumen['mazos']} mazos de {resumen['comandante'] or nombre} (bracket {bracket}).")
+    logger.info(f"EDHREC: {resumen['mazos']} mazos de {resumen['comandante'] or nombre} "
+                f"({'arquetipo ' + tema if tema else f'bracket {bracket}'}).")
     return resumen
+
+
+RAIZ_PAGINAS = "https://json.edhrec.com/pages"
+
+
+def _pagina(clave: str, url: str, convertir: Callable[[dict], dict], ahora: Optional[float]) -> Optional[dict]:
+    """Una página de EDHREC convertida, con el mismo caché semanal y la misma pausa ante un fallo
+    que `consultar`."""
+    ahora = time.time() if ahora is None else ahora
+    with _lock:
+        guardado = _leer_cache().get(clave)
+    if guardado and ahora - guardado["consultado"] < SEGUNDOS_CACHE:
+        return guardado["resumen"]
+    if ahora - _ultimo_fallo[0] < SEGUNDOS_ENTRE_INTENTOS:
+        return guardado["resumen"] if guardado else None
+    try:
+        respuesta = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+        if respuesta.status_code in (403, 404):
+            # La página no existe (un tema sin mazo promedio, una tribu sin página): no es una caída
+            # y no bloquea las consultas de los demás (lo encontró `revisor-reglas`).
+            logger.info(f"EDHREC no tiene {url} ({respuesta.status_code}).")
+            return None
+        respuesta.raise_for_status()
+        resumen = convertir(respuesta.json())
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
+        logger.warning(f"EDHREC no respondió ({url}): {e}")
+        _ultimo_fallo[0] = ahora
+        return guardado["resumen"] if guardado else None
+    with _lock:
+        cache = _leer_cache()
+        cache[clave] = {"consultado": ahora, "resumen": resumen}
+        _guardar_cache(cache)
+    return resumen
+
+
+def mazo_promedio(comandantes: List[str], tema: Optional[str] = None, bracket: Optional[int] = None,
+                  ahora: Optional[float] = None) -> Optional[dict]:
+    """{"cartas": [(carta, cantidad)], "composicion", "tema", "bracket"}: el mazo promedio del
+    comandante en ese arquetipo (o bracket). Es la plantilla del arquetipo (`arquetipos.py`)."""
+    nombre = slug(comandantes)
+    if not nombre:
+        return None
+    sufijo = tema or (BRACKETS.get(bracket) if bracket else None)
+    url = f"{RAIZ_PAGINAS}/average-decks/{nombre}{'/' + sufijo if sufijo else ''}.json"
+
+    def convertir(datos: dict) -> dict:
+        return {"cartas": leer_mazo_promedio(datos), "composicion": composicion_de(datos), "tema": tema, "bracket": bracket}
+    return _pagina(f"{nombre}|prom:{sufijo or ''}", url, convertir, ahora)
+
+
+def consultar_tag(tema: str, ahora: Optional[float] = None) -> Optional[dict]:
+    """La página de un arquetipo o tribu para todos los comandantes (`tags/phyrexians`): lo que
+    juegan los mazos de ese tema, con su inclusión (el paquete de apoyo de una tribu)."""
+    return _pagina(f"tag|{tema}", f"{RAIZ_PAGINAS}/tags/{tema}.json", lambda d: {**resumir(d, None), "tema": tema}, ahora)

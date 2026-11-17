@@ -339,3 +339,15 @@ def test_una_evolving_wilds_pedida_entra() -> None:
     r = RestriccionesArmado(tierras=36, pisos={}, promedios={}, bracket=3, fijas={"Evolving Wilds"})
     mazo = armar([TEYSA], "WB", candidatas, [Candidata(wilds, True)], r)
     assert any(t["nombre"] == "Evolving Wilds" for t in mazo["tierras"]) and mazo["fijas_fuera"] == []
+
+
+def test_una_cuota_de_tipo_del_arquetipo_se_cumple() -> None:
+    """Tsagan aggro pide criaturas (34 en su mazo promedio): con 25 de piso entran aunque las otras
+    puntúen más. Las criaturas llegan al grupo por su cuota."""
+    tema = [Candidata(_ficha(f"Encanto {i:02d}", "Enchantment", 2, "{1}{B}", "Black spells you cast cost less.", "B"), True)
+            for i in range(60)]
+    criaturas = [Candidata(_ficha(f"Bicho {i:02d}", "Creature — Human Warrior", 2, "{1}{B}", "", "B"), True) for i in range(40)]
+    r = RestriccionesArmado(tierras=64, pisos={"tipo:Creature": 25.0}, promedios={"tipo:Creature": 30.0})
+    mazo = armar([KRRIK], "B", tema + criaturas, [], r)
+    assert mazo["ok"] and sum(1 for h in mazo["hechizos"] if h["nombre"].startswith("Bicho")) >= 25
+    assert next(x for x in mazo["roles"] if x["rol"] == "tipo:Creature")["cuenta"] >= 25

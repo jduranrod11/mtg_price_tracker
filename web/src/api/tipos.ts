@@ -814,6 +814,12 @@ export interface MazoArmadoNuevo {
   roles: { rol: string; piso: number; promedio: number; techo?: number | null; techo_duro?: number | null; cuenta: number }[]
   /** 'cedh' si un bracket 4 se armó con la plantilla casi cEDH (su comandante se juega en torneos). */
   regimen?: 'cedh' | null
+  /** Los arquetipos y tribus del comandante en EDHREC, de más a menos mazos. */
+  arquetipos?: { slug: string; nombre: string; mazos: number }[]
+  /** El arquetipo con que se armó (su plantilla sale del mazo promedio de ese comandante en él). */
+  arquetipo?: { slug: string; nombre: string; mazos: number; tribu: string | null; plantilla?: Record<string, unknown> | null } | null
+  /** Si se eligió un arquetipo pero no se pudo leer su mazo promedio (se armó con la del bracket). */
+  aviso_arquetipo?: string | null
   entradas_cedh?: number
   /** Si EDHTop16 no respondió en un bracket 4 (se armó casual sin saberlo). */
   aviso_regimen?: string | null

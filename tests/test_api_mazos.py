@@ -315,3 +315,32 @@ def test_armar_un_cuatro_elige_el_regimen_por_edhtop16(base, entorno, catalogo, 
         sin_red = cliente.post("/api/mazos/armar", json=pedido).json()
     assert cedh["regimen"] == "cedh" and cedh["entradas_cedh"] == 300 and cedh["aviso_regimen"] is None
     assert sin_red["regimen"] is None and "no respondió" in sin_red["aviso_regimen"]
+
+
+def test_armar_elige_el_arquetipo_del_comandante(base, entorno, catalogo, monkeypatch: pytest.MonkeyPatch) -> None:
+    """El de más mazos por defecto; uno que no está en la lista se ignora; "ninguno" arma sin
+    arquetipo; sin mazo promedio se avisa (y no se informa como aplicado)."""
+    from src import edhrec
+
+    ATRAXA = "Atraxa, Praetors' Voice"
+    general = {"mazos": 900, "bracket": None, "cartas": {}, "slug": "atraxa-praetors-voice",
+               "arquetipos": [{"slug": "superfriends", "nombre": "Superfriends", "mazos": 400},
+                              {"slug": "counters", "nombre": "+1/+1 Counters", "mazos": 300}]}
+    pedidos = []
+
+    def consultar(comandantes, bracket, ahora=None, tema=None):
+        pedidos.append(tema)
+        return general if bracket is None and tema is None else None
+    monkeypatch.setattr(edhrec, "consultar", consultar)
+    monkeypatch.setattr(edhrec, "mazo_promedio", lambda comandantes, tema=None, bracket=None, ahora=None: None)
+    pedido = {"comandante": ATRAXA, "dueno": "Pepe", "bracket_objetivo": 3}
+    with _cliente(base, entorno) as cliente:
+        auto = cliente.post("/api/mazos/armar", json=pedido).json()
+        otro = cliente.post("/api/mazos/armar", json={**pedido, "arquetipo": "counters"}).json()
+        raro = cliente.post("/api/mazos/armar", json={**pedido, "arquetipo": "no-existe"}).json()
+        sin = cliente.post("/api/mazos/armar", json={**pedido, "arquetipo": "ninguno"}).json()
+    assert [a["slug"] for a in auto["arquetipos"]] == ["superfriends", "counters"]
+    assert auto["arquetipo"]["slug"] == "superfriends" and "mazo promedio" in auto["aviso_arquetipo"]
+    assert otro["arquetipo"]["slug"] == "counters"
+    assert raro["arquetipo"]["slug"] == "superfriends" and "no-existe" not in pedidos
+    assert sin["arquetipo"] is None and sin["aviso_arquetipo"] is None

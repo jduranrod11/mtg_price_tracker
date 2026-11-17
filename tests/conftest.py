@@ -55,3 +55,14 @@ def sin_edhtop16_real(monkeypatch, tmp_path):
     monkeypatch.setattr(edhtop16, "SITIO", "http://127.0.0.1:9")
     monkeypatch.setattr(edhtop16, "PAUSA_ENTRE_PEDIDOS", 0)
     monkeypatch.setattr(edhtop16, "_ultimo_fallo", [float("-inf")])
+
+
+@pytest.fixture(autouse=True)
+def sin_edhrec_real(monkeypatch, tmp_path):
+    """Las páginas de EDHREC no tocan el caché de la máquina ni heredan el bloqueo de otra prueba
+    (las que piden una página reemplazan `consultar` o `requests.get`; sin arquetipos, armar no
+    pide las páginas de arquetipo ni el mazo promedio)."""
+    from src import edhrec
+
+    monkeypatch.setattr(edhrec, "ARCHIVO_CACHE", tmp_path / "cache_edhrec.json")
+    monkeypatch.setattr(edhrec, "_ultimo_fallo", [float("-inf")])

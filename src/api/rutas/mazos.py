@@ -7,7 +7,7 @@ La lógica vive en `src/coleccion.py` (armar), `src/analytics/costo_mazo.py` (el
 wishlist (encender, apagar, dueño, borrar) sigue en *Ajustes* (`ajustes.py`).
 """
 from dataclasses import asdict
-from typing import Annotated, Callable, Dict, List, Optional, Tuple
+from typing import Annotated, Callable, Dict, List, Optional, Tuple, Set
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -17,6 +17,7 @@ from src import commander_salt, edhrec, edhtop16, spellbook
 from src.analytics.consistencia import probabilidades
 from src.analytics import analisis_mazo, constructor
 from src.analytics import armar_mazo as desde_cero
+from src.analytics import arquetipos as arq
 from src.analytics import senal_juego
 from src.analytics.brackets import VERSIONES, VIGENTE
 from src.analytics.costo_mazo import costo_de_completar
@@ -134,12 +135,27 @@ def _senal_de_juego(comandantes: List[str], identidad: str, bracket: int, resume
     return senal_juego.senal(bracket, " / ".join(comandantes), pagina, staples, referencias, paginas, tierras)
 
 
+def _apoyo_de_tribu(plantilla_arq: Optional[dict], tema: Optional[str], maximo: int = 40) -> Set[str]:
+    """Si el arquetipo es una tribu, lo que más juegan los mazos de esa tribu en EDHREC (Herald's
+    Horn, Cavern of Souls...): entra al grupo de candidatas, no al puntaje."""
+    if not plantilla_arq or not plantilla_arq.get("tribu") or not tema:
+        return set()
+    pagina = edhrec.consultar_tag(tema)
+    if not pagina:
+        return set()
+    orden = sorted(((d.get("inclusion") or 0.0, n) for n, d in pagina["cartas"].items()), reverse=True)
+    return {n for _, n in orden[:maximo]}
+
+
 class PedidoArmar(BaseModel):
     comandante: str = Field(min_length=1, max_length=200)
     dueno: str = Field(min_length=1, max_length=100)
     bracket_objetivo: int = Field(default=3, ge=1, le=5)
     presupuesto_clp: Optional[float] = Field(default=None, gt=0)
     fijas: List[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default_factory=list, max_length=60)
+    # El arquetipo de EDHREC con que armar (su slug: "equipment", "aggro", "phyrexians"); None: el de
+    # más mazos del comandante; "ninguno": la plantilla del bracket, sin arquetipo.
+    arquetipo: Optional[str] = Field(default=None, max_length=60, pattern=r"^[a-z0-9-]+$")
 
 
 @router.post("/armar")
@@ -174,6 +190,40 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
     resumen_edhrec = edhrec.consultar([carta.nombre], pedido.bracket_objetivo)
     juego = _senal_de_juego([carta.nombre], identidad, pedido.bracket_objetivo, resumen_edhrec,
                             tierras={c.nombre for c in tierras})
+    # El arquetipo (`arquetipos.py`): los de EDHREC para el comandante, el pedido o el de más mazos.
+    general = edhrec.consultar([carta.nombre], None)
+    lista_arquetipos = (general or {}).get("arquetipos") or []
+    slugs = {a["slug"] for a in lista_arquetipos}
+    # Uno que no está en la lista del comandante no se pide (una página que no existe daría 404).
+    pedido_valido = pedido.arquetipo if pedido.arquetipo in slugs or pedido.arquetipo == "ninguno" else None
+    elegido = None if pedido_valido == "ninguno" else (
+        pedido_valido or (lista_arquetipos[0]["slug"] if lista_arquetipos else None))
+    por_nombre = {c.nombre: c for c in [*hechizos, *tierras]}
+    # EDHREC puede nombrar una carta de dos caras por su primera cara.
+    for c in [*hechizos, *tierras]:
+        if " // " in c.nombre:
+            por_nombre.setdefault(c.nombre.split(" // ")[0], c)
+    pagina_tema = promedio = plantilla_arq = None
+    if elegido:
+        pagina_tema = edhrec.consultar([carta.nombre], None, tema=elegido)
+        promedio = edhrec.mazo_promedio([carta.nombre], tema=elegido)
+    if promedio:
+        fichas_prom = [analisis_mazo.ficha(por_nombre[n].nombre, q, "mainboard", por_nombre[n],
+                                           etiquetas.get(por_nombre[n].oracle_id, set()))
+                       for n, q in promedio["cartas"] if n in por_nombre]
+        basicas_prom = sum(q for n, q in promedio["cartas"] if n not in por_nombre and es_tierra_basica(n))
+        tribu = arq.tribu_de(elegido, fichas_prom)
+        plantilla_arq = arq.plantilla(fichas_prom, tribu)
+        plantilla_arq["tierras"] += basicas_prom
+    # La señal del arquetipo (la página del comandante en ese tema), además de la del bracket: en
+    # los brackets 3-4 se queda la mayor de las dos por carta. En el 5 manda EDHTop16.
+    if juego is not None and pagina_tema and pedido.bracket_objetivo in (3, 4):
+        del_tema = senal_juego.senal(pedido.bracket_objetivo, carta.nombre, pagina_tema, None) or {}
+        valores = dict(juego.get("valores", {}))
+        for n, v in (del_tema.get("valores") or {}).items():
+            valores[n] = max(valores.get(n, 0.0), v)
+        juego = {**juego, "valores": valores,
+                 "fuente": "; ".join(x for x in [juego.get("fuente"), del_tema.get("fuente")] if x)}
     # Un 4 cuyo comandante se juega en cEDH arma casi como cEDH (`armar_mazo.REGIMEN_CEDH`): sus
     # entradas en EDHTop16 (de su caché de una semana o, si venció, de la red). Si no responde, el
     # 4 sale casual y se dice: no se sabe si el comandante se juega en cEDH.
@@ -189,11 +239,28 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
         pedido.bracket_objetivo, entradas_cedh=entradas_cedh, presupuesto_clp=pedido.presupuesto_clp, tope_game_changers=reglas.max_game_changers,
         admite_tierras_masivas=reglas.destruccion_masiva_de_tierras, admite_turnos_extra=reglas.turnos_extra != "ninguno",
         fijas=set(pedido.fijas), juego=(juego or {}).get("valores", {}))
+    # La forma del arquetipo: sus cuotas (roles, tipos, tribu) y sus tierras, salvo en los regímenes
+    # de cEDH, donde manda la plantilla medida del bracket (sí la tribu y los tipos).
+    if plantilla_arq:
+        pisos, promedios_arq, techos_arq = arq.cuotas(plantilla_arq, restricciones.techos)
+        es_cedh = restricciones.regimen in (desde_cero.REGIMEN_CEDH, 5)
+        for clave in pisos:
+            if es_cedh and not clave.startswith(("tipo:", "tribu:")):
+                continue
+            restricciones.pisos[clave], restricciones.promedios[clave] = pisos[clave], promedios_arq[clave]
+        for clave, (blando, duro) in techos_arq.items():
+            if es_cedh and not clave.startswith(("tipo:", "tribu:")):
+                continue
+            piso = restricciones.pisos.get(clave, 0.0)
+            restricciones.techos[clave] = (max(blando, piso), max(duro, piso))
+        if not es_cedh:
+            restricciones.tierras = arq.tierras_de(plantilla_arq)
     con_plata = pedido.presupuesto_clp is not None
     pedido_de, tasar = _tasadores(cache, con_plata)
     resultado = desde_cero.armar([comandante], identidad, [candidata(c) for c in hechizos], [candidata(c) for c in tierras],
                                  restricciones, tasar if con_plata else None, excluidas=comandantes_ajenos,
-                                 aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)))
+                                 aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)) | set(edhrec.mas_sinergicas(pagina_tema))
+                                 | {n for n, _ in (promedio or {}).get("cartas", [])} | _apoyo_de_tribu(plantilla_arq, elegido))
     for c in resultado.get("hechizos", []) + resultado.get("tierras", []):
         c["edhrec"] = None if c.get("basica") else edhrec.dato_de(resumen_edhrec, c["nombre"])
     # Las no básicas también se compran ahora (las básicas se dan por tenidas).
@@ -208,6 +275,12 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
     resultado["entradas_cedh"] = entradas_cedh
     resultado["regimen"] = "cedh" if restricciones.regimen == desde_cero.REGIMEN_CEDH else None
     resultado["aviso_regimen"] = aviso_regimen
+    resultado["arquetipos"] = lista_arquetipos[:10]
+    resultado["aviso_arquetipo"] = (f"No se pudo leer el mazo promedio de {carta.nombre} en «{elegido}» (EDHREC): se armó "
+                                    f"con la plantilla del bracket." if elegido and not plantilla_arq else None)
+    resultado["arquetipo"] = ({"slug": elegido, "nombre": next((a["nombre"] for a in lista_arquetipos if a["slug"] == elegido), elegido),
+                               "mazos": (pagina_tema or {}).get("mazos", 0), "tribu": (plantilla_arq or {}).get("tribu"),
+                               "plantilla": plantilla_arq} if elegido else None)
     if resultado.get("ok"):
         # El bracket estimado del resultado, con las reglas de la F4 (sin combos: Spellbook pide
         # un mazo; se estima de nuevo al guardarlo y abrirlo).

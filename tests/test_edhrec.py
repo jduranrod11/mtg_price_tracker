@@ -116,3 +116,19 @@ def test_una_pagina_sin_mazos_en_ese_bracket_es_un_dato_y_no_un_fallo(monkeypatc
     # Un cambio de esquema (sin "card") sí es un fallo.
     monkeypatch.setattr(edhrec.requests, "get", lambda url, headers, timeout: _Respuesta({"header": "x", "container": {}}))
     assert edhrec.consultar(["Otro"], 5, ahora=1000.0) is None and edhrec._ultimo_fallo[0] == 1000.0
+
+
+def test_una_pagina_de_arquetipo_que_no_existe_no_bloquea(monkeypatch, tmp_path) -> None:
+    """Un tema sin mazo promedio o sin página (404) no es una caída: no bloquea EDHREC 10 minutos."""
+    class _R404:
+        status_code = 404
+
+        def raise_for_status(self) -> None:
+            raise edhrec.requests.HTTPError("404")
+    monkeypatch.setattr(edhrec, "ARCHIVO_CACHE", tmp_path / "cache_edhrec.json")
+    monkeypatch.setattr(edhrec, "_ultimo_fallo", [float("-inf")])
+    monkeypatch.setattr(edhrec.requests, "get", lambda url, headers, timeout: _R404())
+    assert edhrec.mazo_promedio(["Ekthi, Contaminator Priest"], tema="no-existe", ahora=1000.0) is None
+    assert edhrec.consultar(["Ekthi, Contaminator Priest"], None, ahora=1000.0, tema="no-existe") is None
+    assert edhrec.consultar_tag("no-existe", ahora=1000.0) is None
+    assert edhrec._ultimo_fallo[0] == float("-inf")

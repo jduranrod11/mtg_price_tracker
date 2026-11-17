@@ -107,6 +107,18 @@ function Curva({ curva, promedio, sinCurva }: { curva: number[]; promedio: numbe
 }
 
 /** Un rol contra su cuota: la franja es piso–promedio y la barra lo que lleva. */
+const TIPOS_ES: Record<string, string> = {
+  Creature: 'criaturas', Artifact: 'artefactos', Enchantment: 'encantam.', Instant: 'instantán.', Sorcery: 'conjuros',
+  Planeswalker: 'planesw.',
+}
+
+/** El nombre de una cuota: los roles tal cual; los tipos y la tribu del arquetipo, en castellano. */
+export function nombreDeCuota(rol: string): string {
+  if (rol.startsWith('tipo:')) return TIPOS_ES[rol.slice(5)] ?? rol.slice(5)
+  if (rol.startsWith('tribu:')) return rol.slice(6)
+  return rol
+}
+
 function Roles({ roles }: { roles: MazoArmadoNuevo['roles'] }) {
   const tope = Math.max(...roles.map((r) => Math.max(r.cuenta, r.promedio * 1.6)), 1)
   return (
@@ -118,9 +130,9 @@ function Roles({ roles }: { roles: MazoArmadoNuevo['roles'] }) {
       <ul className="space-y-2.5">
         {roles.map((r) => (
           <li key={r.rol} className="grid grid-cols-[4.5rem_1fr_6.5rem] items-center gap-2 text-xs">
-            <span className="capitalize text-suave">{r.rol}</span>
+            <span className="capitalize text-suave">{nombreDeCuota(r.rol)}</span>
             <span className="relative h-2.5 rounded-full bg-superficie-2" role="img"
-                  aria-label={`${r.rol}: ${r.cuenta}; piso ${r.piso}, promedio ${r.promedio}${r.cuenta < r.piso ? ', bajo el piso' : ''}`}>
+                  aria-label={`${nombreDeCuota(r.rol)}: ${r.cuenta}; piso ${r.piso}, promedio ${r.promedio}${r.cuenta < r.piso ? ', bajo el piso' : ''}`}>
               <span className="absolute inset-y-0 rounded-full bg-acento-suave ring-1 ring-acento/30"
                     style={{ left: `${(r.piso / tope) * 100}%`, width: `${((r.promedio - r.piso) / tope) * 100}%` }} />
               <span className={`absolute inset-y-[3px] left-0 rounded-full ${r.cuenta < r.piso ? 'bg-malo' : 'bg-bueno'}`}
@@ -137,15 +149,21 @@ function Roles({ roles }: { roles: MazoArmadoNuevo['roles'] }) {
   )
 }
 
-function Resultado({ mazo, alPedir, presupuesto }: {
+function Resultado({ mazo, alPedir, presupuesto, alElegirArquetipo }: {
   mazo: MazoArmadoNuevo; alPedir: (nombre: string) => void; presupuesto: number | null
+  alElegirArquetipo: (slug: string) => void
 }) {
   const [copiado, setCopiado] = useState(false)
   const [nombre, setNombre] = useState(`${mazo.comandantes[0]} (armado)`)
   const [vista, setVista] = useState<Vista>(vistaGuardada)
   const guardar = useGuardarMazoArmado()
   const grupos = useMemo(() => porTipo(mazo.hechizos), [mazo.hechizos])
-  if (!mazo.ok) return <Aviso tono="medio" titulo="Sin mazo">{mazo.motivo}</Aviso>
+  const selector = (mazo.arquetipos?.length ?? 0) > 0 && (
+    <SelectorDeArquetipo arquetipos={mazo.arquetipos ?? []} actual={mazo.arquetipo?.slug ?? 'ninguno'}
+                         tribu={mazo.arquetipo?.tribu ?? null} alElegir={alElegirArquetipo} />
+  )
+  // Sin mazo también se ofrece otro arquetipo: el que se eligió puede pedir más cartas de las que hay.
+  if (!mazo.ok) return <div className="space-y-3">{selector}<Aviso tono="medio" titulo="Sin mazo">{mazo.motivo}</Aviso></div>
   const comandante = mazo.comandantes[0]
   const propias = mazo.hechizos.filter((h) => h.propia).length
   const total = mazo.hechizos.length
@@ -161,6 +179,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
     } catch { /* sin portapapeles: el texto sigue en "Guardar" */ }
   }
   const avisos = [
+    mazo.aviso_arquetipo,
     mazo.juego?.aviso,
     mazo.regimen === 'cedh' && `Bracket 4 casi cEDH: ${comandante} tiene ${mazo.entradas_cedh ?? 0} entradas en torneos de EDHTop16, así que se arma como sus listas: ${cuentaTierras} tierras, más tutores y curva más baja.`,
     mazo.aviso_regimen,
@@ -172,6 +191,7 @@ function Resultado({ mazo, alPedir, presupuesto }: {
   ].filter(Boolean) as string[]
   return (
     <div className="animate-aparecer space-y-5">
+      {selector}
       {/* Cabecera: el arte del comandante detrás, como en la vista de un mazo. */}
       <div className="relative isolate overflow-hidden rounded-xl border border-borde bg-superficie-2/40 p-4">
         <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 left-[30%] -z-10">
@@ -344,6 +364,29 @@ function PedirCarta({ alPedir }: { alPedir: (nombre: string) => void }) {
   )
 }
 
+/** El arquetipo con que se arma: los de EDHREC para el comandante, con cuántos mazos lo juegan. El
+ *  mazo sale con la forma del mazo promedio de ese comandante en ese arquetipo. */
+function SelectorDeArquetipo({ arquetipos, actual, tribu, alElegir }: {
+  arquetipos: { slug: string; nombre: string; mazos: number }[]; actual: string; tribu: string | null
+  alElegir: (slug: string) => void
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <label className="text-xs text-tenue">
+        Arquetipo
+        <select value={actual} onChange={(e) => alElegir(e.target.value)} aria-label="Arquetipo"
+                className={`${claseEntrada} mt-1 block`}>
+          {arquetipos.map((a) => (
+            <option key={a.slug} value={a.slug}>{a.nombre} · {a.mazos.toLocaleString('es-CL')} mazos</option>
+          ))}
+          <option value="ninguno">Sin arquetipo (plantilla del bracket)</option>
+        </select>
+      </label>
+      {tribu && <span className="mt-4 text-xs text-suave">Tribu: {tribu}. El mazo pide una densidad mínima de la tribu.</span>}
+    </div>
+  )
+}
+
 export function ArmarMazo({ duenos, alCerrar }: { duenos: string[]; alCerrar: () => void }) {
   const [comandante, setComandante] = useState('')
   const [dueno, setDueno] = useState(duenos.includes('Pepe') ? 'Pepe' : duenos[0] ?? 'Pepe')
@@ -351,11 +394,12 @@ export function ArmarMazo({ duenos, alCerrar }: { duenos: string[]; alCerrar: ()
   const [presupuesto, setPresupuesto] = useState(50000)
   const [bracket, setBracket] = useState(3)
   const [fijas, setFijas] = useState<string[]>([])
+  const [arquetipo, setArquetipo] = useState<string | null>(null)
   const sugerencias = useComandantes(comandante)
   const armar = useArmarDesdeCero()
-  const pedir = (extra: string[] = fijas) => armar.mutate({
+  const pedir = (extra: string[] = fijas, tipo: string | null = arquetipo) => armar.mutate({
     comandante: comandante.trim(), dueno, bracket_objetivo: bracket,
-    presupuesto_clp: modo === 'presupuesto' ? presupuesto : null, fijas: extra,
+    presupuesto_clp: modo === 'presupuesto' ? presupuesto : null, fijas: extra, arquetipo: tipo,
   })
   return (
     <Tarjeta className="space-y-4 p-4">
@@ -398,7 +442,7 @@ export function ArmarMazo({ duenos, alCerrar }: { duenos: string[]; alCerrar: ()
           </select>
         </label>
         <Boton variante="primario" icono={<Hammer className="size-4" />} cargando={armar.isPending}
-               disabled={!comandante.trim()} onClick={() => pedir()}>
+               disabled={!comandante.trim()} onClick={() => { setArquetipo(null); pedir(fijas, null) }}>
           Armar
         </Boton>
       </div>
@@ -412,7 +456,8 @@ export function ArmarMazo({ duenos, alCerrar }: { duenos: string[]; alCerrar: ()
       {armar.error && <Aviso tono="malo" titulo="No se pudo armar">{armar.error.message}</Aviso>}
       {armar.data && !armar.isPending && (
         <Resultado mazo={armar.data} presupuesto={modo === 'presupuesto' ? presupuesto : null}
-                   alPedir={(n) => { const nuevas = [...new Set([...fijas, n])]; setFijas(nuevas); pedir(nuevas) }} />
+                   alPedir={(n) => { const nuevas = [...new Set([...fijas, n])]; setFijas(nuevas); pedir(nuevas) }}
+                   alElegirArquetipo={(slug) => { setArquetipo(slug); pedir(fijas, slug) }} />
       )}
     </Tarjeta>
   )
