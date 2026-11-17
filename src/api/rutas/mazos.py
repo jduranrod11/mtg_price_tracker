@@ -186,6 +186,13 @@ def _mezclar_senal(juego: Optional[dict], pagina: Optional[dict], bracket: int, 
     return {**juego, "valores": valores, "fuente": "; ".join(x for x in [juego.get("fuente"), del_tema.get("fuente")] if x)}
 
 
+def _combos_de(comandantes: List[str], nombres: List[str]) -> list:
+    """Los combos de Commander Spellbook entre esas cartas (las candidatas de un armado): ~5 s con
+    ~300 cartas (medido el 2026-11-17). Sin respuesta, ninguno: se arma igual."""
+    resumen = spellbook.consultar([(c, 1) for c in comandantes], [(n, 1) for n in nombres])
+    return spellbook.combos_de(resumen) if resumen else []
+
+
 def _apoyo_de_tribu(plantilla_arq: Optional[dict], tema: Optional[str], maximo: int = 40) -> Set[str]:
     """Si el arquetipo es una tribu, lo que más juegan los mazos de esa tribu en EDHREC (Herald's
     Horn, Cavern of Souls...): entra al grupo de candidatas, no al puntaje."""
@@ -282,7 +289,8 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
     resultado = desde_cero.armar([comandante], identidad, [candidata(c) for c in hechizos], [candidata(c) for c in tierras],
                                  restricciones, tasar if con_plata else None, excluidas=comandantes_ajenos,
                                  aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)) | set(edhrec.mas_sinergicas(pagina_tema))
-                                 | {n for n, _ in (promedio or {}).get("cartas", [])} | _apoyo_de_tribu(plantilla_arq, elegido))
+                                 | {n for n, _ in (promedio or {}).get("cartas", [])} | _apoyo_de_tribu(plantilla_arq, elegido),
+                                 buscar_combos=lambda nombres: _combos_de([carta.nombre], nombres))
     for c in resultado.get("hechizos", []) + resultado.get("tierras", []):
         c["edhrec"] = None if c.get("basica") else edhrec.dato_de(resumen_edhrec, c["nombre"])
     # Las no básicas también se compran ahora (las básicas se dan por tenidas).

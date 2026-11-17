@@ -351,3 +351,39 @@ def test_una_cuota_de_tipo_del_arquetipo_se_cumple() -> None:
     mazo = armar([KRRIK], "B", tema + criaturas, [], r)
     assert mazo["ok"] and sum(1 for h in mazo["hechizos"] if h["nombre"].startswith("Bicho")) >= 25
     assert next(x for x in mazo["roles"] if x["rol"] == "tipo:Creature")["cuenta"] >= 25
+
+
+def _combo(cartas: list, dos_cartas: bool = True, relevante: bool = True):
+    from src.analytics.analisis_mazo import Combo
+    return Combo(cartas=cartas, produce=["Infinite damage"], dos_cartas=dos_cartas, relevante=relevante)
+
+
+def test_los_combos_son_paquetes_segun_el_bracket() -> None:
+    """Commander Spellbook busca los combos entre las candidatas. Un combo de dos cartas no se
+    completa en el 2 aunque sus piezas puntúen; en el 4 completarlo suma aunque cada pieza sola no
+    entraría. Las piezas: Exquisite Blood + Sanguine Bond (texto real abreviado)."""
+    blood = _ficha("Exquisite Blood", "Enchantment", 5, "{4}{B}", "Whenever an opponent loses life, you gain that much life.", "B")
+    bond = _ficha("Sanguine Bond", "Enchantment", 5, "{3}{B}{B}", "Whenever you gain life, target opponent loses that much life.", "B")
+    tema = [Candidata(_relleno(i, mv=2), True) for i in range(40)]
+    buscar = lambda nombres: [_combo(["Exquisite Blood", "Sanguine Bond"])]
+    candidatas = tema + [Candidata(blood, True), Candidata(bond, True)]
+    r2 = RestriccionesArmado(tierras=60, pisos={}, promedios={}, bracket=2, fijas={"Exquisite Blood", "Sanguine Bond"})
+    mazo2 = armar([KRRIK], "B", candidatas, [], r2, buscar_combos=buscar)
+    elegidas2 = {h["nombre"] for h in mazo2["hechizos"]}
+    assert not {"Exquisite Blood", "Sanguine Bond"} <= elegidas2 and mazo2["combos_evitados"] == 1 and mazo2["combos"] == []
+    r4 = RestriccionesArmado(tierras=60, pisos={}, promedios={}, bracket=4)
+    mazo4 = armar([KRRIK], "B", candidatas, [], r4, buscar_combos=buscar)
+    assert {"Exquisite Blood", "Sanguine Bond"} <= {h["nombre"] for h in mazo4["hechizos"]}
+    assert mazo4["combos"][0]["cartas"] == ["Exquisite Blood", "Sanguine Bond"]
+
+
+def test_un_remate_cuenta_por_su_texto_o_sus_etiquetas() -> None:
+    from src.analytics.constructor import cumple
+
+    overrun = _ficha("Overrun", "Sorcery", 5, "{2}{G}{G}{G}", "Creatures you control get +3/+3 and gain trample until end "
+                     "of turn.", "G", etiquetas=("overrun",))
+    drenaje = _ficha("Exsanguinate", "Sorcery", 2, "{X}{B}{B}", "Each opponent loses X life. You gain life equal to the "
+                     "life lost this way.", "B")
+    assert cumple("remate", overrun, set()) and cumple("remate", drenaje, set())
+    assert not cumple("remate", ZULAPORT, set())   # 1 de vida por muerte: un motor, no un remate
+    assert restricciones_del_bracket(2).pisos.get("remate") is None and restricciones_del_bracket(4).pisos["remate"] == 2

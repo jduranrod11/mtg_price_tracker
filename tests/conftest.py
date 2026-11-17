@@ -66,3 +66,15 @@ def sin_edhrec_real(monkeypatch, tmp_path):
 
     monkeypatch.setattr(edhrec, "ARCHIVO_CACHE", tmp_path / "cache_edhrec.json")
     monkeypatch.setattr(edhrec, "_ultimo_fallo", [float("-inf")])
+
+
+@pytest.fixture(autouse=True)
+def sin_spellbook_real(monkeypatch, tmp_path):
+    """Commander Spellbook no sale a la red ni toca el caché de la máquina: su URL apunta a un puerto
+    cerrado (armar le consulta los combos de las candidatas; las pruebas que lo necesitan reemplazan
+    `consultar`)."""
+    from src import spellbook
+
+    monkeypatch.setattr(spellbook, "ARCHIVO_CACHE", tmp_path / "cache_spellbook.json")
+    monkeypatch.setattr(spellbook, "URL", "http://127.0.0.1:9/estimate-bracket")
+    monkeypatch.setattr(spellbook, "_ultimo_fallo", [float("-inf")])

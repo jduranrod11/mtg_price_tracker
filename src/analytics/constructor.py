@@ -155,6 +155,21 @@ def es_changeling(f: Ficha) -> bool:
     return "Creature" in (f.tipo or "").split("//")[0] and bool(_CHANGELING.search(f.texto or ""))
 
 
+# Un remate: lo que cierra la partida sin un combo (un overrun, una victoria alternativa, el drenaje
+# a todos). El catálogo no tiene una etiqueta de "condición de victoria" (2026-11-17): solo
+# `overrun` (96 cartas) y `alternate-win-condition` (87); el resto, por el texto.
+ETIQUETAS_REMATE = {"overrun", "alternate-win-condition"}
+# Un drenaje fijo de 1 (Zulaport Cutthroat, Blood Artist) es un motor, no un remate: 2 o más, X o
+# "esa cantidad".
+_REMATE = re.compile(r"you win the game|each opponent loses ([2-9]|\d{2,}|x|that much|half)|"
+                     r"deals? ([2-9]|\d{2,}|x) damage to each opponent|creatures you control get \+\d+/\+\d+ and gain trample",
+                     re.IGNORECASE)
+
+
+def es_remate(f: Ficha) -> bool:
+    return bool(f.etiquetas & ETIQUETAS_REMATE) or bool(_REMATE.search(f.texto or ""))
+
+
 def cumple(rol: str, f: Ficha, roles: Set[str]) -> bool:
     """Si la carta cuenta para una cuota: un rol (sus etiquetas), un tipo ("tipo:Creature", de la
     cara de adelante) o una tribu ("tribu:Phyrexian": su subtipo o changeling). La usan los
@@ -163,6 +178,8 @@ def cumple(rol: str, f: Ficha, roles: Set[str]) -> bool:
         return rol[5:] in (f.tipo or "").split("//")[0].split("—")[0]
     if rol.startswith("tribu:"):
         return not f.es_tierra and (rol[6:] in _subtipos(f.tipo) or es_changeling(f))
+    if rol == "remate":
+        return not f.es_tierra and es_remate(f)
     return rol in roles
 
 

@@ -261,6 +261,20 @@ function Resultado({ mazo, alPedir, presupuesto, alElegirArquetipo }: {
         <div className="space-y-3">
           <PedirCarta alPedir={alPedir} />
           {avisos.map((a) => <p key={a} className="text-xs text-medio">{a}</p>)}
+          {(mazo.combos?.length ?? 0) > 0 && (
+            <div className="text-xs text-suave">
+              <p className="font-medium text-texto">Combos completos (Commander Spellbook)</p>
+              <ul className="mt-1 space-y-0.5">
+                {mazo.combos!.map((c) => (
+                  <li key={c.cartas.join('+')}>
+                    {c.enlace ? <a href={c.enlace} target="_blank" rel="noreferrer" className="text-acento hover:underline">{c.cartas.join(' + ')}</a>
+                      : c.cartas.join(' + ')}
+                    {c.produce.length > 0 && <> · {c.produce.join(', ')}</>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
 

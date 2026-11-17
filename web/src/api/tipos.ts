@@ -820,6 +820,9 @@ export interface MazoArmadoNuevo {
   arquetipo?: { slug: string; nombre: string; mazos: number; tribu: string | null; plantilla?: Record<string, unknown> | null } | null
   /** Si se eligió un arquetipo pero no se pudo leer su mazo promedio (se armó con la del bracket). */
   aviso_arquetipo?: string | null
+  /** Los combos completos (Commander Spellbook) y cuántos se evitaron por el bracket. */
+  combos?: { cartas: string[]; produce: string[]; enlace: string | null }[]
+  combos_evitados?: number
   entradas_cedh?: number
   /** Si EDHTop16 no respondió en un bracket 4 (se armó casual sin saberlo). */
   aviso_regimen?: string | null
