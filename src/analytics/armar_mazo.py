@@ -113,6 +113,13 @@ TECHOS_POR_BRACKET: Dict[Regimen, Dict[str, Tuple[int, int]]] = {
     REGIMEN_CEDH: {"robo": (16, 19), "removal": (17, 20), "ramp": (18, 20), "barridas": (1, 2), "tutores": (13, 15)},
     5: {"robo": (16, 18), "removal": (17, 20), "ramp": (18, 20), "barridas": (1, 2), "tutores": (12, 16)},
 }
+# Techo de no básicas {(régimen, colores hasta 3): (blando, duro)}: el P75 y el P90 de las listas
+# medidas (2026-11-17), por bracket y colores. Con presupuesto, Teysa en el 2 compraba 36 no
+# básicas (las listas de dos colores del 2 juegan 15, P75 18).
+TECHO_NO_BASICAS: Dict[Tuple[str, int], Tuple[int, int]] = {
+    ("casual", 1): (10, 14), ("casual", 2): (19, 23), ("casual", 3): (26, 29),
+    ("cedh", 1): (20, 24), ("cedh", 2): (25, 27),
+}
 PESO_SOBRE_TECHO = 2.0
 PESO_SOBRE_TECHO_DURO = 10.0
 TIERRAS_POR_BRACKET: Dict[Regimen, int] = {1: 37, 2: 36, 3: 36, 4: 34, REGIMEN_CEDH: 28, 5: 27}
@@ -250,6 +257,10 @@ def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: Restriccio
         return 0.25 if elegibles[i].propia and (not es_tierra[i] or base(i) > 0) else 0.0
     escala = max(r.presupuesto_clp or 0, 1.0)
     techos = list(r.techos.items())
+    grupo_nb = "cedh" if r.regimen in (REGIMEN_CEDH, 5) or (r.regimen is None and r.bracket == 5) else "casual"
+    techo_nb = TECHO_NO_BASICAS.get((grupo_nb, min(len(identidad), 3))) if identidad and any(es_tierra) else None
+    if techo_nb is not None:
+        techos.append(("no básicas", (float(techo_nb[0]), float(techo_nb[1]))))
     nt = len(techos)
     nh = 2 * nr + 2 * nt   # holguras: bajo el piso y el promedio de cada rol, sobre sus techos
     costo = np.zeros(nc + nh)
@@ -285,7 +296,8 @@ def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: Restriccio
         fila(coef, h, r.promedios.get(rol, r.pisos[rol]), np.inf)
     # Los techos: la cuenta del rol menos su holgura no pasa el techo (blando y duro).
     for j, (rol, (blando, duro)) in enumerate(techos):
-        coef = [1.0 if rol in rs else 0.0 for (_, _, rs) in puntajes]
+        coef = [1.0 if t else 0.0 for t in es_tierra] if rol == "no básicas" else \
+            [1.0 if rol in rs else 0.0 for (_, _, rs) in puntajes]
         h = np.zeros(nh)
         h[2 * nr + j] = -1
         fila(coef, h, -np.inf, blando)

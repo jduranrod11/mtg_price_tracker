@@ -220,6 +220,36 @@ Pedido por el usuario. **Esta subsección corrige los números de plantilla de a
   de tema caras).
 * **Pruebas**: 1587 pytest y 90 vitest el 2026-11-17.
 
+### Núcleo de referencia, techo de no básicas y EDHTop16 (2026-11-17)
+
+Punto 7 del mismo informe, más un techo de no básicas. Pedido por el usuario.
+
+* **Núcleo de referencia** (`senal_juego.py`): para un comandante sin cEDH en el 5, con 2 o más
+  referencias solo cuenta lo que juegan al menos 2 (`MINIMO_REFERENCIAS` = 2). Cada carta
+  prestada se descuenta por su synergy en la página cEDH de EDHREC de su referencia: tasa x
+  (1 - max(0, synergy)). Las páginas solo se piden al armar: en *mejorar* no hay descuento por
+  synergy, solo la regla de 2+. Medido: Chandler B5 dejó de heredar Bloodfire Dwarf y Dwarven
+  Scorcher (la tribu de Magda) y ganó Liquimetal Coating y Mycosynth Lattice (su estrategia real
+  en EDHREC); robo 12, removal 12, 27 tierras.
+* **Techo de no básicas** (`armar_mazo.py`, `TECHO_NO_BASICAS`): (P75 blando, P90 duro) de las
+  343 listas, por grupo y colores. Casual (B1-B4 casual): 1 color (10, 14), 2 (19, 23), 3+ (26,
+  29). cEDH (4cedh y 5): 1 (20, 24), 2 (25, 27), 3+ sin techo. Medianas medidas: B2 mono 8, dos
+  colores 15, tres o más 23; B3 8/18/25; cEDH 17/24/27. Medido: Teysa B2 con $200.000 pasó de 36
+  no básicas a 19 (gasta $65.000 en vez de $126.000); Tsagan B3 y B4 con $500.000 de 36 y 34 a
+  29; Ekthi (monoblanco) sin cambios (2-10 no básicas).
+* **EDHTop16** (`edhtop16.py`): desde el 2026-11-17 responde 500 a un comandante que no conoce
+  (medido con Ekthi y Tsagan; antes 200 con 0 entradas). Ante 404 o 500 de la página de un
+  comandante, si la portada responde y no lo lista, se toma como "no se juega en cEDH" sin
+  bloquear el sitio 10 minutos, **y no se guarda en caché** (un 500 de una caída real, con la
+  portada fresca, quedaría una semana como "no se juega"; se pregunta de nuevo en el próximo
+  armado). Si la portada no responde o sí lo lista, es caída. Sin esto, en el 5 Ekthi y Tsagan
+  salían con "EDHTop16 no respondió" y sin referencias. Las páginas de EDHREC de las referencias
+  se emparejan con ellas antes de filtrar las vacías (si no, una caída al frente las corría).
+* **Comandantes de prueba**: los cambios del constructor se miden con Ekthi, Contaminator
+  Priest (W) y Tsagan, Raider Warlord (WBR), que el usuario quiere armar, en B3-B4 (sus mazos
+  apuntan ahí); ninguno está en EDHTop16.
+* **Pruebas**: 1592 pytest y 90 vitest el 2026-11-17.
+
 ## Deuda conocida
 
 * **F5**: el presupuesto del modelo usa unitarios con la entrega prorrateada (el costo que se
@@ -233,12 +263,11 @@ Pedido por el usuario. **Esta subsección corrige los números de plantilla de a
 * **Techos y regímenes (2026-11-17)**: los techos solo rigen en *armar*, no en *mejorar*. En
   el régimen "4cedh" la señal de juego sigue siendo la de EDHREC del 4, sin los staples de
   EDHTop16 que ya se bajaron para elegir el régimen (pendiente decidir si suman).
-  Teysa B2 compra 36 no básicas con presupuesto (las listas del 2 juegan 17): falta un techo
-  de no básicas por bracket. Chandler hereda cartas propias de Magda (Dwarven Scorcher,
-  Bloodfire Dwarf): falta un núcleo de referencia (punto 7 del informe). El robo cuenta los
-  cantrips a peso 1. Pendientes del informe: ramp según el valor de maná del comandante
-  (punto 5), efectos que no se acumulan (6), cuota de tutores en B5 (8), ajustes menores (9).
-  Los videos de YouTube ya se revisaron (73 transcritos).
+  El techo de no básicas también rige solo en *armar*. Tsagan B3 solo con la colección todavía
+  lleva Evolving Wilds y Terramorphic Expanse: en B1-3 están permitidas con castigo y en tres
+  colores alcanzan a valer. El robo cuenta los cantrips a peso 1. Pendientes del informe: ramp
+  según el valor de maná del comandante (punto 5), efectos que no se acumulan (6), cuota de
+  tutores en B5 (8), ajustes menores (9). Los videos de YouTube ya se revisaron (73 transcritos).
 * **EDHREC**: un fallo de red bloquea las consultas de todos los comandantes 10 minutos
   (`_ultimo_fallo` es uno solo, como en Commander Salt). Las cartas de dos caras se cruzan
   por nombre completo o primera cara; no se ha visto todavía cómo las nombra EDHREC (ni

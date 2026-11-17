@@ -286,3 +286,24 @@ def test_con_techos_el_grupo_trae_cartas_sin_ese_rol() -> None:
     # Y la salida muestra el rol con su techo.
     assert {"rol": "removal", "piso": 0.0, "promedio": 0.0, "techo": 3.0, "techo_duro": 5.0,
             "cuenta": sum(1 for h in mazo["hechizos"] if h["nombre"].startswith("Quema"))} in mazo["roles"]
+
+
+def test_el_techo_de_no_basicas_depende_del_bracket_y_los_colores() -> None:
+    """Teysa en el 2 con presupuesto compraba 36 no básicas; las listas de dos colores del 2 juegan
+    15 (P75 18, P90 20,5). Cada dual vale 0,5 sobre una básica: pasado el techo blando (19) ya no."""
+    candidatas = [Candidata(_relleno(i, coste="{W}{B}"), propia=True) for i in range(70)]
+    duales = [Candidata(_ficha(f"Dual {i:02d}", "Land", produce="W,B", texto="{T}: Add {W} or {B}."), False) for i in range(40)]
+
+    def tasar(nombres: list) -> dict:
+        return {n: {"precio_clp": 100.0, "origen_precio": "local"} for n in nombres}
+    r = RestriccionesArmado(tierras=36, pisos={}, promedios={}, presupuesto_clp=1_000_000.0, bracket=2)
+    mazo = armar([TEYSA], "WB", candidatas, duales, r, tasar)
+    no_basicas = sum(t["cantidad"] for t in mazo["tierras"] if not t["basica"])
+    assert mazo["ok"] and no_basicas == 19
+    # En el 5 (grupo cEDH) un mazo de un color admite hasta 20 (blando): las listas juegan 17.
+    mono = [Candidata(_relleno(i, coste="{B}"), propia=True) for i in range(80)]
+    utiles = [Candidata(_ficha(f"Util {i:02d}", "Land", produce="B", texto="{T}: Add {B}."), False) for i in range(40)]
+    r5 = RestriccionesArmado(tierras=27, pisos={}, promedios={}, presupuesto_clp=1_000_000.0, bracket=5,
+                             juego={f"Util {i:02d}": 3.0 for i in range(40)})
+    mazo5 = armar([KRRIK], "B", mono, utiles, r5, tasar)
+    assert mazo5["ok"] and sum(t["cantidad"] for t in mazo5["tierras"] if not t["basica"]) == 20

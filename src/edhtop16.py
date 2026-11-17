@@ -99,7 +99,10 @@ def _guardar_cache(cache: Dict[str, dict]) -> None:
         temporal.unlink(missing_ok=True)
 
 
-def _consultar(clave: str, url: str, leer: Callable[[str], Any], ahora: Optional[float]) -> Any:
+def _consultar(clave: str, url: str, leer: Callable[[str], Any], ahora: Optional[float],
+               sin_pagina: Optional[Callable[[], Any]] = None) -> Any:
+    """Lo guardado si está fresco, si no la red. `sin_pagina`: qué guardar si el sitio responde con
+    un error de página (404/500) y eso no es una caída (devuelve None si sí lo es)."""
     ahora = time.time() if ahora is None else ahora
     with _lock:
         guardado = _leer_cache().get(clave)
@@ -110,8 +113,17 @@ def _consultar(clave: str, url: str, leer: Callable[[str], Any], ahora: Optional
     time.sleep(PAUSA_ENTRE_PEDIDOS)
     try:
         respuesta = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
-        respuesta.raise_for_status()
-        dato = leer(respuesta.text)
+        if sin_pagina is not None and respuesta.status_code in (404, 500):
+            dato = sin_pagina()
+            if dato is None:
+                respuesta.raise_for_status()
+            # No se guarda: un 500 de una caída real con la portada fresca en caché quedaría una
+            # semana como "no se juega en cEDH" (lo encontró `revisor-reglas`). Se pregunta de
+            # nuevo en el próximo armado, sin bloquear el sitio.
+            return dato
+        else:
+            respuesta.raise_for_status()
+            dato = leer(respuesta.text)
     except (requests.RequestException, ValueError) as e:
         logger.warning(f"EDHTop16 no respondió ({url}): {e}")
         _ultimo_fallo[0] = ahora
@@ -134,7 +146,15 @@ def staples(comandantes: List[str], ahora: Optional[float] = None) -> Optional[d
         # Sin entradas no es su lista: la página de un comandante que no se juega en torneos
         # (Chandler) igual trae 100 cartas, con 0 entradas (medido el 2026-11-16).
         return {"comandante": nombre, "entradas": entradas, "cartas": cartas if entradas else {}, "enlace": url}
-    dato = _consultar(f"staples|{nombre}", url, leer, ahora)
+    def sin_pagina() -> Optional[dict]:
+        # Desde el 2026-11-17 la página de un comandante que no conoce responde 500 (antes, 200 con
+        # 0 entradas; medido con Ekthi y Tsagan). Si la portada responde y no lo lista, no se juega
+        # en cEDH: se guarda vacío, como antes. Si la portada tampoco responde, es una caída.
+        portada = comandantes_cedh(ahora)
+        if portada is None or nombre in {c for c, _ in portada}:
+            return None
+        return {"comandante": nombre, "entradas": 0, "cartas": {}, "enlace": url}
+    dato = _consultar(f"staples|{nombre}", url, leer, ahora, sin_pagina)
     if dato and dato["cartas"]:
         logger.info(f"EDHTop16: {len(dato['cartas'])} staples de {nombre} ({dato['entradas']} entradas en un año).")
     return dato
