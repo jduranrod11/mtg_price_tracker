@@ -811,7 +811,12 @@ export interface MazoArmadoNuevo {
              edhrec?: DatoEdhrec | null }[]
   cartas: number
   costo_clp: number
-  roles: { rol: string; piso: number; promedio: number; cuenta: number }[]
+  roles: { rol: string; piso: number; promedio: number; techo?: number | null; techo_duro?: number | null; cuenta: number }[]
+  /** 'cedh' si un bracket 4 se armó con la plantilla casi cEDH (su comandante se juega en torneos). */
+  regimen?: 'cedh' | null
+  entradas_cedh?: number
+  /** Si EDHTop16 no respondió en un bracket 4 (se armó casual sin saberlo). */
+  aviso_regimen?: string | null
   curva: number[]
   curva_promedio: number
   sin_curva: boolean

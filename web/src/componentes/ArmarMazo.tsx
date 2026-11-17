@@ -162,6 +162,8 @@ function Resultado({ mazo, alPedir, presupuesto }: {
   }
   const avisos = [
     mazo.juego?.aviso,
+    mazo.regimen === 'cedh' && `Bracket 4 casi cEDH: ${comandante} tiene ${mazo.entradas_cedh ?? 0} entradas en torneos de EDHTop16, así que se arma como sus listas: ${cuentaTierras} tierras, más tutores y curva más baja.`,
+    mazo.aviso_regimen,
     mazo.sin_curva && 'Con estas cartas no alcanzó para la curva (pocas baratas o muchas caras): se armó sin ella.',
     mazo.fijas_fuera.length > 0 && `No entraron: ${mazo.fijas_fuera.map((f) => `${f.nombre} (${f.motivo})`).join('; ')}.`,
     mazo.game_changers_fuera.length > 0 && `Fuera por el tope de Game Changers: ${mazo.game_changers_fuera.join(', ')}.`,

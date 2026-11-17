@@ -5,12 +5,13 @@ mismo puntaje (temas, roles, eficiencia, Game Changer y, en los brackets 3 a 5, 
 juego**: `senal_juego.py`), las mismas cuotas por rol con holgura, el tope de Game Changers y
 los filtros del bracket objetivo, y el presupuesto en pesos para lo que no se tiene.
 
-* **Plantilla por bracket** (`PLANTILLA_POR_BRACKET`, 2026-11-16, de la investigación de
-  `reports/`): tierras, ramp y barridas según las medianas medidas por bracket (EDHTuner, 18.504
-  mazos de Moxfield; ScrollVault, 6.532 de Archidekt): tierras 37/36/36/34/29; tierras + ramp
-  suman ~49 en todos, así que el ramp sube cuando bajan las tierras; casi sin barridas en el 5.
-  Y un tope al **promedio del valor de maná** de los hechizos (`VALOR_MANA_MAXIMO`: 3,18 en los
-  brackets 1-2 medido, 2,80 en el 4 y 2,10 en cEDH).
+* **Plantilla por bracket** (`PLANTILLA_POR_BRACKET`, `TIERRAS_POR_BRACKET`, `TECHOS_POR_BRACKET`):
+  medida el 2026-11-17 con 343 listas públicas enlazadas en videos (The Spike Feeders, Play to
+  Win), contadas con las etiquetas del proyecto por el bracket que declara su dueño (la primera
+  versión, del 2026-11-16, salía de medianas de EDHTuner y ScrollVault). Tierras 37/36/36/34 y
+  27 en el 5; el 4 cuyo comandante se juega en cEDH usa el régimen "4cedh" (28 tierras, más
+  tutores). Cada rol tiene piso, promedio y techos (P75 y P90 de las listas) y un tope al
+  **promedio del valor de maná** de los hechizos (`VALOR_MANA_MAXIMO`).
 * **Las no básicas, dentro del modelo** (antes iban aparte y solo las propias): compiten con las
   básicas por lo que valen **por sobre una básica** (`valor_de_tierra`): la señal de juego, sus
   roles y temas, los colores de más que da (solo con dos o más colores: en monocolor una tierra
@@ -36,7 +37,7 @@ los filtros del bracket objetivo, y el presupuesto en pesos para lo que no se ti
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
@@ -75,15 +76,49 @@ BASICAS = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Fo
 TAMANO = 100
 # La parte de las tierras que pueden ser no básicas, según los colores de la identidad: con uno,
 # las básicas hacen casi todo; con cuatro o cinco, las que dan varios colores son las que valen.
-# Por bracket: {rol: (piso, promedio)} donde cambia la plantilla (ver el docstring).
-PLANTILLA_POR_BRACKET: Dict[int, Dict[str, Tuple[int, int]]] = {
+# La plantilla por bracket, medida el 2026-11-17 con 343 listas públicas enlazadas en videos de The
+# Spike Feeders y Play to Win, contadas con las etiquetas del proyecto y agrupadas por el bracket
+# que declara su dueño (`reports/Videos de tres canales Commander.md`). El bracket 4 son dos
+# grupos distintos: los comandantes que se juegan en cEDH (EDHTop16) arman casi como cEDH (27
+# tierras, 13 Game Changers, 9 tutores) y los demás como un 3 fuerte (34 tierras). Por eso hay un
+# régimen "4cedh" (`REGIMEN_CEDH`), que elige `restricciones_del_bracket`.
+Regimen = Union[int, str]   # el bracket (1-5) o REGIMEN_CEDH
+REGIMEN_CEDH = "4cedh"
+ENTRADAS_PARA_CEDH = 20   # entradas en EDHTop16 (último año) para tratar un 4 como casi cEDH
+# {rol: (piso, promedio)} donde cambia la plantilla. En los brackets 1-3 el removal y las barridas
+# bajan: la plantilla general (10/12 y 3/6) la cumplía solo el 33 % (removal) y el 43 %
+# (barridas) de las listas del 2, y su promedio de barridas pasaba el P90 medido (4).
+PLANTILLA_POR_BRACKET: Dict[Regimen, Dict[str, Tuple[int, int]]] = {
+    1: {"removal": (6, 9), "barridas": (1, 2)},
+    2: {"removal": (6, 9), "barridas": (1, 2)},
+    3: {"removal": (6, 9), "barridas": (1, 3)},
     4: {"ramp": (11, 14), "barridas": (1, 3)},
-    5: {"ramp": (15, 19), "barridas": (0, 1)},
+    REGIMEN_CEDH: {"ramp": (12, 15), "barridas": (0, 1), "tutores": (5, 8)},
+    # El 5 más liviano: las listas juegan 27 tierras y 15 de ramp (41 fuentes, 43 con rituales);
+    # con 29 y 19 el constructor ponía 48, y la mitad de las listas quedaba bajo su piso de 15.
+    5: {"ramp": (12, 15), "barridas": (0, 1)},
 }
-TIERRAS_POR_BRACKET = {1: 37, 2: 36, 3: 36, 4: 34, 5: 29}
-# Un poco sobre la mediana medida (3,18 / 2,80 / 2,10): es un tope, no un objetivo, y la mitad
-# de los mazos de cada bracket está sobre su mediana.
-VALOR_MANA_MAXIMO = {1: 3.4, 2: 3.4, 3: 3.3, 4: 2.9, 5: 2.3}
+# {rol: (techo blando, techo duro)}: el P75 y el P90 de las listas medidas de ese bracket. Pasar el
+# blando cuesta PESO_SOBRE_TECHO por carta y el duro, además, PESO_SOBRE_TECHO_DURO: son holguras,
+# no prohibiciones, para que lo pedido o la colección nunca dejen el modelo sin solución. Sin
+# techo, Chandler en el 5 salía con 34 de robo y 47 de removal (quemas baratas: cada rol valía
+# hasta su promedio y después seguía entrando por eficiencia). Medido el 2026-11-17: con 1 y 3 no
+# cambiaba nada en Chandler (sus quemas traen señal de juego de Magda, hasta 8 puntos); el duro
+# tiene que costar más que la mejor señal.
+TECHOS_POR_BRACKET: Dict[Regimen, Dict[str, Tuple[int, int]]] = {
+    1: {"robo": (19, 24), "removal": (11, 15), "ramp": (16, 20), "barridas": (3, 4)},
+    2: {"robo": (19, 24), "removal": (11, 15), "ramp": (16, 20), "barridas": (3, 4)},
+    3: {"robo": (20, 26), "removal": (11, 14), "ramp": (15, 19), "barridas": (4, 5)},
+    4: {"robo": (20, 26), "removal": (14, 17), "ramp": (18, 22), "barridas": (4, 5)},
+    REGIMEN_CEDH: {"robo": (16, 19), "removal": (17, 20), "ramp": (18, 20), "barridas": (1, 2), "tutores": (13, 15)},
+    5: {"robo": (16, 18), "removal": (17, 20), "ramp": (18, 20), "barridas": (1, 2), "tutores": (12, 16)},
+}
+PESO_SOBRE_TECHO = 2.0
+PESO_SOBRE_TECHO_DURO = 10.0
+TIERRAS_POR_BRACKET: Dict[Regimen, int] = {1: 37, 2: 36, 3: 36, 4: 34, REGIMEN_CEDH: 28, 5: 27}
+# Un poco sobre la mediana medida (3,18 / 2,80 / 2,10; en las listas de videos, 2,19 el 4 cEDH y
+# 2,01 el 5): es un tope, no un objetivo, y la mitad de los mazos está sobre su mediana.
+VALOR_MANA_MAXIMO: Dict[Regimen, float] = {1: 3.4, 2: 3.4, 3: 3.3, 4: 2.9, REGIMEN_CEDH: 2.5, 5: 2.3}
 PESO_COLOR_EXTRA = 2.5        # cada color de más que da una no básica (con dos o más colores)
 # Lo que una no básica tiene que superar: la básica se busca con fetch y con el ramp de básicas, y
 # no la castiga lo que castiga a las no básicas. Medido el 2026-11-16: sin esto, cualquier tierra
@@ -117,16 +152,28 @@ class RestriccionesArmado:
     fijas: Set[str] = field(default_factory=set)   # las que pide el usuario: muy preferidas (las que no entran se dicen)
     bracket: int = 3
     juego: Dict[str, float] = field(default_factory=dict)   # la señal de juego (`senal_juego.py`); vacía en 1 y 2
+    techos: Dict[str, Tuple[float, float]] = field(default_factory=dict)   # {rol: (blando, duro)}
+    regimen: Optional[Regimen] = None   # la clave de la plantilla (1-5 o "4cedh"); None: la del bracket
+    tope_valor_mana: Optional[float] = None   # None: el de `VALOR_MANA_MAXIMO` del bracket
 
 
-def restricciones_del_bracket(bracket: int, **otras: Any) -> RestriccionesArmado:
-    """Tierras, cuotas de rol y curva según el bracket (`PLANTILLA_POR_BRACKET`)."""
+def regimen_de(bracket: int, entradas_cedh: int = 0) -> Regimen:
+    """La clave de la plantilla: el bracket, salvo un 4 cuyo comandante se juega en cEDH."""
+    return REGIMEN_CEDH if bracket == 4 and entradas_cedh >= ENTRADAS_PARA_CEDH else bracket
+
+
+def restricciones_del_bracket(bracket: int, entradas_cedh: int = 0, **otras: Any) -> RestriccionesArmado:
+    """Tierras, cuotas y techos de rol y curva según el bracket (`PLANTILLA_POR_BRACKET`,
+    `TECHOS_POR_BRACKET`); `entradas_cedh` (EDHTop16) decide el régimen de un 4."""
+    regimen = regimen_de(bracket, entradas_cedh)
     pisos = {r.clave: float(max(r.objetivo - r.margen, 0)) for r in PLANTILLA}
     promedios = {r.clave: float(r.objetivo) for r in PLANTILLA}
-    for rol, (piso, promedio) in PLANTILLA_POR_BRACKET.get(bracket, {}).items():
+    for rol, (piso, promedio) in PLANTILLA_POR_BRACKET.get(regimen, {}).items():
         pisos[rol], promedios[rol] = float(piso), float(promedio)
-    return RestriccionesArmado(pisos=pisos, promedios=promedios, tierras=TIERRAS_POR_BRACKET.get(bracket, OBJETIVO_TIERRAS[0]),
-                               bracket=bracket, **otras)
+    techos = {rol: (float(b), float(d)) for rol, (b, d) in TECHOS_POR_BRACKET.get(regimen, {}).items()}
+    return RestriccionesArmado(pisos=pisos, promedios=promedios, tierras=TIERRAS_POR_BRACKET.get(regimen, OBJETIVO_TIERRAS[0]),
+                               bracket=bracket, techos=techos, regimen=regimen,
+                               tope_valor_mana=VALOR_MANA_MAXIMO.get(regimen), **otras)
 
 
 def colores_que_da(tierra: Ficha, identidad: str) -> Set[str]:
@@ -202,16 +249,21 @@ def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: Restriccio
         # Tenerla desempata, pero una tierra propia que no vale más que una básica no le gana.
         return 0.25 if elegibles[i].propia and (not es_tierra[i] or base(i) > 0) else 0.0
     escala = max(r.presupuesto_clp or 0, 1.0)
-    costo = np.zeros(nc + 2 * nr)
+    techos = list(r.techos.items())
+    nt = len(techos)
+    nh = 2 * nr + 2 * nt   # holguras: bajo el piso y el promedio de cada rol, sobre sus techos
+    costo = np.zeros(nc + nh)
     costo[:nc] = [-(base(i) + propia(i) - (0 if c.propia else 0.1 * (c.precio_clp or 0) / escala)
                     + (100.0 if c.ficha.nombre in r.fijas else 0.0))
                   for i, c in enumerate(elegibles)]
     costo[nc:nc + nr] = PESO_FALTA_ROL
-    costo[nc + nr:] = PESO_BAJO_PROMEDIO
+    costo[nc + nr:nc + 2 * nr] = PESO_BAJO_PROMEDIO
+    costo[nc + 2 * nr:nc + 2 * nr + nt] = PESO_SOBRE_TECHO
+    costo[nc + 2 * nr + nt:] = PESO_SOBRE_TECHO_DURO
     filas, bajo, alto = [], [], []
 
     def fila(coef: List[float], holgura: Optional[np.ndarray], lb: float, ub: float) -> None:
-        filas.append(np.concatenate([coef, holgura if holgura is not None else np.zeros(2 * nr)]))
+        filas.append(np.concatenate([coef, holgura if holgura is not None else np.zeros(nh)]))
         bajo.append(lb)
         alto.append(ub)
 
@@ -225,12 +277,21 @@ def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: Restriccio
              None, 0, math.floor(r.tierras * PARTE_INCOLORAS))
     for i, rol in enumerate(roles):
         coef = [1.0 if rol in rs else 0.0 for (_, _, rs) in puntajes]
-        h = np.zeros(2 * nr)
+        h = np.zeros(nh)
         h[i] = 1
         fila(coef, h, r.pisos[rol], np.inf)
-        h = np.zeros(2 * nr)
+        h = np.zeros(nh)
         h[nr + i] = 1
         fila(coef, h, r.promedios.get(rol, r.pisos[rol]), np.inf)
+    # Los techos: la cuenta del rol menos su holgura no pasa el techo (blando y duro).
+    for j, (rol, (blando, duro)) in enumerate(techos):
+        coef = [1.0 if rol in rs else 0.0 for (_, _, rs) in puntajes]
+        h = np.zeros(nh)
+        h[2 * nr + j] = -1
+        fila(coef, h, -np.inf, blando)
+        h = np.zeros(nh)
+        h[2 * nr + nt + j] = -1
+        fila(coef, h, -np.inf, duro)
     if r.presupuesto_clp is not None:
         fila([0.0 if c.propia else (c.precio_clp or 0.0) for c in elegibles], None, 0, r.presupuesto_clp)
     if cupo_gc is not None:
@@ -241,11 +302,11 @@ def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: Restriccio
         fila([h_ if c.ficha.valor_mana >= CURVA_ALTA[0] else 0.0 for h_, c in zip(hechizo, elegibles)], None,
              0, math.floor(n * CURVA_ALTA[1]))
         # El promedio del valor de maná de los hechizos, bajo el tope del bracket.
-        tope = VALOR_MANA_MAXIMO.get(r.bracket)
+        tope = r.tope_valor_mana if r.tope_valor_mana is not None else VALOR_MANA_MAXIMO.get(r.bracket)
         if tope is not None:
             fila([h_ * (c.ficha.valor_mana - tope) for h_, c in zip(hechizo, elegibles)], None, -np.inf, 0)
-    resultado = milp(costo, integrality=np.concatenate([np.ones(nc), np.zeros(2 * nr)]),
-                     bounds=Bounds(np.zeros(nc + 2 * nr), np.concatenate([np.ones(nc), np.full(2 * nr, np.inf)])),
+    resultado = milp(costo, integrality=np.concatenate([np.ones(nc), np.zeros(nh)]),
+                     bounds=Bounds(np.zeros(nc + nh), np.concatenate([np.ones(nc), np.full(nh, np.inf)])),
                      constraints=LinearConstraint(np.array(filas), np.array(bajo), np.array(alto)))
     if not resultado.success:
         return None
@@ -336,6 +397,18 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
     deficit = set(r.pisos)  # un mazo vacío no tiene nada: todos los roles faltan
     grupo = preseleccionar(admitidas, pesos, deficit, maximo=max(300, 3 * n),
                            aseguradas=(aseguradas or set()) | r.fijas, max_temas=MAX_TEMAS, juego=r.juego)
+    # Con techos, el grupo necesita también cartas sin esos roles: en un mazo vacío todos los roles
+    # faltan, así que la preselección premia a las que tienen rol y el grupo salía casi solo de
+    # ellas. Medido el 2026-11-17: Chandler en el 5 (72 hechizos, techos que suman ~60) seguía con
+    # 38 de robo y 44 de removal aunque pasar el techo duro costara 12 por carta: no había con qué
+    # reemplazarlas.
+    if r.techos:
+        ya = {c.ficha.nombre for c in grupo}
+        sin_techo = sorted(((puntaje(c.ficha, pesos, MAX_TEMAS, r.juego)[0] + (0.5 if c.propia else 0.0), c.ficha.nombre, c)
+                            for c in admitidas
+                            if c.ficha.nombre not in ya and not (roles_de(c.ficha) & set(r.techos))),
+                           key=lambda v: (-v[0], v[1]))
+        grupo = grupo + [c for p, _, c in sin_techo[:2 * n] if p > 0]
     grupo = grupo + grupo_tierras
     if tasar is not None:
         faltan = [c.ficha.nombre for c in grupo if not c.propia]
@@ -365,7 +438,8 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
 
     hechizos = [c.ficha for c in elegidas]
     reparto = basicas(hechizos, identidad, r.tierras - len(no_basicas))
-    roles = {rol: sum(1 for f in hechizos + [t.ficha for t in no_basicas] if rol in roles_de(f)) for rol in r.pisos}
+    mostrados = list(r.pisos) + [rol for rol in r.techos if rol not in r.pisos]
+    roles = {rol: sum(1 for f in hechizos + [t.ficha for t in no_basicas] if rol in roles_de(f)) for rol in mostrados}
     curva = [0] * 8
     for f in hechizos:
         curva[min(int(f.valor_mana), 7)] += 1
@@ -424,8 +498,11 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
         "cartas": len(comandantes) + len(lista_hechizos) + sum(t["cantidad"] for t in lista_tierras),
         # Suma de unitarios; la ruta lo reemplaza por el costo de los pedidos reales (Reglas #7).
         "costo_clp": round(sum(x["precio_clp"] or 0 for x in compras)),
-        "roles": [{"rol": rol, "piso": round(r.pisos[rol], 1), "promedio": round(r.promedios.get(rol, r.pisos[rol]), 1),
-                   "cuenta": roles[rol]} for rol in r.pisos],
+        "roles": [{"rol": rol, "piso": round(r.pisos.get(rol, 0.0), 1),
+                   "promedio": round(r.promedios.get(rol, r.pisos.get(rol, 0.0)), 1),
+                   "techo": r.techos[rol][0] if rol in r.techos else None,
+                   "techo_duro": r.techos[rol][1] if rol in r.techos else None, "cuenta": roles[rol]} for rol in mostrados],
+        "regimen": "cedh" if r.regimen == REGIMEN_CEDH else None,
         "curva": curva,
         # Con el valor de maná real (no el casillero: lo de 7+ no es 7), como `analisis_mazo.curva`.
         "curva_promedio": round(sum(f.valor_mana for f in hechizos) / len(hechizos), 2) if hechizos else 0.0,

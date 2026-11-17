@@ -297,3 +297,21 @@ def test_armar_un_mazo_desde_la_api(base, entorno, catalogo, monkeypatch: pytest
     assert fuera_de_rango.status_code == 422
     datos = corta.json()
     assert corta.status_code == 200 and not datos["ok"] and "cartas jugables" in datos["motivo"]
+
+
+
+def test_armar_un_cuatro_elige_el_regimen_por_edhtop16(base, entorno, catalogo, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un 4 cuyo comandante se juega en cEDH (20+ entradas en EDHTop16) va al régimen casi cEDH;
+    si EDHTop16 no responde, sale casual y lo dice (no se sabe si se juega en cEDH)."""
+    from src import edhrec, edhtop16
+
+    ATRAXA = "Atraxa, Praetors' Voice"
+    monkeypatch.setattr(edhrec, "consultar", lambda comandantes, bracket: None)
+    pedido = {"comandante": ATRAXA, "dueno": "Pepe", "bracket_objetivo": 4, "presupuesto_clp": 1000000}
+    with _cliente(base, entorno) as cliente:
+        monkeypatch.setattr(edhtop16, "staples", lambda comandantes: {"entradas": 300, "cartas": {"Sol Ring": 0.9}})
+        cedh = cliente.post("/api/mazos/armar", json=pedido).json()
+        monkeypatch.setattr(edhtop16, "staples", lambda comandantes: None)
+        sin_red = cliente.post("/api/mazos/armar", json=pedido).json()
+    assert cedh["regimen"] == "cedh" and cedh["entradas_cedh"] == 300 and cedh["aviso_regimen"] is None
+    assert sin_red["regimen"] is None and "no respondió" in sin_red["aviso_regimen"]

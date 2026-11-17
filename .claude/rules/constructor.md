@@ -182,6 +182,44 @@ en el 1 y el 2 sigue sin popularidad.
   sacando Karn y Oko (poco jugados en Atraxa optimized): Mantener.
 * **Pruebas**: 1585 pytest y 90 vitest el 2026-11-16.
 
+### Techos y regímenes (2026-11-17)
+
+Sale del informe `reports/Videos de tres canales Commander.md`: 73 videos transcritos (Play to
+Win, MTGGoldfish Commander, The Spike Feeders) y 343 listas públicas enlazadas, medidas con las
+etiquetas del proyecto (`research_notes/Videos de tres canales Commander/datos/listas_medidas.tsv`).
+Pedido por el usuario. **Esta subsección corrige los números de plantilla de arriba** (B5
+29 tierras y ramp 15/19, pisos de B1-3).
+
+* **Medianas de las listas por bracket declarado**: B2 (n=201) 36 tierras, MV 3,29, ramp 12,
+  robo 15, removal 8, barridas 2. B3 (48) 35, 3,34, 11, 16, 8, 3. B5 (49) 27 tierras, MV 2,01,
+  ramp 15, robo 13, removal 14, tutores 9. **B4 (37) son dos grupos**: 26 de comandantes cEDH
+  (27 tierras, MV 2,19, 13,5 Game Changers, 9,5 tutores) y 11 casuales (34 tierras, MV 3,29).
+  En B2 solo el 33 % llegaba al piso de removal (10) y el 43 % al de barridas (3): los pisos
+  eran más altos que lo que juega la gente.
+* **Techos** (`armar_mazo.py`, `TECHOS_POR_BRACKET` {rol: (P75 blando, P90 duro)}): son
+  holguras penalizadas, no prohibiciones. `PESO_SOBRE_TECHO` = 2 por carta sobre el blando y
+  `PESO_SOBRE_TECHO_DURO` = 10 más sobre el duro. B5: robo 16/18, removal 17/20, ramp 18/20,
+  barridas 1/2, tutores 12/16. Medido: con penalidades 1 y 3 no cambiaba nada en Chandler (sus
+  quemas traen señal de Magda, hasta 8).
+* **Candidatas sin rol**: el grupo de candidatas suma hasta 2n cartas sin roles con techo. Sin
+  eso Chandler B5 seguía en 38 de robo y 44 de removal aunque pasar el duro costara 12: en un
+  mazo vacío todos los roles faltan y la preselección solo traía cartas con rol.
+* **B5 más liviano**: 27 tierras y ramp (12, 15). Antes 29 y (15, 19): 48 fuentes contra 41 de
+  las listas.
+* **Pisos de B1-3**: removal (6, 9), barridas (1, 2) y (1, 3) en el 3.
+* **B4 en dos regímenes**: un 4 cuyo comandante tiene 20 o más entradas en EDHTop16 (último
+  año) usa el régimen "4cedh": 28 tierras, ramp (12, 15), barridas (0, 1), tutores (5, 8),
+  tope de MV 2,5 y techos de cEDH. Si no, el 4 de antes (34 tierras). La ruta consulta EDHTop16
+  **solo en el 4** y la vista avisa qué régimen aplicó. Si EDHTop16 no responde, el 4 sale
+  casual y se dice (`aviso_regimen`), como en el 5: no se sabe si el comandante se juega en cEDH.
+* **Medido (antes -> después)**: Chandler B5 robo 35 -> 10, removal 45 -> 17, ramp 20 -> 15,
+  tierras 29 -> 27 (gana Lotus Petal y Deflecting Swat). Magda B5: robo 11, removal 17, 27
+  tierras. Kinnan B4 pasa al régimen cEDH: 28 tierras, robo 24 -> 16, ramp 28 -> 18, tutores 13.
+  K'rrik B4 pasa al régimen cEDH (240 entradas), 28 tierras. Teysa B2: robo 46 -> 19, removal
+  29 -> 9, barridas 6 -> 2, MV 3,13 -> 3,40 (llega al tope: sin señal en B1-2 la llenan cartas
+  de tema caras).
+* **Pruebas**: 1587 pytest y 90 vitest el 2026-11-17.
+
 ## Deuda conocida
 
 * **F5**: el presupuesto del modelo usa unitarios con la entrega prorrateada (el costo que se
@@ -190,11 +228,17 @@ en el 1 y el 2 sigue sin popularidad.
   sin tema declarado se lee como "no aporta"; *mejorar* no toca tierras; los combos
   que una candidata completaría y su efecto en el bracket no se calculan todavía; los pesos
   ajustables desde la app, pendientes.
-* **Poder por bracket**: robo y removal quedan sobre el promedio sin señal fuerte (Chandler
-  B5: robo 34 y removal 47, quemas baratas); no hay rol de condición de victoria ni combos
-  como paquetes; un comandante sin cEDH toma cartas propias de su referencia (los Shapeshifter
-  de Magda); las fuentes de color de Karsten no se modelan (solo el tope de incoloras); no se
-  revisaron videos de YouTube (pendiente ofrecido al usuario).
+* **Poder por bracket**: no hay rol de condición de victoria ni combos como paquetes; las
+  fuentes de color de Karsten no se modelan (solo el tope de incoloras).
+* **Techos y regímenes (2026-11-17)**: los techos solo rigen en *armar*, no en *mejorar*. En
+  el régimen "4cedh" la señal de juego sigue siendo la de EDHREC del 4, sin los staples de
+  EDHTop16 que ya se bajaron para elegir el régimen (pendiente decidir si suman).
+  Teysa B2 compra 36 no básicas con presupuesto (las listas del 2 juegan 17): falta un techo
+  de no básicas por bracket. Chandler hereda cartas propias de Magda (Dwarven Scorcher,
+  Bloodfire Dwarf): falta un núcleo de referencia (punto 7 del informe). El robo cuenta los
+  cantrips a peso 1. Pendientes del informe: ramp según el valor de maná del comandante
+  (punto 5), efectos que no se acumulan (6), cuota de tutores en B5 (8), ajustes menores (9).
+  Los videos de YouTube ya se revisaron (73 transcritos).
 * **EDHREC**: un fallo de red bloquea las consultas de todos los comandantes 10 minutos
   (`_ultimo_fallo` es uno solo, como en Commander Salt). Las cartas de dos caras se cruzan
   por nombre completo o primera cara; no se ha visto todavía cómo las nombra EDHREC (ni
@@ -216,6 +260,7 @@ en el 1 y el 2 sigue sin popularidad.
 | `src/edhrec.py`, `tests/test_edhrec.py`, `tests/fixtures/edhrec/` | EDHREC en *mejorar un mazo*, con su respuesta real recortada (K'rrik en el 4) |
 | `src/edhtop16.py`, `tests/test_edhtop16.py`, `tests/fixtures/edhtop16/` | EDHTop16 (staples de torneo y comandantes) para el bracket 5, con páginas reales recortadas |
 | `src/analytics/senal_juego.py` | La señal de juego (EDHREC + EDHTop16) que entra al puntaje en los brackets 3-5 |
+| `reports/Videos de tres canales Commander.md` | Informe de origen de los techos y regímenes (2026-11-17); datos en `research_notes/` |
 | `tests/fixtures/edhrec/chandler_cedh_vacia.json` | Página de EDHREC que existe sin cardlists (0 mazos) |
 | `src/analytics/armar_mazo.py`, `web/src/componentes/ArmarMazo.tsx` | F5: armar un mazo desde cero (tierras, modelo, básicas) y su panel |
 | `tests/test_armar_mazo.py`, `web/src/componentes/ArmarMazo.test.tsx` | F5: con los textos reales de K'rrik, Teysa y Zulaport, y lo que destapó medirlo |

@@ -104,9 +104,40 @@ def test_tierras_en_el_modelo_compran_y_respetan_colores() -> None:
 
 
 def test_la_plantilla_cambia_con_el_bracket() -> None:
-    r3, r5 = restricciones_del_bracket(3), restricciones_del_bracket(5)
-    assert r3.tierras == 36 and r5.tierras == 29
+    """Medida el 2026-11-17 con 343 listas de videos (medianas por bracket declarado)."""
+    r2, r3, r5 = restricciones_del_bracket(2), restricciones_del_bracket(3), restricciones_del_bracket(5)
+    assert r3.tierras == 36 and r5.tierras == 27
     assert r5.promedios["ramp"] > r3.promedios["ramp"] and r5.pisos["barridas"] == 0
+    # En el 1-3 el removal y las barridas bajan (la plantilla general la cumplía un tercio de las listas).
+    assert r2.pisos["removal"] == 6 and r2.promedios["barridas"] == 2 and r3.promedios["barridas"] == 3
+    assert r5.techos["robo"] == (16, 18) and r5.techos["removal"] == (17, 20)
+
+
+def test_un_cuatro_que_se_juega_en_cedh_arma_casi_como_cedh() -> None:
+    from src.analytics.armar_mazo import REGIMEN_CEDH, regimen_de
+
+    assert regimen_de(4, 19) == 4 and regimen_de(4, 20) == REGIMEN_CEDH and regimen_de(5, 500) == 5
+    casual, cedh = restricciones_del_bracket(4, entradas_cedh=3), restricciones_del_bracket(4, entradas_cedh=300)
+    assert casual.tierras == 34 and cedh.tierras == 28
+    assert cedh.pisos["tutores"] == 5 and "tutores" not in casual.pisos
+    assert cedh.tope_valor_mana == 2.5 and casual.tope_valor_mana == 2.9
+
+
+def test_los_techos_frenan_el_rol_que_sobra() -> None:
+    """Chandler en el 5 salía con 47 de removal: quemas baratas que entraban por eficiencia. Con
+    techo, pasado el duro una carta de removal vale menos que una sin rol del tema."""
+    quemas = [Candidata(_ficha(f"Quema {i}", "Instant", 1, "{R}", "Deal 2 damage to any target.", "R",
+                               etiquetas=("spot-removal",)), True) for i in range(30)]
+    # 10 del tema y 20 sin rol ni tema (valen 0): sin techo las quemas (eficiencia) les ganan.
+    tema = [Candidata(_relleno(i, mv=2, coste="{1}{R}"), True) for i in range(10)]
+    tema += [Candidata(_ficha(f"Simple {i}", "Creature — Ogre", 3, "{2}{R}", "", "R"), True) for i in range(20)]
+    sin_techo = RestriccionesArmado(tierras=70, pisos={"removal": 0.0}, promedios={"removal": 0.0})
+    con_techo = RestriccionesArmado(tierras=70, pisos={"removal": 0.0}, promedios={"removal": 0.0},
+                                    techos={"removal": (3.0, 5.0)})
+    cuenta = lambda m: sum(1 for h in m["hechizos"] if h["nombre"].startswith("Quema"))
+    assert cuenta(armar([KRRIK], "R", quemas + tema, [], sin_techo)) > 5
+    mazo = armar([KRRIK], "R", quemas + tema, [], con_techo)
+    assert mazo["ok"] and cuenta(mazo) <= 5
 
 
 def test_la_senal_de_juego_elige_y_el_promedio_de_maná_tiene_tope() -> None:
@@ -239,3 +270,19 @@ def test_una_tierra_pedida_entra_aunque_no_le_gane_a_una_basica() -> None:
     r4 = RestriccionesArmado(tierras=79, pisos={}, promedios={}, bracket=4, fijas={"Orzhov Guildgate"})
     mazo = armar([TEYSA], "WB", candidatas, [Candidata(ORZHOV, True)], r4)
     assert mazo["fijas_fuera"] == [{"nombre": "Orzhov Guildgate", "motivo": "entra girada, y en este bracket no va ninguna"}]
+
+
+
+def test_con_techos_el_grupo_trae_cartas_sin_ese_rol() -> None:
+    """Con más candidatas que el grupo (300), casi todas con el rol en déficit, la preselección
+    solo traía esas: el modelo no tenía con qué reemplazarlas y el techo no mordía (Chandler en el
+    5, 38 de robo y 44 de removal). Las del tema, sin rol, entran por el grupo sin techo."""
+    quemas = [Candidata(_ficha(f"Quema {i:03d}", "Instant", 1, "{R}", "Deal 2 damage to any target.", "R",
+                               etiquetas=("spot-removal",)), True) for i in range(400)]
+    tema = [Candidata(_relleno(i, mv=2, coste="{1}{R}"), True) for i in range(40)]
+    r = RestriccionesArmado(tierras=70, pisos={"removal": 0.0}, promedios={"removal": 0.0}, techos={"removal": (3.0, 5.0)})
+    mazo = armar([KRRIK], "R", quemas + tema, [], r)
+    assert mazo["ok"] and sum(1 for h in mazo["hechizos"] if h["nombre"].startswith("Quema")) <= 5
+    # Y la salida muestra el rol con su techo.
+    assert {"rol": "removal", "piso": 0.0, "promedio": 0.0, "techo": 3.0, "techo_duro": 5.0,
+            "cuenta": sum(1 for h in mazo["hechizos"] if h["nombre"].startswith("Quema"))} in mazo["roles"]

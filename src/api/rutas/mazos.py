@@ -174,8 +174,19 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
     resumen_edhrec = edhrec.consultar([carta.nombre], pedido.bracket_objetivo)
     juego = _senal_de_juego([carta.nombre], identidad, pedido.bracket_objetivo, resumen_edhrec,
                             tierras={c.nombre for c in tierras})
+    # Un 4 cuyo comandante se juega en cEDH arma casi como cEDH (`armar_mazo.REGIMEN_CEDH`): sus
+    # entradas en EDHTop16 (de su caché de una semana o, si venció, de la red). Si no responde, el
+    # 4 sale casual y se dice: no se sabe si el comandante se juega en cEDH.
+    entradas_cedh, aviso_regimen = 0, None
+    if pedido.bracket_objetivo == 4:
+        staples = edhtop16.staples([carta.nombre])
+        if staples is None:
+            aviso_regimen = ("EDHTop16 no respondió: el bracket 4 se armó con la plantilla casual (34 tierras), sin saber "
+                             "si este comandante se juega en cEDH.")
+        else:
+            entradas_cedh = staples.get("entradas", 0)
     restricciones = desde_cero.restricciones_del_bracket(
-        pedido.bracket_objetivo, presupuesto_clp=pedido.presupuesto_clp, tope_game_changers=reglas.max_game_changers,
+        pedido.bracket_objetivo, entradas_cedh=entradas_cedh, presupuesto_clp=pedido.presupuesto_clp, tope_game_changers=reglas.max_game_changers,
         admite_tierras_masivas=reglas.destruccion_masiva_de_tierras, admite_turnos_extra=reglas.turnos_extra != "ninguno",
         fijas=set(pedido.fijas), juego=(juego or {}).get("valores", {}))
     con_plata = pedido.presupuesto_clp is not None
@@ -194,6 +205,9 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
     resultado["edhrec"] = ({"mazos": resumen_edhrec["mazos"], "bracket": resumen_edhrec["bracket"],
                             "enlace": edhrec.enlace(resumen_edhrec)} if resumen_edhrec else None)
     resultado["juego"] = {"fuente": juego["fuente"], "aviso": juego["aviso"]} if juego else None
+    resultado["entradas_cedh"] = entradas_cedh
+    resultado["regimen"] = "cedh" if restricciones.regimen == desde_cero.REGIMEN_CEDH else None
+    resultado["aviso_regimen"] = aviso_regimen
     if resultado.get("ok"):
         # El bracket estimado del resultado, con las reglas de la F4 (sin combos: Spellbook pide
         # un mazo; se estima de nuevo al guardarlo y abrirlo).
