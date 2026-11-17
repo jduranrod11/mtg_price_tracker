@@ -106,7 +106,7 @@ def test_tierras_en_el_modelo_compran_y_respetan_colores() -> None:
 def test_la_plantilla_cambia_con_el_bracket() -> None:
     """Medida el 2026-11-17 con 343 listas de videos (medianas por bracket declarado)."""
     r2, r3, r5 = restricciones_del_bracket(2), restricciones_del_bracket(3), restricciones_del_bracket(5)
-    assert r3.tierras == 36 and r5.tierras == 27
+    assert r3.tierras == 35 and r5.tierras == 27
     assert r5.promedios["ramp"] > r3.promedios["ramp"] and r5.pisos["barridas"] == 0
     # En el 1-3 el removal y las barridas bajan (la plantilla general la cumplía un tercio de las listas).
     assert r2.pisos["removal"] == 6 and r2.promedios["barridas"] == 2 and r3.promedios["barridas"] == 3
@@ -387,3 +387,26 @@ def test_un_remate_cuenta_por_su_texto_o_sus_etiquetas() -> None:
     assert cumple("remate", overrun, set()) and cumple("remate", drenaje, set())
     assert not cumple("remate", ZULAPORT, set())   # 1 de vida por muerte: un motor, no un remate
     assert restricciones_del_bracket(2).pisos.get("remate") is None and restricciones_del_bracket(4).pisos["remate"] == 2
+
+
+
+def test_ajustes_de_la_plantilla_y_efectos_que_no_se_acumulan() -> None:
+    """Tutores en el 5 (las listas cEDH juegan 9), 35 tierras en el 3 (como sus listas), la triome
+    castiga la mitad y una segunda fuente de "sin máximo de mano" no entra (texto real)."""
+    from src.analytics.constructor import cumple
+
+    assert restricciones_del_bracket(5).pisos["tutores"] == 6 and restricciones_del_bracket(3).tierras == 35
+    triome = _ficha("Zagoth Triome", "Land — Swamp Forest Island", produce="B,G,U",
+                    texto="({T}: Add {B}, {G}, or {U}.)\nThis land enters tapped.\nCycling {3}")
+    assert valor_de_tierra(Candidata(triome, True), "BGU", {}, RestriccionesArmado(bracket=3)) == 2.5   # 2 × 2,5 − 2 − 0,5
+    torre = _ficha("Reliquary Tower", "Land", texto="You have no maximum hand size.\n{T}: Add {C}.")
+    vasija = _ficha("Thought Vessel", "Artifact", 2, "{2}", "You have no maximum hand size.\n{T}: Add {C}.")
+    assert cumple("efecto:sin_maximo_mano", torre, set()) and cumple("efecto:sin_maximo_mano", vasija, set())
+    r = restricciones_del_bracket(3)
+    assert r.techos["efecto:sin_maximo_mano"] == (1.0, 1.0)
+    vasijas = [Candidata(_ficha(f"Vasija {i}", "Artifact", 2, "{2}", "You have no maximum hand size.", "B"), True)
+               for i in range(5)]
+    relleno = [Candidata(_ficha(f"Simple {i}", "Creature — Ogre", 3, "{2}{B}", "", "B"), True) for i in range(40)]
+    r2 = RestriccionesArmado(tierras=70, pisos={}, promedios={}, techos={"efecto:sin_maximo_mano": (1.0, 1.0)})
+    mazo = armar([KRRIK], "B", vasijas + relleno, [], r2)
+    assert sum(1 for h in mazo["hechizos"] if h["nombre"].startswith("Vasija")) <= 1

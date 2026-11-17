@@ -99,7 +99,7 @@ PLANTILLA_POR_BRACKET: Dict[Regimen, Dict[str, Tuple[int, int]]] = {
     REGIMEN_CEDH: {"ramp": (12, 15), "barridas": (0, 1), "tutores": (5, 8)},
     # El 5 más liviano: las listas juegan 27 tierras y 15 de ramp (41 fuentes, 43 con rituales);
     # con 29 y 19 el constructor ponía 48, y la mitad de las listas quedaba bajo su piso de 15.
-    5: {"ramp": (12, 15), "barridas": (0, 1)},
+    5: {"ramp": (12, 15), "barridas": (0, 1), "tutores": (6, 9)},
 }
 # {rol: (techo blando, techo duro)}: el P75 y el P90 de las listas medidas de ese bracket. Pasar el
 # blando cuesta PESO_SOBRE_TECHO por carta y el duro, además, PESO_SOBRE_TECHO_DURO: son holguras,
@@ -129,12 +129,16 @@ REMATES_POR_BRACKET: Dict[Regimen, Tuple[int, int]] = {3: (1, 2), 4: (2, 3), REG
 # Combos de Commander Spellbook entre las candidatas: lo que suma completar uno que gana o es
 # infinito ("relevant"), por bracket. En el 5 es casi obligatorio; en el 3 desempata.
 PESO_COMBO: Dict[int, float] = {3: 1.0, 4: 3.0, 5: 8.0}
+# Efectos que no se acumulan (`constructor.EFECTOS`): cuántas copias valen. Una segunda Reliquary
+# Tower no da nada; una tercera fuente de prisa para todo el equipo, poco (el informe de los tres
+# canales: "efectos de un solo resultado con tope").
+EFECTOS_QUE_NO_SE_ACUMULAN: Dict[str, int] = {"sin_maximo_mano": 1, "prisa_global": 2, "no_pierdes_por_robar": 1}
 VALOR_MANA_COMBO_TEMPRANO = 6   # en el 3, un combo de dos cartas que cuesta esto o menos es "temprano"
 MAX_COMBOS = 60                 # paquetes que entran al modelo
 # Spellbook acepta hasta 600 cartas en el principal ("no more than 600 elements", medido el 2026-11-17):
 # el grupo de K'rrik pasaba de eso y respondía 400. Van primero los hechizos (por puntaje) y las tierras al final.
 MAX_CARTAS_SPELLBOOK = 600
-TIERRAS_POR_BRACKET: Dict[Regimen, int] = {1: 37, 2: 36, 3: 36, 4: 34, REGIMEN_CEDH: 28, 5: 27}
+TIERRAS_POR_BRACKET: Dict[Regimen, int] = {1: 37, 2: 36, 3: 35, 4: 34, REGIMEN_CEDH: 28, 5: 27}
 # Un poco sobre la mediana medida (3,18 / 2,80 / 2,10; en las listas de videos, 2,19 el 4 cEDH y
 # 2,01 el 5): es un tope, no un objetivo, y la mitad de los mazos está sobre su mediana.
 VALOR_MANA_MAXIMO: Dict[Regimen, float] = {1: 3.4, 2: 3.4, 3: 3.3, 4: 2.9, REGIMEN_CEDH: 2.5, 5: 2.3}
@@ -151,6 +155,7 @@ PESO_NO_BASICA_CON_ROL = 1.0
 PARTE_TEMA_EN_TIERRA = 0.5    # los temas pesan la mitad en una tierra (y el del color, nada)
 PESO_INCOLORA = 0.5           # no da ningún color de la identidad: cuesta consistencia
 PESO_GIRADA = 1.0             # entra girada (brackets 1-3; en el 4 y el 5 no puede ir)
+PESO_GIRADA_TRES_COLORES = 0.5  # una girada que da tres colores (triome): el color compensa más el turno
 PARTE_INCOLORAS = 0.3         # tope de no básicas que no dan colores de la identidad
 MAX_TIERRAS_CANDIDATAS = 80   # las no básicas que se tasan y entran al modelo
 # Trae una básica que entra girada (Evolving Wilds, Terramorphic Expanse, Myriad Landscape): el
@@ -197,6 +202,8 @@ def restricciones_del_bracket(bracket: int, entradas_cedh: int = 0, **otras: Any
     for rol, (piso, promedio) in PLANTILLA_POR_BRACKET.get(regimen, {}).items():
         pisos[rol], promedios[rol] = float(piso), float(promedio)
     techos = {rol: (float(b), float(d)) for rol, (b, d) in TECHOS_POR_BRACKET.get(regimen, {}).items()}
+    for clave, tope in EFECTOS_QUE_NO_SE_ACUMULAN.items():
+        techos[f"efecto:{clave}"] = (float(tope), float(tope))
     if regimen in REMATES_POR_BRACKET:
         pisos["remate"], promedios["remate"] = (float(x) for x in REMATES_POR_BRACKET[regimen])
     return RestriccionesArmado(pisos=pisos, promedios=promedios, tierras=TIERRAS_POR_BRACKET.get(regimen, OBJETIVO_TIERRAS[0]),
@@ -245,7 +252,8 @@ def valor_de_tierra(c: Candidata, identidad: str, pesos: Dict[str, float], r: Re
     # Ser Game Changer no la hace mejor que una básica (Glacial Chasm en Chandler): lo dice la señal.
     valor = (tema + de_carta(r.juego, f.nombre)
              + (PESO_COLOR_EXTRA * max(len(da) - 1, 0) if len(identidad) >= 2 else 0.0)
-             - (PESO_GIRADA if girada else 0.0) - (PESO_INCOLORA if identidad and not da else 0.0))
+             - ((PESO_GIRADA_TRES_COLORES if len(da) >= 3 else PESO_GIRADA) if girada else 0.0)
+             - (PESO_INCOLORA if identidad and not da else 0.0))
     if roles & {rol.clave for rol in PLANTILLA}:
         # Con rol puede quedar algo bajo una básica: la elige el modelo si su rol hace falta.
         return round(valor - PESO_NO_BASICA_CON_ROL, 3) if valor >= 0 else None

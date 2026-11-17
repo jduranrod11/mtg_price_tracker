@@ -166,6 +166,15 @@ _REMATE = re.compile(r"you win the game|each opponent loses ([2-9]|\d{2,}|x|that
                      re.IGNORECASE)
 
 
+# Efectos de un solo resultado: tener uno ya lo da todo (sus topes, en `armar_mazo`).
+EFECTOS: Dict[str, "re.Pattern[str]"] = {
+    "sin_maximo_mano": re.compile(r"you have no maximum hand size", re.IGNORECASE),
+    "prisa_global": re.compile(r"creatures you control have haste", re.IGNORECASE),
+    "no_pierdes_por_robar": re.compile(r"you don.t lose the game for having 0 or less life|"
+                                       r"draw a card while your library has no cards", re.IGNORECASE),
+}
+
+
 def es_remate(f: Ficha) -> bool:
     return bool(f.etiquetas & ETIQUETAS_REMATE) or bool(_REMATE.search(f.texto or ""))
 
@@ -180,6 +189,9 @@ def cumple(rol: str, f: Ficha, roles: Set[str]) -> bool:
         return not f.es_tierra and (rol[6:] in _subtipos(f.tipo) or es_changeling(f))
     if rol == "remate":
         return not f.es_tierra and es_remate(f)
+    if rol.startswith("efecto:"):
+        patron = EFECTOS.get(rol[7:])
+        return bool(patron and patron.search(f.texto or ""))
     return rol in roles
 
 
