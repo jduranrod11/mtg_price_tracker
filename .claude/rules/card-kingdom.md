@@ -143,7 +143,24 @@ paths:
    de respaldo) y LP (`ex_price`), porque EX es el equivalente de LP en la escala del proyecto.
    VG y G no se cargan: el pipeline no acepta MP ni peor y serían filas muertas.
 
+   **Las publicaciones "Not Tournament Legal" no entran al índice** (2026-11-17; AUTORIZADO por
+   el usuario, que respondió "Constructor y benchmark" a una pregunta que nombraba las Reglas #1
+   y #4). Son las que CK marca así en `variation` o `edition`: 2.924 publicaciones (World
+   Championships 1.247, 30th Anniversary 594, Collectors Ed 301, Collectors Ed Intl 301, Mystery
+   Booster/The List 242, Mystery Booster 2 128, Secret Lair 18, Mystery Booster Commander 10).
+   El helper es `no_legal_en_torneo` (`src/extractors/cardkingdom.py`); se aplica al índice del
+   extractor (benchmark) y al precio por nombre de `valor_coleccion`. **El precio por impresión
+   exacta se conserva**: una copia así que alguien tenga vale lo que vale. Por qué: 31 de las
+   1.092 cartas de la wishlist tenían como no foil más barato de CK una no legal, y el
+   benchmark salía absurdamente bajo. Underground Sea US$399,99 (30th Anniversary) contra
+   US$1.499,99 legal; Volcanic Island 349,99/1.099,99; Badlands 279,99/699,99 (Collectors Ed);
+   Metalworker 27,99/229,99 (World Championships); Chrome Mox 59,99/199,99 (lo destapó el
+   usuario: el constructor mostraba Chrome Mox muy barato). No se deshace.
+
 ## Deuda conocida (actualizar al resolverla)
+
+* **Lista manual de ediciones vetadas** (opcional): el usuario prefirió por ahora solo la
+  exclusión automática de "Not Tournament Legal" (2026-11-17).
 
 * **El pipeline no distingue el etched del foil de Card Kingdom** (lo vio `revisor-reglas` el
   2026-11-15, al revisar la F2b de `coleccion-mazos.md`). El pricelist marca los dos con

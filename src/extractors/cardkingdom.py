@@ -16,6 +16,11 @@ from src.utils.tokens import caras_token, es_token, menciona_token
 logger = get_logger(__name__)
 
 
+def no_legal_en_torneo(item: dict) -> bool:
+    """Si Card Kingdom marca la publicación como no legal en torneo (en la variación o la edición)."""
+    return "not tournament legal" in f"{item.get('variation') or ''} {item.get('edition') or ''}".lower()
+
+
 class BenchmarkNoDisponible(RuntimeError):
     """No hay índice de Card Kingdom con el que comparar.
 
@@ -312,6 +317,11 @@ class CardKingdomExtractor(BaseExtractor):
         logger.info("Base de datos de Card Kingdom descargada e indexada con éxito.")
 
     def _indexar_datos(self, datos_json: dict):
+        # Lo que Card Kingdom marca "Not Tournament Legal" (World Championships, 30th Anniversary,
+        # Collectors' Edition, playtest de Mystery Booster: 2.924 publicaciones el 2026-11-17) no es
+        # la carta que se compra para jugar, y era el benchmark más barato: Chrome Mox de World
+        # Championships a US$59,99 contra US$199,99 de las legales. Fuera del índice (Reglas #1 y
+        # #4; autorizado por el usuario el 2026-11-17).
         catalogo = datos_json.get("data", [])
         self.ck_data_index = {}
         self.ck_token_index = {}
@@ -319,6 +329,8 @@ class CardKingdomExtractor(BaseExtractor):
 
         # Creamos un índice agrupando todas las ediciones y variantes de una misma carta
         for item in catalogo:
+            if no_legal_en_torneo(item):
+                continue
             nombre = item.get("name", "")
             self.ck_data_index.setdefault(nombre.lower(), []).append(item)
 

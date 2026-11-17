@@ -76,3 +76,24 @@ def test_un_pricelist_ilegible_es_sin_pricelist(tmp_path: Path) -> None:
     ruta = tmp_path / "pricelist.json"
     ruta.write_text('{"meta": {}, "data": [', encoding="utf-8")
     assert vc.cargar_indice(ruta) is None
+
+
+def test_lo_no_legal_en_torneo_no_es_el_precio_por_nombre() -> None:
+    """Chrome Mox de World Championships (US$59,99, "Not Tournament Legal") era el más barato por
+    nombre; el de Mirrodin vale US$199,99. Recorte real del pricelist (2026-11-17)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from src.analytics.valor_coleccion import indexar
+    from src.extractors.cardkingdom import CardKingdomExtractor, no_legal_en_torneo
+
+    datos = _json.loads((_Path(__file__).parent / "fixtures" / "cardkingdom" / "chrome_mox.json").read_text(encoding="utf-8"))
+    wc = next(i for i in datos["data"] if i["edition"] == "World Championships")
+    assert no_legal_en_torneo(wc) and not any(no_legal_en_torneo(i) for i in datos["data"] if i is not wc)
+    indice = indexar(datos)
+    assert indice.por_nombre[("chrome mox", "nonfoil")] == 199.99
+    assert (wc["scryfall_id"], "nonfoil") in indice.por_impresion   # la copia exacta conserva su precio
+    extractor = CardKingdomExtractor.__new__(CardKingdomExtractor)
+    extractor._normalizar_nombre = lambda s: s.lower()
+    extractor._indexar_datos(datos)
+    assert [i["edition"] for i in extractor.ck_data_index["chrome mox"]] == ["Mirrodin"]

@@ -141,6 +141,13 @@ PESO_INCOLORA = 0.5           # no da ningún color de la identidad: cuesta cons
 PESO_GIRADA = 1.0             # entra girada (brackets 1-3; en el 4 y el 5 no puede ir)
 PARTE_INCOLORAS = 0.3         # tope de no básicas que no dan colores de la identidad
 MAX_TIERRAS_CANDIDATAS = 80   # las no básicas que se tasan y entran al modelo
+# Trae una básica que entra girada (Evolving Wilds, Terramorphic Expanse, Myriad Landscape): el
+# usuario las descartó en todo bracket al armar (2026-11-17: "simplemente malas; solo en un precon
+# de B2", y *armar* nunca arma un precon). Fabled Passage queda: se endereza con cuatro tierras.
+# También las que piden una básica de un tipo (las Panoramas, los Landscapes de MH3: "a basic
+# Forest, Island, or Mountain card"), que hacen lo mismo (lo encontró `revisor-reglas`).
+_TRAE_BASICA_GIRADA = re.compile(r"search your library for (?:a|up to \w+) basic (?:land|\w+(?:, \w+)*,? or \w+) cards?"
+                                 r"[^.]*onto the battlefield tapped", re.IGNORECASE)
 _GIRADA = re.compile(r"(?:enters(?: the battlefield)?|onto the battlefield) tapped(?![^.]*\bunless\b)", re.IGNORECASE)
 CURVA_BAJA = (2, 0.25)   # al menos esta fracción con valor de maná ≤ 2
 CURVA_ALTA = (6, 0.125)  # a lo más esta fracción con valor de maná ≥ 6
@@ -199,6 +206,12 @@ def entra_girada(tierra: Ficha) -> bool:
     return False
 
 
+def trae_basica_girada(tierra: Ficha) -> bool:
+    """Si la tierra se sacrifica para traer una básica que entra girada y no se endereza."""
+    texto = tierra.texto or ""
+    return bool(_TRAE_BASICA_GIRADA.search(texto)) and "untap that land" not in texto.lower()
+
+
 def valor_de_tierra(c: Candidata, identidad: str, pesos: Dict[str, float], r: RestriccionesArmado) -> Optional[float]:
     """Lo que vale una no básica **por sobre una básica** (que vale 0), o None si no puede ir:
     entra girada en los brackets 4 y 5, o no aporta nada que una básica no dé. Con un solo color,
@@ -206,7 +219,7 @@ def valor_de_tierra(c: Candidata, identidad: str, pesos: Dict[str, float], r: Re
     señal de juego o su rol, no sus colores."""
     f = c.ficha
     girada = entra_girada(f)
-    if girada and r.bracket >= 4:
+    if (girada and r.bracket >= 4) or trae_basica_girada(f):
         return None
     # Sin el bono de eficiencia ni los puntos por rol: medido el 2026-11-16, con ellos toda tierra
     # con un rol (Barbarian Ring, Bucolic Ranch) valía 1,5 más que una básica y Magda quedaba con

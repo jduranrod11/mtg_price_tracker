@@ -307,3 +307,35 @@ def test_el_techo_de_no_basicas_depende_del_bracket_y_los_colores() -> None:
                              juego={f"Util {i:02d}": 3.0 for i in range(40)})
     mazo5 = armar([KRRIK], "B", mono, utiles, r5, tasar)
     assert mazo5["ok"] and sum(t["cantidad"] for t in mazo5["tierras"] if not t["basica"]) == 20
+
+
+def test_las_que_traen_una_basica_girada_no_van_en_ningun_bracket() -> None:
+    """Pedido del usuario (2026-11-17): Evolving Wilds y Terramorphic "son simplemente malas"; armar
+    nunca arma un precon. Fabled Passage sí puede ir: se endereza con cuatro tierras. Textos reales."""
+    from src.analytics.armar_mazo import trae_basica_girada
+
+    wilds = _ficha("Evolving Wilds", "Land", texto="{T}, Sacrifice this land: Search your library for a basic land card, "
+                                                    "put it onto the battlefield tapped, then shuffle.")
+    myriad = _ficha("Myriad Landscape", "Land", texto="This land enters tapped.\n{T}: Add {C}.\n{2}, {T}, Sacrifice this land: "
+                    "Search your library for up to two basic land cards that share a land type, put them onto the battlefield "
+                    "tapped, then shuffle.")
+    fabled = _ficha("Fabled Passage", "Land", texto="{T}, Sacrifice this land: Search your library for a basic land card, put "
+                    "it onto the battlefield tapped, then shuffle. Then if you control four or more lands, untap that land.")
+    panorama = _ficha("Grixis Panorama", "Land", texto="{T}: Add {C}.\n{1}, {T}, Sacrifice this land: Search your library "
+                      "for a basic Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle.")
+    assert trae_basica_girada(wilds) and trae_basica_girada(myriad) and trae_basica_girada(panorama)
+    assert not trae_basica_girada(fabled)
+    for b in (1, 2, 3):
+        assert valor_de_tierra(Candidata(wilds, True), "WBR", {}, RestriccionesArmado(bracket=b)) is None
+    assert valor_de_tierra(Candidata(fabled, True), "WBR", {}, RestriccionesArmado(bracket=3)) is not None
+
+
+
+def test_una_evolving_wilds_pedida_entra() -> None:
+    """Fuera por defecto, pero si el usuario la pide en ¿Falta alguna? entra (en el 3)."""
+    wilds = _ficha("Evolving Wilds", "Land", texto="{T}, Sacrifice this land: Search your library for a basic land card, "
+                                                    "put it onto the battlefield tapped, then shuffle.")
+    candidatas = [Candidata(_relleno(i, coste="{W}{B}"), propia=True) for i in range(70)]
+    r = RestriccionesArmado(tierras=36, pisos={}, promedios={}, bracket=3, fijas={"Evolving Wilds"})
+    mazo = armar([TEYSA], "WB", candidatas, [Candidata(wilds, True)], r)
+    assert any(t["nombre"] == "Evolving Wilds" for t in mazo["tierras"]) and mazo["fijas_fuera"] == []

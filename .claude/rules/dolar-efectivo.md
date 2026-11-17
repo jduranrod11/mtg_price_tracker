@@ -141,6 +141,13 @@ paths:
    * **El benchmark se filtra igual.** El Plant más barato de Card Kingdom también puede ser
      otro Plant, y comparar contra él inventa un Dólar Efectivo de una carta que no se compra
      (medido: `Otter Token` pasó de DE $5.046 a $1.865 al emparejar la impresión).
+   * **El benchmark excluye las publicaciones "Not Tournament Legal" de Card Kingdom**
+     (2026-11-17, autorizado por el usuario; detalle y cifras en `card-kingdom.md`): la
+     más barata de una carta no puede ser una edición que no se juega (Underground Sea
+     US$399,99 de 30th Anniversary contra US$1.499,99 legal). **La serie tiene un salto en la
+     primera corrida después del cambio** en esas 31 cartas (las corridas ya cargadas conservan
+     sus filas no legales): en *Evolución* y en los movimientos es el benchmark corregido, no
+     un movimiento del mercado.
    * **Una carta sin ninguna oferta elegible desaparece del ranking**, no se queda con "la
      más barata de lo que hay". El optimizador también lo contempla: sin candidatas devuelve
      la asignación vacía en vez de reventar con un vector de costos vacío.

@@ -250,8 +250,36 @@ Punto 7 del mismo informe, más un techo de no básicas. Pedido por el usuario.
   apuntan ahí); ninguno está en EDHTop16.
 * **Pruebas**: 1592 pytest y 90 vitest el 2026-11-17.
 
+### Tierras con básica girada y temas de las listas del usuario (2026-11-17)
+
+* **Tierras que traen una básica girada** (Evolving Wilds, Terramorphic Expanse, Myriad
+  Landscape; `trae_basica_girada`) **quedan fuera de *armar* en todo bracket**, salvo que el
+  usuario las pida. Pedido suyo: "simplemente malas; solo en un precon de B2", y armar nunca
+  arma un precon. También las que piden una básica de un tipo y la traen girada (las Panoramas,
+  los Landscapes tricolores de MH3), que hacen lo mismo. Fabled Passage queda como antes (se
+  endereza con cuatro tierras, pero `entra_girada` la ve girada): con castigo en B1-3 y fuera en
+  B4-5. Esto reemplaza el castigo de 1 por entrar girada y el de B4-5 de arriba para las otras.
+  Los temas de tipo no cuentan la ficha que se le da a un rival (Beast Within, Stroke of
+  Midnight, Pongify), y "double strike" es solo de `golpe_primero` (contaba dos temas).
+* **Temas nuevos**: `golpe_primero` (dañar primero y doble daño), `velocidad` (start your
+  engines) y `living_weapon` (living weapon y gérmenes). Un tema de tipo (`tipo:Phyrexian`) lo
+  toca también la carta que crea fichas de esa tribu (Blade/Master Splicer, Batterskull).
+* **De dónde salen**: las listas de referencia del usuario. Ekthi (moxfield
+  `qCGbz58AREehkX033cQV8g`, B3): ramp 4, robo 7, removal 3, protección 12; equipos con germen,
+  Splicers, tribu pirexiana. Tsagan (`pxp82uM7c0KuOgJhJdj_rA`, declarado B3): ramp 0, robo 5,
+  removal 4, protección 6; criaturas con dañar primero/doble daño, velocidad, 29 no básicas
+  con fetches, shocks y ABUR.
+* **Medido**: Tsagan suma ahora por esos temas (Boros Charm, Akroma's Will, Odric, Alesha) y ya
+  no lleva Kozilek ni Evolving Wilds/Terramorphic/Myriad. Ekthi casi no cambia (46 cartas de
+  equipos).
+* **Pruebas**: 1598 pytest el 2026-11-17.
+
 ## Deuda conocida
 
+* **Cuotas de rol y protección (2026-11-17)**: la diferencia de fondo con las listas del
+  usuario son las cuotas de rol (ramp, robo y removal genéricos) y la falta de cuota de
+  protección; el tema solo desempata. Próximo paso: cuota de protección y de ramp según el
+  comandante y la curva.
 * **F5**: el presupuesto del modelo usa unitarios con la entrega prorrateada (el costo que se
   muestra sí es el de los pedidos); la destrucción masiva de tierras y los turnos extra solo
   se filtran en lo que entra (una Armageddon que ya está no se obliga a salir). El puntaje no mide el poder de una carta (Karn, Oko) y el paquete de una estrategia
@@ -263,9 +291,7 @@ Punto 7 del mismo informe, más un techo de no básicas. Pedido por el usuario.
 * **Techos y regímenes (2026-11-17)**: los techos solo rigen en *armar*, no en *mejorar*. En
   el régimen "4cedh" la señal de juego sigue siendo la de EDHREC del 4, sin los staples de
   EDHTop16 que ya se bajaron para elegir el régimen (pendiente decidir si suman).
-  El techo de no básicas también rige solo en *armar*. Tsagan B3 solo con la colección todavía
-  lleva Evolving Wilds y Terramorphic Expanse: en B1-3 están permitidas con castigo y en tres
-  colores alcanzan a valer. El robo cuenta los cantrips a peso 1. Pendientes del informe: ramp
+  El techo de no básicas también rige solo en *armar*. El robo cuenta los cantrips a peso 1. Pendientes del informe: ramp
   según el valor de maná del comandante (punto 5), efectos que no se acumulan (6), cuota de
   tutores en B5 (8), ajustes menores (9). Los videos de YouTube ya se revisaron (73 transcritos).
 * **EDHREC**: un fallo de red bloquea las consultas de todos los comandantes 10 minutos

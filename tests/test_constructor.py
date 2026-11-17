@@ -154,3 +154,42 @@ def test_edhrec_no_cambia_lo_que_propone_el_modelo_ni_sus_puntajes() -> None:
     for e in con["entran"]:
         ficha = {"Gray Merchant of Asphodel": GRAY, "Kalitas, Traitor of Ghet": kalitas}[e["nombre"]]
         assert e["puntaje"] == puntaje(ficha, pesos)[0]
+
+
+def test_los_temas_de_tsagan_y_ekthi() -> None:
+    """Las listas de referencia del usuario (2026-11-17) viven de dañar primero/doble daño y
+    velocidad (Tsagan) y de equipos con germen y fichas pirexianas (Ekthi); el texto solo leía
+    "combate" en Tsagan. Textos reales de Scryfall."""
+    from src.analytics.analisis_mazo import Ficha
+    from src.analytics.constructor import temas_de, temas_del_mazo
+
+    def ficha(nombre: str, tipo: str, texto: str, seccion: str = "mainboard") -> Ficha:
+        return Ficha(nombre=nombre, cantidad=1, seccion=seccion, tipo=tipo, valor_mana=3, coste="", produce="",
+                     texto=texto, game_changer=False, etiquetas=set(), colores="")
+    tsagan = ficha("Tsagan, Raider Warlord", "Legendary Creature — Dinosaur Berserker",
+                   "Double strike\nStart your engines! (If you have no speed, it starts at 1. It increases once on each of "
+                   "your turns when an opponent loses life. Max speed is 4.)\nWhenever Tsagan attacks, creatures you control "
+                   "get +1/+0 until end of turn for each creature you control with first strike or double strike.\nMax speed "
+                   "— Tsagan has deathtouch and other creatures you control have first strike.", "comandante")
+    pesos = temas_del_mazo([tsagan], [tsagan])
+    assert {"golpe_primero", "velocidad"} <= set(pesos)
+    kari = ficha("Kari Zev, Skyship Raider", "Legendary Creature — Human Pirate", "First strike, menace\nWhenever Kari Zev "
+                 "attacks, create Ragavan, a legendary 2/1 red Monkey creature token.")
+    guzzler = ficha("Gas Guzzler", "Creature — Vampire Rogue", "Start your engines! (If you have no speed, it starts at 1.)\n"
+                    "Max speed — {B}, Sacrifice another creature or Vehicle: Draw a card.")
+    assert "golpe_primero" in temas_de(kari, pesos) and "velocidad" in temas_de(guzzler, pesos)
+
+    ekthi = ficha("Ekthi, Contaminator Priest", "Legendary Creature — Phyrexian Cleric", "Other Phyrexians you control get "
+                  "+1/+1.\nEach Equipment you control has living weapon. (Whenever an Equipment you control enters, create a "
+                  "0/0 black Phyrexian Germ creature token, then attach that Equipment to it.)", "comandante")
+    pesos_e = temas_del_mazo([ekthi], [ekthi])
+    assert {"living_weapon", "tipo:Phyrexian", "equipos"} <= set(pesos_e)
+    splicer = ficha("Blade Splicer", "Creature — Human Artificer", "When this creature enters, create a 3/3 colorless "
+                    "Phyrexian Golem artifact creature token.\nGolems you control have first strike.")
+    batterskull = ficha("Batterskull", "Artifact — Equipment", "Living weapon (When this Equipment enters, create a 0/0 black "
+                        "Phyrexian Germ creature token, then attach this to it.)\nEquipped creature gets +4/+4.")
+    assert "tipo:Phyrexian" in temas_de(splicer, pesos_e)   # crea una ficha pirexiana aunque no lo sea
+    # La ficha que se le da al rival no cuenta (Beast Within, texto real): no es de la tribu del mazo.
+    beast = ficha("Beast Within", "Instant", "Destroy target permanent. Its controller creates a 3/3 green Beast creature token.")
+    assert not __import__("src.analytics.constructor", fromlist=["_crea_fichas_de"])._crea_fichas_de("Beast", beast.texto.lower())
+    assert {"living_weapon", "tipo:Phyrexian", "equipos"} <= set(temas_de(batterskull, pesos_e))

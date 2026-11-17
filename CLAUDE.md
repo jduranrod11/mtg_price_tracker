@@ -138,7 +138,7 @@ Esta es la numeración que cita el código. Son resúmenes: el detalle está en 
 
 1. **Card Kingdom** (`card-kingdom.md`): `CardKingdomExtractor` no hace scraping ni abre navegadores.
    Resuelve contra un índice en RAM de `ck_pricelist_cache.json`, que baja de la API oficial solo si
-   pasó 12 h, con el pase de `ck_clearance.txt`. Sin benchmark el pipeline aborta.
+   pasó 12 h, con el pase de `ck_clearance.txt`. Sin benchmark el pipeline aborta. Excluye las "Not Tournament Legal".
 2. **Asincronía entre tiendas** (`dolar-efectivo.md`): se busca la última `ejecucion_id` **de cada
    tienda** (`GROUP BY tienda_id`), nunca una global, descartando las corridas degradadas: las que
    caen bajo la mitad de la mediana de las 10 anteriores de esa tienda.

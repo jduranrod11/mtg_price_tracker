@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from src.db.session import RAIZ_PROYECTO, raiz_produccion
-from src.extractors.cardkingdom import CardKingdomExtractor
+from src.extractors.cardkingdom import CardKingdomExtractor, no_legal_en_torneo
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -80,7 +80,10 @@ def indexar(datos: dict) -> IndiceCK:
             por_impresion.setdefault((item["scryfall_id"], acabado), precios)
         nm = precios.get("NM")
         clave = ((item.get("name") or "").lower(), acabado)
-        if nm and (clave not in por_nombre or nm < por_nombre[clave]):
+        # Por nombre, solo lo legal en torneo: si no, el "más barato" de Chrome Mox era el de World
+        # Championships (US$59,99). La impresión exacta sí conserva su precio (una copia de esas
+        # que alguien tenga vale lo que vale).
+        if nm and not no_legal_en_torneo(item) and (clave not in por_nombre or nm < por_nombre[clave]):
             por_nombre[clave] = nm
     return IndiceCK(por_impresion, por_nombre, (datos.get("meta") or {}).get("created_at"))
 

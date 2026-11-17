@@ -61,7 +61,14 @@ TEMAS: Dict[str, Tuple[str, str]] = {
     "planeswalkers": ("planeswalkers", r"planeswalker|loyalty"),
     "parpadeo": ("parpadeo", r"exile .*then return .*to the battlefield|return (it|that card) to the battlefield"),
     "veneno": ("veneno", r"\bpoison\b|\binfect\b|\btoxic\b"),
-    "combate": ("combate", r"whenever .* attacks|attacking creatures|double strike|extra combat"),
+    # Sin "double strike": ahora es de `golpe_primero`, y una criatura con doble daño contaba dos temas.
+    "combate": ("combate", r"whenever .* attacks|attacking creatures|extra combat"),
+    # Los que destapó Tsagan (2026-11-17): su lista de referencia vive de criaturas con dañar primero o
+    # doble daño y de la velocidad (Raceways, Gas Guzzler), y el texto solo leía "combate".
+    "golpe_primero": ("dañar primero y doble daño", r"\bfirst strike\b|\bdouble strike\b"),
+    "velocidad": ("velocidad", r"start your engines|\byour speed\b|\bmax speed\b"),
+    # Y Ekthi: los equipos que ya traen su germen (Batterskull, Flayer Husk, Bonehoard).
+    "living_weapon": ("living weapon y gérmenes", r"\bliving weapon\b|\bgerm\b"),
 }
 _COLOR = {"W": "white", "U": "blue", "B": "black", "R": "red", "G": "green"}
 _COLOR_ES = {"W": "blancos", "U": "azules", "B": "negros", "R": "rojos", "G": "verdes"}
@@ -125,6 +132,20 @@ def _nombre_tema(clave: str) -> str:
     return TEMAS[clave][0]
 
 
+# La ficha que se le da a otro jugador no es de la tribu del mazo: Beast Within, Stroke of Midnight,
+# Pongify, Generous Gift (lo encontró `revisor-reglas` en el catálogo real, de 1 a 6 por tribu).
+_FICHA_AJENA = re.compile(r"(its|that creature's|that permanent's) controller creates|"
+                          r"(target|each|that) (opponent|player) creates|that player creates|an opponent creates")
+
+
+def _crea_fichas_de(subtipo: str, texto: str) -> bool:
+    """Si el texto crea fichas de esa tribu para su controlador (no para un rival)."""
+    for frase in texto.split("."):
+        if re.search(rf"\b{re.escape(subtipo.lower())}\b[^.]*\btokens?\b", frase) and not _FICHA_AJENA.search(frase):
+            return True
+    return False
+
+
 def temas_de(f: Ficha, pesos: Dict[str, float]) -> List[str]:
     """Los temas del mazo que toca una carta."""
     texto = (f.texto or "").lower()
@@ -134,7 +155,10 @@ def temas_de(f: Ficha, pesos: Dict[str, float]) -> List[str]:
             if not f.es_tierra and clave[6:] in f.colores:
                 tocados.append(clave)
         elif clave.startswith("tipo:"):
-            if clave[5:] in _subtipos(f.tipo):
+            # También la que crea fichas de esa tribu: los Splicers crean Golems pirexianos y el
+            # living weapon, gérmenes pirexianos (Ekthi: "Other Phyrexians you control").
+            subtipo = clave[5:]
+            if subtipo in _subtipos(f.tipo) or _crea_fichas_de(subtipo, texto):
                 tocados.append(clave)
         elif re.search(TEMAS[clave][1], texto):
             tocados.append(clave)
