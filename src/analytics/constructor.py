@@ -138,6 +138,16 @@ _FICHA_AJENA = re.compile(r"(its|that creature's|that permanent's) controller cr
                           r"(target|each|that) (opponent|player) creates|that player creates|an opponent creates")
 
 
+# Una criatura con changeling es de todas las tribus. La palabra clave va al principio de una línea
+# ("Changeling (This card is every creature type.)"); "creatures you control are every creature
+# type" (Maskwood Nexus) no la hace changeling a ella.
+_CHANGELING = re.compile(r"(^|\n)changeling\b", re.IGNORECASE)
+
+
+def es_changeling(f: Ficha) -> bool:
+    return "Creature" in (f.tipo or "").split("//")[0] and bool(_CHANGELING.search(f.texto or ""))
+
+
 def _crea_fichas_de(subtipo: str, texto: str) -> bool:
     """Si el texto crea fichas de esa tribu para su controlador (no para un rival)."""
     for frase in texto.split("."):
@@ -158,7 +168,9 @@ def temas_de(f: Ficha, pesos: Dict[str, float]) -> List[str]:
             # También la que crea fichas de esa tribu: los Splicers crean Golems pirexianos y el
             # living weapon, gérmenes pirexianos (Ekthi: "Other Phyrexians you control").
             subtipo = clave[5:]
-            if subtipo in _subtipos(f.tipo) or _crea_fichas_de(subtipo, texto):
+            # Un changeling es de la tribu (medido el 2026-11-17: con Edgar Markov y The Ur-Dragon
+            # no entraba ninguno, porque solo contaba para la cuota y no para el tema).
+            if subtipo in _subtipos(f.tipo) or es_changeling(f) or _crea_fichas_de(subtipo, texto):
                 tocados.append(clave)
         elif re.search(TEMAS[clave][1], texto):
             tocados.append(clave)

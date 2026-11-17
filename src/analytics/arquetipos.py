@@ -19,7 +19,7 @@ no juegan (Ekthi: 4 de ramp y 12 de protección; Tsagan aggro: 0 de ramp y 34 cr
 from typing import Dict, List, Optional, Set, Tuple
 
 from src.analytics.analisis_mazo import Ficha
-from src.analytics.constructor import _subtipos, roles_de
+from src.analytics.constructor import _subtipos, es_changeling, roles_de
 
 ROLES_DEL_ARQUETIPO = ("ramp", "robo", "removal", "barridas", "proteccion", "tutores")
 # Los tipos que pueden definir la forma de un arquetipo ("tipo:Creature" en las cuotas del modelo).
@@ -35,11 +35,6 @@ TIERRAS_ARQUETIPO = (27, 38)     # la cantidad de tierras del promedio, dentro d
 def tipos_de(f: Ficha) -> Set[str]:
     """Los tipos de la cara de adelante."""
     return {t for t in TIPOS if t in (f.tipo or "").split("//")[0].split("—")[0]}
-
-
-def es_changeling(f: Ficha) -> bool:
-    """Una criatura con changeling (no una carta que solo crea fichas changeling: Maskwood Nexus)."""
-    return "Creature" in tipos_de(f) and (f.texto or "").lower().startswith("changeling")
 
 
 def es_de_tribu(f: Ficha, tribu: str) -> bool:

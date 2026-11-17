@@ -193,3 +193,24 @@ def test_los_temas_de_tsagan_y_ekthi() -> None:
     beast = ficha("Beast Within", "Instant", "Destroy target permanent. Its controller creates a 3/3 green Beast creature token.")
     assert not __import__("src.analytics.constructor", fromlist=["_crea_fichas_de"])._crea_fichas_de("Beast", beast.texto.lower())
     assert {"living_weapon", "tipo:Phyrexian", "equipos"} <= set(temas_de(batterskull, pesos_e))
+
+
+
+def test_un_changeling_es_de_la_tribu_del_comandante() -> None:
+    """Edgar Markov ("another Vampire spell"): un changeling toca el tema de la tribu. Maskwood Nexus
+    (todos tus bichos son de todo tipo) no es changeling ella. Textos reales."""
+    from src.analytics.analisis_mazo import Ficha
+    from src.analytics.constructor import es_changeling, temas_de, temas_del_mazo
+
+    def ficha(nombre: str, tipo: str, texto: str, seccion: str = "mainboard") -> Ficha:
+        return Ficha(nombre=nombre, cantidad=1, seccion=seccion, tipo=tipo, valor_mana=3, coste="", produce="",
+                     texto=texto, game_changer=False, etiquetas=set(), colores="")
+    edgar = ficha("Edgar Markov", "Legendary Creature — Vampire Knight", "Eminence — Whenever you cast another Vampire "
+                  "spell, if Edgar Markov is in the command zone or on the battlefield, create a 1/1 black Vampire creature "
+                  "token.\nFirst strike, haste", "comandante")
+    pesos = temas_del_mazo([edgar], [edgar])
+    entity = ficha("Mirror Entity", "Creature — Shapeshifter", "Changeling (This card is every creature type.)\n{X}: Until "
+                   "end of turn, creatures you control have base power and toughness X/X.")
+    nexus = ficha("Maskwood Nexus", "Artifact", "Creatures you control are every creature type.")
+    assert es_changeling(entity) and not es_changeling(nexus)
+    assert "tipo:Vampire" in temas_de(entity, pesos)
