@@ -135,6 +135,59 @@ def _senal_de_juego(comandantes: List[str], identidad: str, bracket: int, resume
     return senal_juego.senal(bracket, " / ".join(comandantes), pagina, staples, referencias, paginas, tierras)
 
 
+ARQUETIPOS_A_COMPARAR = 5   # al mejorar, entre cuántos de los más jugados se busca el del mazo
+
+
+def _arquetipo(comandantes: List[str], pedido_arquetipo: Optional[str], cartas: List[CartaOracle],
+               etiquetas: Dict[str, Set[str]], mazo: Optional[Set[str]] = None) -> dict:
+    """El arquetipo con que armar o mejorar (`arquetipos.py`): {"lista", "elegido", "pagina",
+    "promedio", "plantilla"}. El pedido si está en la lista del comandante (uno que no está daría una
+    página que no existe), "ninguno" para no usar, o: al armar, el de más mazos; al mejorar (`mazo`,
+    las cartas que ya tiene), el que más se parece a ese mazo entre los más jugados. Medido el
+    2026-11-17: con el de más mazos, atraxa irl se mejoraba como "infect" sin serlo."""
+    general = edhrec.consultar(comandantes, None)
+    lista = (general or {}).get("arquetipos") or []
+    slugs = {a["slug"] for a in lista}
+    valido = pedido_arquetipo if pedido_arquetipo in slugs or pedido_arquetipo == "ninguno" else None
+    elegido = None if valido == "ninguno" else (valido or (lista[0]["slug"] if lista else None))
+    paginas: Dict[str, Optional[dict]] = {}
+    if mazo and not pedido_arquetipo and lista:
+        def parecido(slug: str) -> float:
+            paginas[slug] = edhrec.consultar(comandantes, None, tema=slug)
+            datos = (paginas[slug] or {}).get("cartas", {})
+            return sum((edhrec.dato_de(paginas[slug], n) or {}).get("inclusion") or 0.0 for n in mazo) if datos else 0.0
+        elegido = max((a["slug"] for a in lista[:ARQUETIPOS_A_COMPARAR]), key=parecido)
+    por_nombre = {c.nombre: c for c in cartas}
+    # EDHREC puede nombrar una carta de dos caras por su primera cara.
+    for c in cartas:
+        if " // " in c.nombre:
+            por_nombre.setdefault(c.nombre.split(" // ")[0], c)
+    pagina = promedio = plantilla = None
+    if elegido:
+        pagina = paginas.get(elegido) or edhrec.consultar(comandantes, None, tema=elegido)
+        promedio = edhrec.mazo_promedio(comandantes, tema=elegido)
+    if promedio:
+        fichas = [analisis_mazo.ficha(por_nombre[n].nombre, q, "mainboard", por_nombre[n],
+                                      etiquetas.get(por_nombre[n].oracle_id, set()))
+                  for n, q in promedio["cartas"] if n in por_nombre]
+        basicas = sum(q for n, q in promedio["cartas"] if n not in por_nombre and es_tierra_basica(n))
+        plantilla = arq.plantilla(fichas, arq.tribu_de(elegido, fichas))
+        plantilla["tierras"] += basicas
+    return {"lista": lista, "elegido": elegido, "pagina": pagina, "promedio": promedio, "plantilla": plantilla}
+
+
+def _mezclar_senal(juego: Optional[dict], pagina: Optional[dict], bracket: int, comandante: str) -> Optional[dict]:
+    """En los brackets 3-4, la señal de juego es la mayor por carta entre la del bracket y la de la
+    página del comandante en su arquetipo. En el 5 manda EDHTop16."""
+    if juego is None or not pagina or bracket not in (3, 4):
+        return juego
+    del_tema = senal_juego.senal(bracket, comandante, pagina, None) or {}
+    valores = dict(juego.get("valores", {}))
+    for n, v in (del_tema.get("valores") or {}).items():
+        valores[n] = max(valores.get(n, 0.0), v)
+    return {**juego, "valores": valores, "fuente": "; ".join(x for x in [juego.get("fuente"), del_tema.get("fuente")] if x)}
+
+
 def _apoyo_de_tribu(plantilla_arq: Optional[dict], tema: Optional[str], maximo: int = 40) -> Set[str]:
     """Si el arquetipo es una tribu, lo que más juegan los mazos de esa tribu en EDHREC (Herald's
     Horn, Cavern of Souls...): entra al grupo de candidatas, no al puntaje."""
@@ -191,39 +244,10 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
     juego = _senal_de_juego([carta.nombre], identidad, pedido.bracket_objetivo, resumen_edhrec,
                             tierras={c.nombre for c in tierras})
     # El arquetipo (`arquetipos.py`): los de EDHREC para el comandante, el pedido o el de más mazos.
-    general = edhrec.consultar([carta.nombre], None)
-    lista_arquetipos = (general or {}).get("arquetipos") or []
-    slugs = {a["slug"] for a in lista_arquetipos}
-    # Uno que no está en la lista del comandante no se pide (una página que no existe daría 404).
-    pedido_valido = pedido.arquetipo if pedido.arquetipo in slugs or pedido.arquetipo == "ninguno" else None
-    elegido = None if pedido_valido == "ninguno" else (
-        pedido_valido or (lista_arquetipos[0]["slug"] if lista_arquetipos else None))
-    por_nombre = {c.nombre: c for c in [*hechizos, *tierras]}
-    # EDHREC puede nombrar una carta de dos caras por su primera cara.
-    for c in [*hechizos, *tierras]:
-        if " // " in c.nombre:
-            por_nombre.setdefault(c.nombre.split(" // ")[0], c)
-    pagina_tema = promedio = plantilla_arq = None
-    if elegido:
-        pagina_tema = edhrec.consultar([carta.nombre], None, tema=elegido)
-        promedio = edhrec.mazo_promedio([carta.nombre], tema=elegido)
-    if promedio:
-        fichas_prom = [analisis_mazo.ficha(por_nombre[n].nombre, q, "mainboard", por_nombre[n],
-                                           etiquetas.get(por_nombre[n].oracle_id, set()))
-                       for n, q in promedio["cartas"] if n in por_nombre]
-        basicas_prom = sum(q for n, q in promedio["cartas"] if n not in por_nombre and es_tierra_basica(n))
-        tribu = arq.tribu_de(elegido, fichas_prom)
-        plantilla_arq = arq.plantilla(fichas_prom, tribu)
-        plantilla_arq["tierras"] += basicas_prom
-    # La señal del arquetipo (la página del comandante en ese tema), además de la del bracket: en
-    # los brackets 3-4 se queda la mayor de las dos por carta. En el 5 manda EDHTop16.
-    if juego is not None and pagina_tema and pedido.bracket_objetivo in (3, 4):
-        del_tema = senal_juego.senal(pedido.bracket_objetivo, carta.nombre, pagina_tema, None) or {}
-        valores = dict(juego.get("valores", {}))
-        for n, v in (del_tema.get("valores") or {}).items():
-            valores[n] = max(valores.get(n, 0.0), v)
-        juego = {**juego, "valores": valores,
-                 "fuente": "; ".join(x for x in [juego.get("fuente"), del_tema.get("fuente")] if x)}
+    elegido_arq = _arquetipo([carta.nombre], pedido.arquetipo, [*hechizos, *tierras], etiquetas)
+    lista_arquetipos, elegido = elegido_arq["lista"], elegido_arq["elegido"]
+    pagina_tema, promedio, plantilla_arq = elegido_arq["pagina"], elegido_arq["promedio"], elegido_arq["plantilla"]
+    juego = _mezclar_senal(juego, pagina_tema, pedido.bracket_objetivo, carta.nombre)
     # Un 4 cuyo comandante se juega en cEDH arma casi como cEDH (`armar_mazo.REGIMEN_CEDH`): sus
     # entradas en EDHTop16 (de su caché de una semana o, si venció, de la red). Si no responde, el
     # 4 sale casual y se dice: no se sabe si el comandante se juega en cEDH.
@@ -549,6 +573,8 @@ class Mejora(BaseModel):
     bracket_objetivo: int = Field(3, ge=1, le=5)
     # Las que el usuario quiere mantener: el modelo propone sin tocarlas (botón "Mantener").
     fijas: List[str] = Field(default_factory=list, max_length=100)
+    # El arquetipo, como al armar: None el de más mazos, "ninguno" sin arquetipo.
+    arquetipo: Optional[str] = Field(default=None, max_length=60, pattern=r"^[a-z0-9-]+$")
 
 
 @router.post("/{mazo_id}/mejorar")
@@ -622,10 +648,33 @@ def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_ca
     # entre las candidatas y cada carta que entra o sale lleva su dato. Nunca entra al puntaje.
     resumen_edhrec = edhrec.consultar([n for n, _ in comandantes_q], pedido.bracket_objetivo)
     juego = _senal_de_juego([n for n, _ in comandantes_q], identidad, pedido.bracket_objetivo, resumen_edhrec)
+    # El arquetipo (como al armar): sus cuotas de roles, tipos y tribu y los techos del bracket; la
+    # señal del tema en los brackets 3-4. Los pisos de Commander Salt se reemplazan por los del
+    # arquetipo cuando lo hay: son del mismo comandante y además de su plan.
+    nombres_cmd = [n for n, _ in comandantes_q]
+    elegido_arq = _arquetipo(nombres_cmd, pedido.arquetipo, catalogo, etiquetas,
+                             mazo={n for n, _, s in jugadas if s != "comandante"})
+    juego = _mezclar_senal(juego, elegido_arq["pagina"], pedido.bracket_objetivo, " / ".join(nombres_cmd))
+    restricciones.techos = dict(desde_cero.restricciones_del_bracket(pedido.bracket_objetivo).techos)
+    if elegido_arq["plantilla"]:
+        pisos_a, promedios_a, techos_a = arq.cuotas(elegido_arq["plantilla"], restricciones.techos)
+        restricciones.pisos.update(pisos_a)
+        restricciones.promedios.update(promedios_a)
+        for clave, (blando, duro) in techos_a.items():
+            piso = restricciones.pisos.get(clave, 0.0)
+            restricciones.techos[clave] = (max(blando, piso), max(duro, piso))
+        fuente_pisos = f"el mazo promedio de su comandante en «{elegido_arq['elegido']}» (EDHREC)"
     resultado = constructor.mejorar(fichas, candidatas, restricciones, tasar if con_plata else None,
                                     excluidas=comandantes_ajenos, extra_mazo=extra_mazo,
-                                    aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)),
+                                    aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec))
+                                    | set(edhrec.mas_sinergicas(elegido_arq["pagina"]))
+                                    | {n for n, _ in (elegido_arq["promedio"] or {}).get("cartas", [])},
                                     juego=juego["valores"] if juego else None)
+    resultado["arquetipos"] = elegido_arq["lista"][:10]
+    resultado["arquetipo"] = ({"slug": elegido_arq["elegido"], "tribu": (elegido_arq["plantilla"] or {}).get("tribu"),
+                               "nombre": next((a["nombre"] for a in elegido_arq["lista"] if a["slug"] == elegido_arq["elegido"]),
+                                              elegido_arq["elegido"]), "mazos": (elegido_arq["pagina"] or {}).get("mazos", 0)}
+                              if elegido_arq["elegido"] else None)
     resultado["juego"] = {"fuente": juego["fuente"], "aviso": juego["aviso"]} if juego else None
     for carta in resultado.get("entran", []) + resultado.get("salen", []):
         carta["edhrec"] = edhrec.dato_de(resumen_edhrec, carta["nombre"])

@@ -86,6 +86,10 @@ PESO_FALTA_ROL = 3.0       # un rol bajo su piso, por carta que falte
 PESO_BAJO_PROMEDIO = 1.0   # bajo el promedio de su comandante (pero sobre el piso), por carta
 PESO_EN_MAZO = 3.0         # ya está en el mazo: el dueño la eligió, cambiarla tiene que valer la pena
 PESO_GAME_CHANGER = 3.0    # cambia el juego por definición; el texto solo no lo ve
+# Pasar un techo de rol (los mismos que al armar: `armar_mazo.TECHOS_POR_BRACKET`): el blando y,
+# además, el duro. Son holguras, no prohibiciones.
+PESO_SOBRE_TECHO = 2.0
+PESO_SOBRE_TECHO_DURO = 10.0
 CANDIDATAS_MAXIMO = 300    # se optimiza sobre las mejores, no sobre 25 mil
 
 
@@ -146,6 +150,20 @@ _CHANGELING = re.compile(r"(^|\n)changeling\b", re.IGNORECASE)
 
 def es_changeling(f: Ficha) -> bool:
     return "Creature" in (f.tipo or "").split("//")[0] and bool(_CHANGELING.search(f.texto or ""))
+
+
+_TIPOS_DE_CUOTA = ("Creature", "Artifact", "Enchantment", "Instant", "Sorcery", "Planeswalker")
+
+
+def cumple(rol: str, f: Ficha, roles: Set[str]) -> bool:
+    """Si la carta cuenta para una cuota: un rol (sus etiquetas), un tipo ("tipo:Creature", de la
+    cara de adelante) o una tribu ("tribu:Phyrexian": su subtipo o changeling). La usan los
+    modelos de *mejorar* y *armar* para los pisos, promedios y techos (`arquetipos.py`)."""
+    if rol.startswith("tipo:"):
+        return rol[5:] in (f.tipo or "").split("//")[0].split("—")[0]
+    if rol.startswith("tribu:"):
+        return not f.es_tierra and (rol[6:] in _subtipos(f.tipo) or es_changeling(f))
+    return rol in roles
 
 
 def _crea_fichas_de(subtipo: str, texto: str) -> bool:
@@ -216,6 +234,7 @@ class Restricciones:
     pisos: Dict[str, float] = field(default_factory=dict)   # {rol: mínimo}
     promedios: Dict[str, float] = field(default_factory=dict)  # {rol: lo que lleva su comandante}
     protegidas: Set[str] = field(default_factory=set)       # piezas de combos, etc.
+    techos: Dict[str, Tuple[float, float]] = field(default_factory=dict)   # {rol: (blando, duro)}, como al armar
 
 
 def preseleccionar(candidatas: List[Candidata], pesos: Dict[str, float], deficit: Set[str],
@@ -263,8 +282,8 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
     # Lo que puede salir: lo que no es comandante, tierra ni pieza protegida.
     salibles = [f for f in mazo if f.seccion != "comandante" and not f.es_tierra and f.nombre not in r.protegidas]
     fijas = [f for f in mazo if f not in salibles]
-    conteo_fijo = {rol: sum(f.cantidad for f in fijas if rol in roles_de(f) and f.seccion != "comandante")
-                   for rol in r.pisos}
+    conteo_fijo = {rol: sum(f.cantidad for f in fijas if cumple(rol, f, roles_de(f)) and f.seccion != "comandante")
+                   for rol in set(r.pisos) | set(r.techos)}
     # Game Changers: los fijos (comandante, tierras, combos, "Mantener") no pueden salir. Si ya
     # pasan el tope del bracket objetivo no hay propuesta posible, y se dice cuáles son.
     gc_fijos = [f.nombre for f in fijas if f.game_changer]
@@ -274,7 +293,7 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
                           f"salir (comandante, tierras, piezas de combos o las que mantienes): {', '.join(sorted(gc_fijos))}."}
     hay_cupo_gc = r.tope_game_changers is None or len(gc_fijos) + sum(1 for f in salibles if f.game_changer) < r.tope_game_changers
     deficit = {rol for rol, piso in r.pisos.items()
-               if conteo_fijo[rol] + sum(f.cantidad for f in salibles if rol in roles_de(f)) < piso}
+               if conteo_fijo[rol] + sum(f.cantidad for f in salibles if cumple(rol, f, roles_de(f))) < piso}
 
     def admitida(c: Candidata) -> bool:
         f = c.ficha
@@ -288,7 +307,15 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
             return False
         return r.admite_turnos_extra or ETIQUETA_TURNO_EXTRA not in f.etiquetas
 
-    elegibles = preseleccionar([c for c in candidatas if admitida(c)], pesos, deficit, aseguradas=aseguradas, juego=juego)
+    admitidas = [c for c in candidatas if admitida(c)]
+    elegibles = preseleccionar(admitidas, pesos, deficit, aseguradas=aseguradas, juego=juego)
+    # Las cuotas de tipo y tribu del arquetipo (la preselección no las ve): las mejores que las
+    # cumplen entran al grupo, como al armar.
+    for clave in [k for k in deficit if k.startswith(("tipo:", "tribu:"))]:
+        ya = {c.ficha.nombre for c in elegibles}
+        extra = sorted(((puntaje(c.ficha, pesos, juego=juego)[0], c.ficha.nombre, c) for c in admitidas
+                        if c.ficha.nombre not in ya and cumple(clave, c.ficha, set())), key=lambda v: (-v[0], v[1]))
+        elegibles = elegibles + [c for _, _, c in extra[:2 * r.cambios]]
     if tasar is not None:
         precios = tasar([c.ficha.nombre for c in elegibles if not c.propia])
         for c in elegibles:
@@ -299,10 +326,13 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
     elegibles = [c for c in elegibles if c.propia or c.precio_clp is not None]
     nd, nc, roles = len(salibles), len(elegibles), list(r.pisos)
     nr = len(roles)
+    techos = list(r.techos.items())
+    nt = len(techos)
+    nh = 2 * nr + 2 * nt     # holguras: bajo el piso y el promedio de cada rol, sobre sus techos
     if nd == 0 and nc == 0:
         return {"ok": True, "temas": _temas_salida(pesos), "salen": [], "entran": [], "costo_clp": 0, "roles": [],
                 "candidatas": 0}
-    n = nd + nc + 2 * nr     # dos holguras por rol: bajo el piso y bajo el promedio
+    n = nd + nc + nh
     puntajes_d = [puntaje(f, pesos, juego=juego) for f in salibles]
     puntajes_c = [puntaje(c.ficha, pesos, juego=juego) for c in elegibles]
     escala_precio = max(r.presupuesto_clp or 0, 1.0)
@@ -313,12 +343,14 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
     costo[nd:nd + nc] = [-(p + (0.25 if c.propia else 0) - (0 if c.propia else 0.1 * (c.precio_clp or 0) / escala_precio))
                          for (p, _, _), c in zip(puntajes_c, elegibles)]
     costo[nd + nc:nd + nc + nr] = PESO_FALTA_ROL
-    costo[nd + nc + nr:] = PESO_BAJO_PROMEDIO
+    costo[nd + nc + nr:nd + nc + 2 * nr] = PESO_BAJO_PROMEDIO
+    costo[nd + nc + 2 * nr:nd + nc + 2 * nr + nt] = PESO_SOBRE_TECHO
+    costo[nd + nc + 2 * nr + nt:] = PESO_SOBRE_TECHO_DURO
 
     filas, bajo, alto = [], [], []
 
     def fila(coef_d: List[float], coef_c: List[float], coef_s: Optional[List[float]], lb: float, ub: float) -> None:
-        filas.append(np.concatenate([coef_d, coef_c, coef_s if coef_s is not None else np.zeros(2 * nr)]))
+        filas.append(np.concatenate([coef_d, coef_c, coef_s if coef_s is not None else np.zeros(nh)]))
         bajo.append(lb)
         alto.append(ub)
 
@@ -328,14 +360,21 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
     fila(cant_d, cant_c, None, total, total)                       # el mismo número de cartas
     fila(cant_d, [0] * nc, None, total - r.cambios, np.inf)        # a lo más N salidas
     for i, rol in enumerate(roles):                                # pisos y promedios, con holgura
-        coef_d = [q if rol in rs else 0 for q, (_, _, rs) in zip(cant_d, puntajes_d)]
-        coef_c = [q if rol in rs else 0 for q, (_, _, rs) in zip(cant_c, puntajes_c)]
-        holgura = np.zeros(2 * nr)
+        coef_d = [q if cumple(rol, f, rs) else 0 for q, f, (_, _, rs) in zip(cant_d, salibles, puntajes_d)]
+        coef_c = [q if cumple(rol, c.ficha, rs) else 0 for q, c, (_, _, rs) in zip(cant_c, elegibles, puntajes_c)]
+        holgura = np.zeros(nh)
         holgura[i] = 1
         fila(coef_d, coef_c, holgura, r.pisos[rol] - conteo_fijo[rol], np.inf)
-        holgura = np.zeros(2 * nr)
+        holgura = np.zeros(nh)
         holgura[nr + i] = 1
         fila(coef_d, coef_c, holgura, r.promedios.get(rol, r.pisos[rol]) - conteo_fijo[rol], np.inf)
+    for j, (rol, (blando, duro)) in enumerate(techos):              # techos, con holgura
+        coef_d = [q if cumple(rol, f, rs) else 0 for q, f, (_, _, rs) in zip(cant_d, salibles, puntajes_d)]
+        coef_c = [q if cumple(rol, c.ficha, rs) else 0 for q, c, (_, _, rs) in zip(cant_c, elegibles, puntajes_c)]
+        for k, tope in ((2 * nr + j, blando), (2 * nr + nt + j, duro)):
+            holgura = np.zeros(nh)
+            holgura[k] = -1
+            fila(coef_d, coef_c, holgura, -np.inf, tope - conteo_fijo.get(rol, 0))
     if r.presupuesto_clp is not None:
         fila([0] * nd, [0 if c.propia else (c.precio_clp or 0) for c in elegibles], None, 0, r.presupuesto_clp)
     if r.tope_game_changers is not None:
@@ -346,8 +385,8 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
         fila([1 if f.game_changer else 0 for f in salibles], [1 if c.ficha.game_changer else 0 for c in elegibles], None,
              0, cupo)
 
-    integralidad = np.concatenate([np.ones(nd + nc), np.zeros(2 * nr)])
-    limites = Bounds(np.zeros(n), np.concatenate([np.ones(nd + nc), np.full(2 * nr, np.inf)]))
+    integralidad = np.concatenate([np.ones(nd + nc), np.zeros(nh)])
+    limites = Bounds(np.zeros(n), np.concatenate([np.ones(nd + nc), np.full(nh, np.inf)]))
     resultado = milp(costo, integrality=integralidad, bounds=limites,
                      constraints=LinearConstraint(np.array(filas), np.array(bajo), np.array(alto)))
     if not resultado.success:
@@ -360,8 +399,8 @@ def mejorar(mazo: List[Ficha], candidatas: List[Candidata], r: Restricciones, ta
     salen = [_salida(f, p, juego) for f, p, v in zip(salibles, puntajes_d, x[:nd]) if v == 0]
     entran = [_entrada(c, p, deficit, juego) for c, p, v in zip(elegibles, puntajes_c, x[nd:nd + nc]) if v == 1]
     quedan = [f for f, v in zip(salibles, x[:nd]) if v == 1] + [c.ficha for c, v in zip(elegibles, x[nd:nd + nc]) if v == 1]
-    roles_antes = {rol: conteo_fijo[rol] + sum(f.cantidad for f in salibles if rol in roles_de(f)) for rol in roles}
-    roles_despues = {rol: conteo_fijo[rol] + sum(f.cantidad for f in quedan if rol in roles_de(f)) for rol in roles}
+    roles_antes = {rol: conteo_fijo[rol] + sum(f.cantidad for f in salibles if cumple(rol, f, roles_de(f))) for rol in roles}
+    roles_despues = {rol: conteo_fijo[rol] + sum(f.cantidad for f in quedan if cumple(rol, f, roles_de(f))) for rol in roles}
     return {
         "ok": True,
         "temas": _temas_salida(pesos),

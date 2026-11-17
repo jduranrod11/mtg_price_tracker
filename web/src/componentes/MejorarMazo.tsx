@@ -7,6 +7,7 @@ import { ArrowDownRight, ArrowUpRight, Lock, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { useMejorarMazo } from '../api/consultas'
+import { SelectorDeArquetipo } from './ArmarMazo'
 import type { DatoEdhrec, MejoraMazo } from '../api/tipos'
 import { clp } from '../lib/formato'
 import { Aviso, Boton, Insignia, Segmentado, Tarjeta } from './ui/base'
@@ -25,9 +26,11 @@ export function MejorarMazo({ mazoId, bracketPropio }: { mazoId: number; bracket
     if (bracketPropio && !bracketElegido) setBracket(bracketPropio)
   }, [bracketPropio, bracketElegido])
   const [fijas, setFijas] = useState<string[]>([])
+  const [arquetipo, setArquetipo] = useState<string | null>(null)
 
-  const pedir = (conFijas: string[] = fijas) => mejorar.mutate({
+  const pedir = (conFijas: string[] = fijas, tipo: string | null = arquetipo) => mejorar.mutate({
     cambios, bracket_objetivo: bracket, fijas: conFijas, presupuesto_clp: modo === 'presupuesto' ? presupuesto : null,
+    arquetipo: tipo,
   })
   const mantener = (nombre: string) => {
     const nuevas = [...fijas, nombre]
@@ -71,6 +74,11 @@ export function MejorarMazo({ mazoId, bracketPropio }: { mazoId: number; bracket
         </p>
       )}
       {mejorar.error && <Aviso tono="malo" titulo="No se pudo proponer">{mejorar.error.message}</Aviso>}
+      {mejorar.data && (mejorar.data.arquetipos?.length ?? 0) > 0 && (
+        <SelectorDeArquetipo arquetipos={mejorar.data.arquetipos ?? []} actual={mejorar.data.arquetipo?.slug ?? 'ninguno'}
+                             tribu={mejorar.data.arquetipo?.tribu ?? null}
+                             alElegir={(slug) => { setArquetipo(slug); pedir(fijas, slug) }} />
+      )}
       {mejorar.data && <Resultado mejora={mejorar.data} alMantener={mantener} />}
     </Tarjeta>
   )

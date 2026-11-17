@@ -596,6 +596,8 @@ export interface PedidoMejora {
   bracket_objetivo: number
   presupuesto_clp: number | null
   fijas: string[]
+  /** El arquetipo de EDHREC (slug); sin él, el de más mazos; 'ninguno', sin arquetipo. */
+  arquetipo?: string | null
 }
 
 /** Propone cambios para el mazo (F5). No escribe nada: no invalida nada. */

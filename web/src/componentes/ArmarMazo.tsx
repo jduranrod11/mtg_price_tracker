@@ -366,7 +366,7 @@ function PedirCarta({ alPedir }: { alPedir: (nombre: string) => void }) {
 
 /** El arquetipo con que se arma: los de EDHREC para el comandante, con cuántos mazos lo juegan. El
  *  mazo sale con la forma del mazo promedio de ese comandante en ese arquetipo. */
-function SelectorDeArquetipo({ arquetipos, actual, tribu, alElegir }: {
+export function SelectorDeArquetipo({ arquetipos, actual, tribu, alElegir }: {
   arquetipos: { slug: string; nombre: string; mazos: number }[]; actual: string; tribu: string | null
   alElegir: (slug: string) => void
 }) {

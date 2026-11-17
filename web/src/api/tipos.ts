@@ -838,6 +838,9 @@ export interface MazoArmadoNuevo {
 }
 
 export interface MejoraMazo {
+  /** Los arquetipos del comandante y el usado, como al armar. */
+  arquetipos?: { slug: string; nombre: string; mazos: number }[]
+  arquetipo?: { slug: string; nombre: string; mazos: number; tribu: string | null } | null
   ok: boolean
   motivo?: string
   modo: 'coleccion' | 'presupuesto'

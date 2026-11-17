@@ -41,7 +41,7 @@ describe('Mejorar un mazo', () => {
     expect(screen.getByText(/EDHREC: en 85% de los mazos · sinergia \+23%/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '1.913 mazos en bracket 4' }))
       .toHaveAttribute('href', 'https://edhrec.com/commanders/krrik-son-of-yawgmoth/optimized')
-    expect(cuerpos(fetchFalso)[0]).toEqual({ cambios: 8, bracket_objetivo: 4, fijas: [], presupuesto_clp: 30000 })
+    expect(cuerpos(fetchFalso)[0]).toEqual({ cambios: 8, bracket_objetivo: 4, fijas: [], presupuesto_clp: 30000, arquetipo: null })
   })
 
   it('mantener una carta la fija y vuelve a proponer sin tocarla', async () => {

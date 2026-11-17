@@ -19,7 +19,7 @@ no juegan (Ekthi: 4 de ramp y 12 de protección; Tsagan aggro: 0 de ramp y 34 cr
 from typing import Dict, List, Optional, Set, Tuple
 
 from src.analytics.analisis_mazo import Ficha
-from src.analytics.constructor import _subtipos, es_changeling, roles_de
+from src.analytics.constructor import _subtipos, cumple, es_changeling, roles_de  # noqa: F401 (cumple: la reexporta)
 
 ROLES_DEL_ARQUETIPO = ("ramp", "robo", "removal", "barridas", "proteccion", "tutores")
 # Los tipos que pueden definir la forma de un arquetipo ("tipo:Creature" en las cuotas del modelo).
@@ -39,16 +39,6 @@ def tipos_de(f: Ficha) -> Set[str]:
 
 def es_de_tribu(f: Ficha, tribu: str) -> bool:
     return tribu in _subtipos(f.tipo) or es_changeling(f)
-
-
-def cumple(rol: str, f: Ficha, roles: Set[str]) -> bool:
-    """Si la carta cuenta para una cuota: un rol (sus etiquetas), un tipo ("tipo:Creature") o
-    una tribu ("tribu:Phyrexian"). Lo usa el modelo para las filas de piso, promedio y techo."""
-    if rol.startswith("tipo:"):
-        return rol[5:] in tipos_de(f)
-    if rol.startswith("tribu:"):
-        return not f.es_tierra and es_de_tribu(f, rol[6:])
-    return rol in roles
 
 
 def _formas(slug: str) -> Set[str]:
