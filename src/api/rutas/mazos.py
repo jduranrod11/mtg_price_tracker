@@ -186,11 +186,11 @@ def _mezclar_senal(juego: Optional[dict], pagina: Optional[dict], bracket: int, 
     return {**juego, "valores": valores, "fuente": "; ".join(x for x in [juego.get("fuente"), del_tema.get("fuente")] if x)}
 
 
-def _combos_de(comandantes: List[str], nombres: List[str]) -> list:
+def _combos_de(comandantes: List[str], nombres: List[str]) -> Optional[List[analisis_mazo.Combo]]:
     """Los combos de Commander Spellbook entre esas cartas (las candidatas de un armado): ~5 s con
-    ~300 cartas (medido el 2026-11-17). Sin respuesta, ninguno: se arma igual."""
+    ~300 cartas (medido el 2026-11-17). None si no respondió: se arma igual y se avisa."""
     resumen = spellbook.consultar([(c, 1) for c in comandantes], [(n, 1) for n in nombres])
-    return spellbook.combos_de(resumen) if resumen else []
+    return spellbook.combos_de(resumen) if resumen else None
 
 
 def _apoyo_de_tribu(plantilla_arq: Optional[dict], tema: Optional[str], maximo: int = 40) -> Set[str]:
@@ -311,12 +311,13 @@ def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache))
     resultado["arquetipo"] = ({"slug": elegido, "nombre": next((a["nombre"] for a in lista_arquetipos if a["slug"] == elegido), elegido),
                                "mazos": (pagina_tema or {}).get("mazos", 0), "tribu": (plantilla_arq or {}).get("tribu"),
                                "plantilla": plantilla_arq} if elegido else None)
+    combos_mazo = resultado.pop("_combos", None)
     if resultado.get("ok"):
-        # El bracket estimado del resultado, con las reglas de la F4 (sin combos: Spellbook pide
-        # un mazo; se estima de nuevo al guardarlo y abrirlo).
+        # El bracket estimado del resultado, con las reglas de la F4 y los combos del mazo (los que
+        # Spellbook encontró entre las candidatas y quedaron completos; None si no respondió).
         nombres = {h["nombre"] for h in resultado["hechizos"]} | {t["nombre"] for t in resultado["tierras"] if not t["basica"]}
         fichas = [comandante] + [candidata(c).ficha for c in [*hechizos, *tierras] if c.nombre in nombres]
-        estimado = analisis_mazo.estimar_bracket(fichas, None)
+        estimado = analisis_mazo.estimar_bracket(fichas, combos_mazo if resultado.get("aviso_combos") is None else None)
         resultado["bracket_estimado"] = {"bracket": estimado["bracket"], "nombre": estimado["nombre"]}
     return valor_json({**resultado, "dueno": pedido.dueno, "identidad": identidad, "bracket_objetivo": pedido.bracket_objetivo,
                        "modo": "coleccion" if pedido.presupuesto_clp is None else "presupuesto"})

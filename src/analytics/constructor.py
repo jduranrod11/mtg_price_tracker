@@ -170,8 +170,9 @@ _REMATE = re.compile(r"you win the game|each opponent loses ([2-9]|\d{2,}|x|that
 EFECTOS: Dict[str, "re.Pattern[str]"] = {
     "sin_maximo_mano": re.compile(r"you have no maximum hand size", re.IGNORECASE),
     "prisa_global": re.compile(r"creatures you control have haste", re.IGNORECASE),
-    "no_pierdes_por_robar": re.compile(r"you don.t lose the game for having 0 or less life|"
-                                       r"draw a card while your library has no cards", re.IGNORECASE),
+    "no_perder_por_vida": re.compile(r"you don.t lose the game for having 0 or less life", re.IGNORECASE),
+    "no_perder_por_biblioteca": re.compile(r"draw a card while your library has no cards|"
+                                           r"draw from an empty library", re.IGNORECASE),
 }
 
 

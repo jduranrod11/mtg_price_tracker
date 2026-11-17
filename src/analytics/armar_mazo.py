@@ -42,12 +42,15 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
 
+from src.analytics.brackets import PROBABILIDAD_COMBO_TEMPRANO, TURNO_TEMPRANO
+from src.analytics.consistencia import probabilidades
 from src.analytics.analisis_mazo import (
     COLORES,
     ETIQUETA_TIERRAS_MASIVAS,
     ETIQUETA_TURNO_EXTRA,
     OBJETIVO_TIERRAS,
     PLANTILLA,
+    Combo,
     Ficha,
     _colores_que_busca,
     _simbolos,
@@ -128,12 +131,12 @@ TECHO_NO_BASICAS: Dict[Tuple[str, int], Tuple[int, int]] = {
 REMATES_POR_BRACKET: Dict[Regimen, Tuple[int, int]] = {3: (1, 2), 4: (2, 3), REGIMEN_CEDH: (1, 2), 5: (1, 2)}
 # Combos de Commander Spellbook entre las candidatas: lo que suma completar uno que gana o es
 # infinito ("relevant"), por bracket. En el 5 es casi obligatorio; en el 3 desempata.
-PESO_COMBO: Dict[int, float] = {3: 1.0, 4: 3.0, 5: 8.0}
+PESO_COMBO: Dict[int, float] = {3: 1.0, 4: 3.0, 5: 8.0}   # el régimen 4cedh usa el del 5
 # Efectos que no se acumulan (`constructor.EFECTOS`): cuántas copias valen. Una segunda Reliquary
 # Tower no da nada; una tercera fuente de prisa para todo el equipo, poco (el informe de los tres
 # canales: "efectos de un solo resultado con tope").
-EFECTOS_QUE_NO_SE_ACUMULAN: Dict[str, int] = {"sin_maximo_mano": 1, "prisa_global": 2, "no_pierdes_por_robar": 1}
-VALOR_MANA_COMBO_TEMPRANO = 6   # en el 3, un combo de dos cartas que cuesta esto o menos es "temprano"
+EFECTOS_QUE_NO_SE_ACUMULAN: Dict[str, int] = {"sin_maximo_mano": 1, "prisa_global": 2, "no_perder_por_vida": 1,
+                                              "no_perder_por_biblioteca": 1}
 MAX_COMBOS = 60                 # paquetes que entran al modelo
 # Spellbook acepta hasta 600 cartas en el principal ("no more than 600 elements", medido el 2026-11-17):
 # el grupo de K'rrik pasaba de eso y respondía 400. Van primero los hechizos (por puntaje) y las tierras al final.
@@ -264,30 +267,56 @@ def valor_de_tierra(c: Candidata, identidad: str, pesos: Dict[str, float], r: Re
 
 
 def _combos_del_grupo(grupo: List[Candidata], comandantes: List[Ficha], r: RestriccionesArmado,
-                      buscar_combos: Optional[Callable[[List[str]], List[Any]]]
-                      ) -> Tuple[List[Tuple[List[int], float]], List[List[int]], List[Any]]:
-    """(paquetes que suman, combos bloqueados, combos vistos) entre las candidatas: Commander
-    Spellbook los busca en el grupo (las piezas que son comandante ya están). En el 1 y el 2 un combo
-    de dos cartas no se completa; en el 3 tampoco uno "temprano" (las piezas cuestan 6 o menos).
-    Desde el 3 completar uno que gana o es infinito suma (`PESO_COMBO`)."""
+                      buscar_combos: Optional[Callable[[List[str]], Optional[List[Combo]]]]
+                      ) -> Tuple[List[Candidata], List[Tuple[List[int], float]], List[List[int]], List[Combo], Optional[bool]]:
+    """(grupo, paquetes que suman, combos bloqueados, combos del grupo, ¿respondió Spellbook?).
+
+    Commander Spellbook los busca en el grupo (hasta `MAX_CARTAS_SPELLBOOK`: si hay más, salen del
+    grupo los hechizos de menor puntaje, para que no entre ninguno sin revisar; las tierras van
+    primero, que también hay combos de tierras). Las piezas que son comandante ya están. En el 1 y el
+    2 no se completa un combo de dos cartas; en el 3 se decide después, por consistencia
+    (`_bloquear_tempranos`). Desde el 3 completar uno que gana o es infinito suma (`PESO_COMBO`)."""
     if buscar_combos is None:
-        return [], [], []
+        return grupo, [], [], [], None
+    tierras_g = [c for c in grupo if c.ficha.es_tierra]
+    hechizos_g = [c for c in grupo if not c.ficha.es_tierra]
+    if len(grupo) > MAX_CARTAS_SPELLBOOK:
+        # El orden del grupo de hechizos no es el del puntaje (se le suman extras): se ordena.
+        pesos_ord = {c.ficha.nombre: i for i, c in enumerate(hechizos_g)}
+        hechizos_g = hechizos_g[:MAX_CARTAS_SPELLBOOK - len(tierras_g)]
+        if r.fijas:
+            hechizos_g += [c for c in grupo if c.ficha.nombre in r.fijas and c not in hechizos_g and not c.ficha.es_tierra]
+        hechizos_g.sort(key=lambda c: pesos_ord[c.ficha.nombre])
+        grupo = hechizos_g + tierras_g
+    encontrados = buscar_combos([c.ficha.nombre for c in tierras_g + hechizos_g][:MAX_CARTAS_SPELLBOOK])
+    if encontrados is None:
+        return grupo, [], [], [], False
     indice = {c.ficha.nombre: i for i, c in enumerate(grupo)}
     del_comandante = {f.nombre for f in comandantes}
-    paquetes, bloqueados, vistos = [], [], []
-    orden = [c.ficha.nombre for c in grupo if not c.ficha.es_tierra] + [c.ficha.nombre for c in grupo if c.ficha.es_tierra]
-    for combo in buscar_combos(orden[:MAX_CARTAS_SPELLBOOK]) or []:
-        piezas = [p for p in combo.cartas if p not in del_comandante]
-        if not piezas or any(p not in indice for p in piezas):
+    paquetes, bloqueados, todos = [], [], []
+    vistos_piezas: Set[frozenset] = set()
+    bono = PESO_COMBO.get(5 if r.regimen == REGIMEN_CEDH else r.bracket)
+    for combo in encontrados:
+        piezas = sorted({p for p in combo.cartas if p not in del_comandante})
+        if not piezas or any(p not in indice for p in piezas) or frozenset(piezas) in vistos_piezas:
             continue
+        vistos_piezas.add(frozenset(piezas))
         idx = [indice[p] for p in piezas]
-        valor = sum(grupo[i].ficha.valor_mana for i in idx)
-        if combo.dos_cartas and (r.bracket <= 2 or (r.bracket == 3 and valor <= VALOR_MANA_COMBO_TEMPRANO)):
+        todos.append(combo)
+        if combo.dos_cartas and r.bracket <= 2:
             bloqueados.append(idx)
-        elif combo.relevante and r.bracket in PESO_COMBO and len(paquetes) < MAX_COMBOS:
-            paquetes.append((idx, PESO_COMBO[r.bracket]))
-            vistos.append(combo)
-    return paquetes, bloqueados, vistos
+        elif combo.relevante and bono and len(paquetes) < MAX_COMBOS:
+            paquetes.append((idx, bono))
+    return grupo, paquetes, bloqueados, todos, True
+
+
+def _fichas_del_mazo(comandantes: List[Ficha], elegidas: List[Candidata], no_basicas: List[Candidata],
+                     reparto: Dict[str, int]) -> List[Ficha]:
+    """Las fichas del mazo armado, con sus básicas, para simular su consistencia (`consistencia.py`)."""
+    basicas_f = [Ficha(nombre=n, cantidad=q, seccion="mainboard", tipo=f"Basic Land — {n}", valor_mana=0, coste="",
+                       produce=next((c for c, b in BASICAS.items() if b == n), ""), texto="", game_changer=False)
+                 for n, q in reparto.items()]
+    return list(comandantes) + [c.ficha for c in elegidas] + [c.ficha for c in no_basicas] + basicas_f
 
 
 def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: RestriccionesArmado, n: int,
@@ -408,7 +437,7 @@ def _resolver(elegibles: List[Candidata], pesos: Dict[str, float], r: Restriccio
 def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata], tierras: List[Candidata],
           r: RestriccionesArmado, tasar: Optional[Tasador] = None, excluidas: Optional[Set[str]] = None,
           aseguradas: Optional[Set[str]] = None,
-          buscar_combos: Optional[Callable[[List[str]], List[Any]]] = None) -> dict:
+          buscar_combos: Optional[Callable[[List[str]], Optional[List[Combo]]]] = None) -> dict:
     """Un mazo de 100 para estos comandantes. `candidatas` son los hechizos legales en la
     identidad y `tierras` las no básicas; `tasar` como en `mejorar`."""
     excluidas = excluidas or set()
@@ -520,14 +549,42 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
     grupo = [c for c in grupo if c.propia or c.precio_clp is not None]
     en_grupo = {c.ficha.nombre for c in grupo}
     valores_tierra = {k: v for k, v in valores_tierra.items() if k in en_grupo and k in {t.ficha.nombre for t in grupo_tierras}}
-    paquetes, bloqueados, combos_vistos = _combos_del_grupo(grupo, comandantes, r, buscar_combos)
-    sin_curva = False
-    indices = _resolver(grupo, pesos, r, n, cupo_gc, con_curva=True, tierras=valores_tierra, identidad=identidad,
+    grupo, paquetes, bloqueados, combos_grupo, respondio = _combos_del_grupo(grupo, comandantes, r, buscar_combos)
+    valores_tierra = {k: v for k, v in valores_tierra.items() if k in {c.ficha.nombre for c in grupo}}
+    indice_grupo = {c.ficha.nombre: i for i, c in enumerate(grupo)}
+
+    def resolver() -> Tuple[Optional[List[int]], bool]:
+        res = _resolver(grupo, pesos, r, n, cupo_gc, con_curva=True, tierras=valores_tierra, identidad=identidad,
                         paquetes=paquetes, bloqueados=bloqueados)
-    if indices is None:
-        indices = _resolver(grupo, pesos, r, n, cupo_gc, con_curva=False, tierras=valores_tierra, identidad=identidad,
-                            paquetes=paquetes, bloqueados=bloqueados)
-        sin_curva = indices is not None
+        if res is not None:
+            return res, False
+        res = _resolver(grupo, pesos, r, n, cupo_gc, con_curva=False, tierras=valores_tierra, identidad=identidad,
+                        paquetes=paquetes, bloqueados=bloqueados)
+        return res, res is not None
+    indices, sin_curva = resolver()
+    # En el 3, los combos de dos cartas "no tempranos" se deciden como el bracket estimado de la F4:
+    # por consistencia, no por costo (decisión del usuario del 2026-11-15, `analisis-mazos.md`). Si el
+    # mazo armado tiene uno armado al turno 6 en el 25 % o más de las partidas, esos combos se
+    # bloquean y se resuelve de nuevo (hasta dos veces).
+    for _ in range(2):
+        if indices is None or r.bracket != 3:
+            break
+        nombres_sol = {grupo[i].ficha.nombre for i in indices}
+        dos = [c for c in combos_grupo if c.dos_cartas
+               and all(p in nombres_sol or p in {f.nombre for f in comandantes} for p in c.cartas)]
+        if not dos:
+            break
+        sol_hechizos = [grupo[i] for i in indices if grupo[i].ficha.nombre not in valores_tierra]
+        sol_tierras = [grupo[i] for i in indices if grupo[i].ficha.nombre in valores_tierra]
+        reparto_sol = basicas([c.ficha for c in sol_hechizos], identidad, r.tierras - len(sol_tierras))
+        prob = probabilidades(_fichas_del_mazo(comandantes, sol_hechizos, sol_tierras, reparto_sol), dos)
+        if prob.get(TURNO_TEMPRANO, 0.0) < PROBABILIDAD_COMBO_TEMPRANO:
+            break
+        for c in dos:
+            bloqueados.append([indice_grupo[p] for p in sorted({p for p in c.cartas if p in indice_grupo})])
+        paquetes = [(idx, b) for idx, b in paquetes
+                    if not any(set(idx) == set(bl) for bl in bloqueados)]
+        indices, sin_curva = resolver()
     if indices is None:
         return {"ok": False, "temas": _temas_salida(pesos),
                 "motivo": "No hay un mazo que cumpla todo con estas cartas: falta presupuesto o cartas en la colección "
@@ -542,7 +599,8 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
     hechizos = [c.ficha for c in elegidas]
     elegidas_o_tierras = {c.ficha.nombre for c in elegidas} | {c.ficha.nombre for c in no_basicas}
     reparto = basicas(hechizos, identidad, r.tierras - len(no_basicas))
-    mostrados = list(r.pisos) + [rol for rol in r.techos if rol not in r.pisos]
+    # Los techos de efecto (sin máximo de mano...) no se muestran como roles.
+    mostrados = list(r.pisos) + [rol for rol in r.techos if rol not in r.pisos and not rol.startswith("efecto:")]
     roles = {rol: sum(1 for f in hechizos + [t.ficha for t in no_basicas] if cumple(rol, f, roles_de(f))) for rol in mostrados}
     curva = [0] * 8
     for f in hechizos:
@@ -593,10 +651,13 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
                       + [f"1 {h['nombre']}" for h in lista_hechizos]
                       + [f"{t['cantidad']} {t['nombre']}" for t in lista_tierras])
     compras = [x for x in lista_hechizos + lista_tierras if not x["propia"]]
-    completos = [c for c in combos_vistos
-                 if all(x in elegidas_o_tierras or x in {f.nombre for f in comandantes} for x in c.cartas)]
-    if "remate" in roles:
-        roles["remate"] += 2 * len(completos)   # como en el modelo: un combo completo vale por dos remates
+    en_mazo = [c for c in combos_grupo
+               if all(x in elegidas_o_tierras or x in {f.nombre for f in comandantes} for x in c.cartas)]
+    completos = [c for c in en_mazo if c.relevante]
+    if "remate" in roles and completos:
+        # Tener combo vale por dos remates; las variantes de un mismo combo (Chainer + Gray Merchant con
+        # cada tercera pieza: 24 en K'rrik) no suman más (mostraba 52 remates).
+        roles["remate"] += 2
     return {
         "ok": True,
         "temas": _temas_salida(pesos),
@@ -622,6 +683,10 @@ def armar(comandantes: List[Ficha], identidad: str, candidatas: List[Candidata],
         # Los combos que quedaron completos (Commander Spellbook) y cuántos se evitaron por el bracket.
         "combos": [{"cartas": c.cartas, "produce": c.produce[:3], "enlace": c.enlace} for c in completos],
         "combos_evitados": len(bloqueados),
+        "aviso_combos": ("Commander Spellbook no respondió: no se revisaron los combos del mazo (el bracket podría "
+                         "no cumplirse)." if respondio is False else None),
+        # Para el bracket estimado de la ruta (todos los combos del mazo, no solo los que ganan); no va al JSON.
+        "_combos": en_mazo,
     }
 
 

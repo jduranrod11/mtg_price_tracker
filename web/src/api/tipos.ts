@@ -823,6 +823,7 @@ export interface MazoArmadoNuevo {
   /** Los combos completos (Commander Spellbook) y cuántos se evitaron por el bracket. */
   combos?: { cartas: string[]; produce: string[]; enlace: string | null }[]
   combos_evitados?: number
+  aviso_combos?: string | null
   entradas_cedh?: number
   /** Si EDHTop16 no respondió en un bracket 4 (se armó casual sin saberlo). */
   aviso_regimen?: string | null

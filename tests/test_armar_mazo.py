@@ -410,3 +410,44 @@ def test_ajustes_de_la_plantilla_y_efectos_que_no_se_acumulan() -> None:
     r2 = RestriccionesArmado(tierras=70, pisos={}, promedios={}, techos={"efecto:sin_maximo_mano": (1.0, 1.0)})
     mazo = armar([KRRIK], "B", vasijas + relleno, [], r2)
     assert sum(1 for h in mazo["hechizos"] if h["nombre"].startswith("Vasija")) <= 1
+
+
+def test_en_el_3_un_combo_de_dos_se_decide_por_consistencia(monkeypatch) -> None:
+    """Como el bracket estimado de la F4 (decisión del usuario: consistencia, no costo): si el mazo
+    armado tiene el combo armado al turno 6 en el 25 % o más de las partidas, se bloquea y se arma
+    de nuevo; si no, queda (Edgar: Vito + Bloodthirsty Conqueror, 8 de maná, sin tutores)."""
+    import src.analytics.armar_mazo as am
+
+    blood = _ficha("Exquisite Blood", "Enchantment", 5, "{4}{B}", "Whenever an opponent loses life, you gain that much life.", "B")
+    bond = _ficha("Sanguine Bond", "Enchantment", 5, "{3}{B}{B}", "Whenever you gain life, target opponent loses that much life.", "B")
+    tema = [Candidata(_relleno(i, mv=2), True) for i in range(40)]
+    candidatas = tema + [Candidata(blood, True), Candidata(bond, True)]
+    buscar = lambda nombres: [_combo(["Exquisite Blood", "Sanguine Bond"])]
+    r3 = RestriccionesArmado(tierras=60, pisos={"remate": 1.0}, promedios={"remate": 1.0}, bracket=3)
+    monkeypatch.setattr(am, "probabilidades", lambda fichas, combos: {4: 0.1, 6: 0.9})
+    temprano = armar([KRRIK], "B", candidatas, [], r3, buscar_combos=buscar)
+    assert not {"Exquisite Blood", "Sanguine Bond"} <= {h["nombre"] for h in temprano["hechizos"]}
+    assert temprano["combos_evitados"] == 1
+    monkeypatch.setattr(am, "probabilidades", lambda fichas, combos: {4: 0.0, 6: 0.01})
+    tarde = armar([KRRIK], "B", candidatas, [], r3, buscar_combos=buscar)
+    assert {"Exquisite Blood", "Sanguine Bond"} <= {h["nombre"] for h in tarde["hechizos"]} and tarde["combos_evitados"] == 0
+    # El combo completo vale por dos remates en la salida (piso 1 en el 3).
+    assert next(x for x in tarde["roles"] if x["rol"] == "remate")["cuenta"] >= 2
+
+
+def test_un_combo_con_el_comandante_y_el_corte_de_spellbook() -> None:
+    """En el 2, un combo de dos cartas con el comandante deja fuera la otra pieza. Y Spellbook
+    recibe a lo más 600 cartas, las tierras primero (el grupo de K'rrik pasaba y respondía 400)."""
+    pieza = _ficha("Pieza", "Creature — Horror", 2, "{1}{B}", "Black spells you cast cost less.", "B")
+    tema = [Candidata(_relleno(i, mv=2), True) for i in range(40)]
+    r2 = RestriccionesArmado(tierras=60, pisos={}, promedios={}, bracket=2)
+    mazo = armar([KRRIK], "B", tema + [Candidata(pieza, True)], [], r2,
+                 buscar_combos=lambda nombres: [_combo(["K'rrik, Son of Yawgmoth", "Pieza"])])
+    assert "Pieza" not in {h["nombre"] for h in mazo["hechizos"]} and mazo["combos_evitados"] == 1
+    vistos = []
+    muchos = [Candidata(_relleno(i, mv=2), True) for i in range(700)]
+    tierra = Candidata(_ficha("Cabal Coffers", "Land", produce="B", texto="{2}, {T}: Add {B} for each Swamp you control.",
+                              etiquetas=("mana-producer",)), True)
+    armar([KRRIK], "B", muchos, [tierra], RestriccionesArmado(tierras=36, pisos={}, promedios={}, bracket=4),
+          buscar_combos=lambda nombres: vistos.append(list(nombres)) or [])
+    assert len(vistos[0]) <= 600 and vistos[0][0] == "Cabal Coffers"

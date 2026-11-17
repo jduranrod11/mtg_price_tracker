@@ -78,3 +78,6 @@ def sin_spellbook_real(monkeypatch, tmp_path):
     monkeypatch.setattr(spellbook, "ARCHIVO_CACHE", tmp_path / "cache_spellbook.json")
     monkeypatch.setattr(spellbook, "URL", "http://127.0.0.1:9/estimate-bracket")
     monkeypatch.setattr(spellbook, "_ultimo_fallo", [float("-inf")])
+    # Más rápido que la conexión rechazada al puerto 9 (~2 s en Windows) para la ruta de armar.
+    import src.api.rutas.mazos as rutas_mazos
+    monkeypatch.setattr(rutas_mazos, "_combos_de", lambda comandantes, nombres: None)

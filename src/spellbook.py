@@ -36,7 +36,7 @@ ENLACE_COMBO = "https://commanderspellbook.com/combo/{id}/"
 RAIZ = Path(__file__).resolve().parent.parent
 ARCHIVO_CACHE = RAIZ / "cache_spellbook.json"
 SEGUNDOS_CACHE = 7 * 24 * 3600   # su base de combos crece; una semana basta
-TIMEOUT = 20                     # un mazo de 100 tardó ~1,5 s; holgura para un día lento
+TIMEOUT = 40                     # un mazo de 100 tardó ~1,5 s; las candidatas de un armado (600), ~5 s
 # Con Spellbook caído, no volver a preguntar en cada apertura del mazo (cada intento espera el timeout).
 SEGUNDOS_ENTRE_INTENTOS = 10 * 60
 MAXIMO_EN_CACHE = 200            # mazos distintos; se sacan los más viejos
@@ -133,6 +133,16 @@ def consultar(comandantes: List[Tuple[str, int]], principal: List[Tuple[str, int
         respuesta = requests.post(URL, json=cuerpo, headers=HEADERS, timeout=TIMEOUT)
         respuesta.raise_for_status()
         resumen = resumir(respuesta.json())
+    except requests.HTTPError as e:
+        # Un 4xx es del pedido (más de 600 cartas, un nombre que no conoce), no una caída: no apaga
+        # Spellbook para el análisis de los demás mazos (lo encontró `revisor-reglas`).
+        codigo = e.response.status_code if e.response is not None else 0
+        if 400 <= codigo < 500:
+            logger.error(f"Commander Spellbook rechazó el pedido ({codigo}): {(e.response.text or '')[:300]}")
+            return guardado["resumen"] if guardado else None
+        logger.warning(f"Commander Spellbook no respondió: {e}")
+        _ultimo_fallo[0] = ahora
+        return guardado["resumen"] if guardado else None
     except (requests.RequestException, ValueError, KeyError, TypeError) as e:
         logger.warning(f"Commander Spellbook no respondió: {e}")
         _ultimo_fallo[0] = ahora

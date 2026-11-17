@@ -116,8 +116,8 @@ escribe nada**: *Guardar como mazo* pasa la lista por el importador de listas pe
   preferidas, no obligatorias); las que no entran se dicen con su motivo (`fijas_fuera`: es
   tierra o de otros colores, comandante de otro mazo, no la tienes sin presupuesto, Game
   Changer sin cupo, o no cupo). Antes se descartaban sin aviso.
-* **El bracket estimado del resultado** sale con las reglas de la F4, sin combos (Spellbook
-  pide un mazo); se ve completo al guardarlo y abrirlo.
+* **El bracket estimado del resultado** sale con las reglas de la F4 y, desde el 2026-11-17,
+  con los combos del mazo (*Combos como paquetes*, abajo); antes iba sin combos.
 * **Medido**: K'rrik con la colección de Pepe, 0,6 s, 100 cartas, 63 hechizos propios,
   muchos con alta inclusión en EDHREC (Reanimate 75 %, Necropotence 64 %); Atraxa, 0,9 s, 28
   no básicas propias; Teysa con presupuesto, 5,3 s (cotiza ~300), 23 de sus 63 hechizos en la
@@ -341,7 +341,7 @@ Girl, considerar los changelings y seguir con lo pendiente.
   cuotas de tipo y tribu del arquetipo) y los techos del bracket también sin arquetipo. Un piso
   o promedio sobre el techo blando se recorta, y ningún techo queda bajo su piso. Selector de
   arquetipo en `MejorarMazo.tsx`.
-* **Decisión tomada por Claude, pendiente de confirmar con el usuario**: al *mejorar*, el
+* **Decisión confirmada por el usuario el 2026-11-17 ("Eso!")**: al *mejorar*, el
   arquetipo por defecto no es el de más mazos sino el que más se parece al mazo entre los 5 más
   jugados (`arquetipos.mas_parecido`: suma de la inclusión de sus cartas en la página de cada
   uno). Medido: con el de más mazos, Atraxa (mazo del usuario) se mejoraba como "infect" sin
@@ -350,6 +350,42 @@ Girl, considerar los changelings y seguir con lo pendiente.
   caché como vacía y no se vuelve a pedir en cada mejora.
 * **Pruebas**: unas 1610 pytest y 91 vitest el 2026-11-17.
 
+### Combos como paquetes, remates y ajustes (2026-11-17)
+
+Pedido del usuario: "todo lo pendiente" del informe de techos.
+
+* **Combos como paquetes** (*armar*): Commander Spellbook (`POST /estimate-bracket`) busca los
+  combos entre las candidatas, **hasta 600** (su límite: "no more than 600 elements"; el grupo
+  de K'rrik pasaba y respondía 400). Van las tierras primero y, si hay más, salen del grupo los
+  hechizos de menor puntaje: ninguno entra sin revisar. Cada combo es una variable binaria
+  (y <= cada pieza; el comandante ya está; piezas sin repetir y sin duplicar combos).
+* **Por bracket**: B1-B2, un combo de dos cartas no se completa. B3, se decide **por
+  consistencia**, como el bracket estimado de la F4 (decisión del usuario del 2026-11-15:
+  "consistencia, no costo"): se resuelve, se simula el mazo (`consistencia.probabilidades`, con
+  sus básicas) y si tiene un combo de dos cartas armado al turno 6 en el 25 % o más de las
+  partidas, esos combos se bloquean y se resuelve de nuevo (hasta dos veces). Desde el 3,
+  completar un combo "relevant" suma `PESO_COMBO` 1/3/8 (el régimen 4cedh usa el del 5).
+* **Si Spellbook no responde**, se arma igual y se avisa (`aviso_combos`). Un 4xx de Spellbook ya
+  no marca `_ultimo_fallo` (apagaba el análisis F4 de los demás mazos). `TIMEOUT` 40 s.
+* **La ruta** pasa los combos del mazo al bracket estimado del resultado (antes
+  `estimar_bracket(fichas, None)`). La vista lista los combos completos con su enlace y avisa
+  cuántos se evitaron.
+* **Rol "remate"** (`constructor.es_remate`): etiquetas `overrun` y `alternate-win-condition`;
+  "you win the game"; drenaje o daño de 2 o más / X a cada oponente. Un drenaje fijo de 1
+  (Zulaport) es un motor, no un remate. Pisos desde el 3: B3 (1, 2), B4 (2, 3), 4cedh y B5
+  (1, 2). Un combo completo vale por dos remates en el modelo; en la salida, tener combo suma
+  dos (no dos por variante: K'rrik mostraba 52).
+* **Ajustes**: tutores (6, 9) en el 5 (las listas cEDH juegan 9); 35 tierras en el 3 (como sus
+  listas); `PESO_GIRADA_TRES_COLORES` 0,5 (triome). **Efectos que no se acumulan** como techos
+  en todo bracket (`constructor.EFECTOS`): sin máximo de mano 1, prisa a todas tus criaturas 2,
+  no perder por la vida 1, no perder por la biblioteca 1; no se muestran como roles.
+* **Medido**: K'rrik B4 completa Chainer, Dementia Master + Gray Merchant (+ tercera pieza),
+  estimado 4. Chandler B5: Mycosynth Lattice + Hellkite Tyrant (su estrategia real) y
+  Krark-Clan Ironworks + Scrap Trawler. Edgar B3: Vito + Bloodthirsty Conqueror (no temprano por
+  consistencia), estimado 3. Ekthi B3: Blightsteel Colossus + Blade of Selves. Teysa B2:
+  ninguno. Armar tarda ~3-12 s (Spellbook ~5 s).
+* **Pruebas**: 1615 pytest y 91 vitest el 2026-11-17.
+
 ## Deuda conocida
 
 * **Arquetipos (2026-11-17)**: el ramp según el coste del comandante y la curva solo lo cubre
@@ -357,8 +393,13 @@ Girl, considerar los changelings y seguir con lo pendiente.
   propia pueden dejar el modelo sin curva. Las tierras con etiquetas de rol (Wasteland, Blast
   Zone: spot-removal) cuentan en los roles del mazo pero no en la plantilla del promedio (solo
   hechizos). Los changelings que no son criaturas (Kindred: Crib Swap) no cuentan. Elegir por
-  parecido cuesta hasta 5 páginas por mejora (en caché una semana). Confirmar con el usuario esa
-  elección por defecto.
+  parecido cuesta hasta 5 páginas por mejora (en caché una semana).
+* **Combos y remates (2026-11-17)**: cada re-armado vuelve a consultar Spellbook (la clave es el
+  grupo exacto) y las entradas de 600 cartas agrandan `cache_spellbook.json`. `MAX_COMBOS` toma
+  los primeros 60 en el orden de Spellbook. Los remates no se agregan al grupo de candidatas.
+  Thought Vessel (ramp) cae bajo el techo de "sin máximo de mano" si ya hay Reliquary Tower.
+  *Mejorar* no busca combos nuevos (solo protege los del mazo) y sus cambios pareados por rol
+  están pendientes.
 
 * **Cuotas de rol y protección (2026-11-17)**: la diferencia de fondo con las listas del
   usuario son las cuotas de rol (ramp, robo y removal genéricos) y la falta de cuota de
@@ -367,17 +408,15 @@ Girl, considerar los changelings y seguir con lo pendiente.
 * **F5**: el presupuesto del modelo usa unitarios con la entrega prorrateada (el costo que se
   muestra sí es el de los pedidos); la destrucción masiva de tierras y los turnos extra solo
   se filtran en lo que entra (una Armageddon que ya está no se obliga a salir). El puntaje no mide el poder de una carta (Karn, Oko) y el paquete de una estrategia
-  sin tema declarado se lee como "no aporta"; *mejorar* no toca tierras; los combos
-  que una candidata completaría y su efecto en el bracket no se calculan todavía; los pesos
+  sin tema declarado se lee como "no aporta"; *mejorar* no toca tierras; los pesos
   ajustables desde la app, pendientes.
-* **Poder por bracket**: no hay rol de condición de victoria ni combos como paquetes; las
-  fuentes de color de Karsten no se modelan (solo el tope de incoloras).
+* **Poder por bracket**: las fuentes de color de Karsten no se modelan (solo el tope de
+  incoloras).
 * **Techos y regímenes (2026-11-17)**: en el régimen "4cedh" la señal de juego sigue siendo la
   de EDHREC del 4, sin los staples de EDHTop16 que ya se bajaron para elegir el régimen
   (pendiente decidir si suman).
-  El techo de no básicas rige solo en *armar*. El robo cuenta los cantrips a peso 1. Pendientes del informe: ramp
-  según el valor de maná del comandante (punto 5), efectos que no se acumulan (6), cuota de
-  tutores en B5 (8), ajustes menores (9). Los videos de YouTube ya se revisaron (73 transcritos).
+  El techo de no básicas rige solo en *armar*. El robo cuenta los cantrips a peso 1. Pendiente del informe: ramp
+  según el valor de maná del comandante (punto 5). Los videos de YouTube ya se revisaron (73 transcritos).
 * **EDHREC**: un fallo de red bloquea las consultas de todos los comandantes 10 minutos
   (`_ultimo_fallo` es uno solo, como en Commander Salt). Las cartas de dos caras se cruzan
   por nombre completo o primera cara; no se ha visto todavía cómo las nombra EDHREC (ni

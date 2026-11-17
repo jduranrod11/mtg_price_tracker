@@ -267,3 +267,20 @@ def test_la_plantilla_dice_por_que_no_compara_con_el_comandante() -> None:
     pocos = plantilla(_propio(), salt, {"elegible": False, "bracket": 2, "mazos": 30}, "Atraxa, Praetors' Voice", {})
     assert "no respondió" in no_respondio["detalle"]
     assert "pocos mazos de Atraxa, Praetors' Voice en bracket 2" in pocos["detalle"]
+
+
+def test_un_4xx_de_spellbook_no_lo_apaga_para_los_demas(monkeypatch, tmp_path) -> None:
+    """Un pedido de más de 600 cartas responde 400 (es del pedido, no una caída): no marca el fallo."""
+    from src import spellbook
+
+    class _R400:
+        status_code = 400
+        text = '{"main":["Ensure this field has no more than 600 elements."]}'
+
+        def raise_for_status(self) -> None:
+            raise spellbook.requests.HTTPError("400", response=self)
+    monkeypatch.setattr(spellbook, "ARCHIVO_CACHE", tmp_path / "cache_spellbook.json")
+    monkeypatch.setattr(spellbook, "_ultimo_fallo", [float("-inf")])
+    monkeypatch.setattr(spellbook.requests, "post", lambda url, json, headers, timeout: _R400())
+    assert spellbook.consultar([("K'rrik, Son of Yawgmoth", 1)], [("Sol Ring", 1)], ahora=1000.0) is None
+    assert spellbook._ultimo_fallo[0] == float("-inf")

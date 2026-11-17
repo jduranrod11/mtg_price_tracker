@@ -38,6 +38,8 @@ desacuerdo entre fuentes es parte del valor: los brackets son una conversación.
   de la versión (`VERSIONES`, `VIGENTE = 2026-02-09`), con las razones también desde los datos:
   una versión nueva cambia el estimado sin tocar el código (hay prueba). El 1 y el 5 los
   distingue la intención (`por_intencion`): no se eligen; la nota dice si la lista cumple el 1.
+* **Armar también usa esta consistencia** (2026-11-17, `constructor.md`): en el bracket 3 el
+  constructor simula el mazo y bloquea los combos de dos cartas tempranos (25 % al turno 6).
 * **Combos tempranos = consistencia, no costo** (pedido del usuario, 2026-11-15): un combo de
   dos cartas barato que el mazo no puede buscar no lo hace 4; la redundancia sí. Los combos
   son tempranos si **en el 25% o más de las partidas hay uno armado y lanzable al turno 6**

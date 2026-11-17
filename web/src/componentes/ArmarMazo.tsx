@@ -179,6 +179,9 @@ function Resultado({ mazo, alPedir, presupuesto, alElegirArquetipo }: {
     } catch { /* sin portapapeles: el texto sigue en "Guardar" */ }
   }
   const avisos = [
+    mazo.aviso_combos,
+    (mazo.combos_evitados ?? 0) > 0
+      && `Se evitaron ${mazo.combos_evitados} combo(s) que el bracket ${mazo.bracket_objetivo} no admite (de dos cartas, o tempranos en el 3).`,
     mazo.aviso_arquetipo,
     mazo.juego?.aviso,
     mazo.regimen === 'cedh' && `Bracket 4 casi cEDH: ${comandante} tiene ${mazo.entradas_cedh ?? 0} entradas en torneos de EDHTop16, así que se arma como sus listas: ${cuentaTierras} tierras, más tutores y curva más baja.`,
