@@ -27,6 +27,7 @@ from src.db.modelos_catalogo import (
     EtiquetaOracle,
     Impresion,
 )
+from src.utils.parsers import normalizar_edicion
 
 VARIABLE_URL_CATALOGO = "MTG_CATALOGO_URL"
 # Junto a la base principal de cada checkout. En un worktree se crea uno propio:
@@ -379,3 +380,33 @@ def candidatas_de(session: Session, identidad: str) -> List[CartaOracle]:
             if c.layout not in LAYOUTS_NO_CARTA and "Land" not in (c.tipo or "").split("//")[0]
             and set(c.identidad_color or "") <= permitidos]
 
+
+
+def impresiones_para_edicion(session: Session, nombre: str, edicion: Optional[str]) -> Tuple[List[Impresion], int]:
+    """Las impresiones de una carta con las que calzan con la edición que publicó una tienda
+    primero (`compras.md`): (impresiones, cuántas calzan). Las tiendas publican el código ("NEO",
+    como el catálogo pero en mayúsculas) o el nombre del set ("Kamigawa: Neon Dynasty Promos"),
+    que se compara normalizado. Las que calzan, la inglesa y la de número más bajo primero (la
+    normal antes que sus variantes); el resto, como `impresiones_de` (la más reciente primero)."""
+    todas = [i for i in impresiones_de(session, nombre)]
+    if not todas and " // " in nombre:
+        todas = impresiones_de(session, nombre.split(" // ")[0])
+    objetivo = (edicion or "").strip()
+    normal = normalizar_edicion(objetivo)
+
+    def calza(i: Impresion) -> bool:
+        return bool(objetivo) and (i.set_code == objetivo.lower() or (bool(normal) and normalizar_edicion(i.set_nombre) == normal))
+
+    calzan = [i for i in todas if calza(i)]
+    resto = [i for i in todas if not calza(i)]
+    # Dentro del set, la de número más bajo primero: la impresión normal va antes que sus
+    # variantes (showcase, sin borde, phyrexiana), que se numeran después del tamaño del set.
+    # Medido con Cloudsteel Kirin en NEO: la normal es la #8, y la #364 y la #435 son variantes.
+    calzan.sort(key=lambda i: (i.idioma != "en", _numero_de_coleccion(i.numero)))
+    return calzan + resto, len(calzan)
+
+
+def _numero_de_coleccion(numero: str) -> Tuple[int, str]:
+    """`"8"` → (8, ""), `"8p"` → (8, "p"), `"250★"` → (250, "★"): para ordenar como número."""
+    cifras = re.match(r"\d+", numero or "")
+    return (int(cifras.group()) if cifras else 10**9, (numero or "")[cifras.end():] if cifras else (numero or ""))

@@ -1,15 +1,17 @@
 // El detalle de una carta: cómo se arma su Dólar Efectivo y todas sus ofertas,
 // también las que no pueden ganar (con el motivo), con el «No es esta» para
-// rechazar a mano la que no corresponde (Reglas #4).
+// rechazar a mano la que no corresponde (Reglas #4) y el «La compré» que registra
+// la compra y suma la carta a la colección de quien la compró (`compras.md`).
 
 import clsx from 'clsx'
-import { Ban, ExternalLink } from 'lucide-react'
-import { useState } from 'react'
+import { Ban, ExternalLink, ShoppingBag } from 'lucide-react'
+import { Fragment, useState } from 'react'
 
 import { urlImagen } from '../api/cliente'
 import { useOfertas, useRechazarOferta } from '../api/consultas'
 import type { CartaCarrito, Oferta, OfertasCarta } from '../api/tipos'
 import { clp, entero, tiendaCorta, usd } from '../lib/formato'
+import { FormularioCompra } from './FormularioCompra'
 import { ETIQUETA_EVALUACION, Impresion, TONO_EVALUACION } from './TablaCarrito'
 import { Boton, Cargando, EnlaceBoton, Insignia, PanelLateral } from './ui/base'
 
@@ -50,14 +52,17 @@ function Desglose({ carta, canasta }: { carta: CartaCarrito; canasta: number }) 
   )
 }
 
-function FilaOferta({ oferta, carta, ganadora, rechazable }: {
-  oferta: Oferta; carta: string; ganadora: boolean; rechazable: boolean
+function FilaOferta({ oferta, carta, ganadora, rechazable, comprable, canasta }: {
+  oferta: Oferta; carta: string; ganadora: boolean; rechazable: boolean; comprable: boolean; canasta: number
 }) {
   const rechazar = useRechazarOferta()
   const [confirmar, setConfirmar] = useState(false)
+  const [comprando, setComprando] = useState(false)
 
   return (
-    <tr className={clsx('border-b border-borde/70 last:border-0', !oferta.elegible && 'text-tenue')}>
+    <Fragment>
+    <tr className={clsx('border-b border-borde/70 last:border-0', !oferta.elegible && 'text-tenue',
+                        comprando && 'border-b-0 bg-superficie-2/50')}>
       <td className="py-2 pr-2 [overflow-wrap:anywhere]">
         <p className="flex items-center gap-1.5">
           {tiendaCorta(oferta.pedido)}
@@ -85,6 +90,16 @@ function FilaOferta({ oferta, carta, ganadora, rechazable }: {
               <ExternalLink className="size-4" />
             </a>
           )}
+          {comprable && (
+            <button
+              type="button" title="La compré: registrar la compra y sumarla a la colección"
+              aria-expanded={comprando} onClick={() => setComprando((c) => !c)}
+              className={clsx('rounded-md p-1.5 hover:bg-bueno-suave hover:text-bueno',
+                              comprando ? 'bg-bueno-suave text-bueno' : 'text-suave')}
+            >
+              <ShoppingBag className="size-4" />
+            </button>
+          )}
           {rechazable && oferta.elegible && !confirmar && (
             <button
               type="button" title="No es esta carta: sacarla del ranking"
@@ -110,6 +125,14 @@ function FilaOferta({ oferta, carta, ganadora, rechazable }: {
         </div>
       </td>
     </tr>
+    {comprando && (
+      <tr className="border-b border-borde/70 bg-superficie-2/50 last:border-0">
+        <td colSpan={4} className="px-2 pb-3">
+          <FormularioCompra oferta={oferta} carta={carta} canasta={canasta} alCerrar={() => setComprando(false)} />
+        </td>
+      </tr>
+    )}
+    </Fragment>
   )
 }
 
@@ -118,13 +141,16 @@ export function DetalleCarta({ carta, canasta, alCerrar }: {
 }) {
   const { data, isLoading } = useOfertas(carta?.carta ?? null, canasta)
   if (!carta) return null
-  return <FichaCarta carta={carta} canasta={canasta} datos={data} cargando={isLoading} alCerrar={alCerrar} rechazable />
+  return (
+    <FichaCarta carta={carta} canasta={canasta} datos={data} cargando={isLoading} alCerrar={alCerrar} rechazable comprable />
+  )
 }
 
-/** El panel en sí, con las ofertas ya en la mano: lo comparten la app y la foto del móvil. */
-export function FichaCarta({ carta, canasta, datos: data, cargando: isLoading, alCerrar, rechazable }: {
+/** El panel en sí, con las ofertas ya en la mano: lo comparten la app y la foto del móvil (que es de
+ * solo lectura: sin «No es esta» ni «La compré»). */
+export function FichaCarta({ carta, canasta, datos: data, cargando: isLoading, alCerrar, rechazable, comprable = false }: {
   carta: CartaCarrito; canasta: number; datos: OfertasCarta | undefined; cargando: boolean
-  alCerrar: () => void; rechazable: boolean
+  alCerrar: () => void; rechazable: boolean; comprable?: boolean
 }) {
 
   const locales = data?.ofertas.filter((o) => !o.es_benchmark) ?? []
@@ -193,7 +219,7 @@ export function FichaCarta({ carta, canasta, datos: data, cargando: isLoading, a
             {locales.map((o, i) => (
               <FilaOferta
                 key={`${o.pedido}-${o.url}-${i}`} oferta={o} carta={carta.carta}
-                ganadora={esGanadora(o)} rechazable={rechazable}
+                ganadora={esGanadora(o)} rechazable={rechazable} comprable={comprable} canasta={canasta}
               />
             ))}
           </tbody>

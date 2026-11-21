@@ -4,16 +4,18 @@
 // colección. Volver a importar la misma lista la reemplaza entera.
 
 import { FileUp, Info, Library, Plus, Search, Trash2, X } from 'lucide-react'
-import { useDeferredValue, useMemo, useState } from 'react'
+import { type ReactNode, useDeferredValue, useMemo, useState } from 'react'
 
 import {
   type PedidoImportacion, useAgregarCarta, useBorrarLista, useBuscarCartas, useColeccion, useImpresiones, useImportarColeccion,
-  useQuitarSuelta,
+  usePersonas, useQuitarSuelta,
 } from '../api/consultas'
 import type { CopiaColeccion, ListaColeccion, ResultadoImportacion } from '../api/tipos'
 import { Carpeta } from '../componentes/Carpeta'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { clp, entero, hace, usd } from '../lib/formato'
+import { usePersonaActiva } from '../lib/persona'
+import { VistaCompras } from './Compras'
 import { Kpi } from './Comprar'
 
 const ACABADOS: Record<string, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' }
@@ -386,8 +388,35 @@ function TablaCopias({ copias }: { copias: CopiaColeccion[] }) {
   )
 }
 
+type Seccion = 'coleccion' | 'compras'
+
+/** La sección elegida se recuerda en el navegador, como la vista de la carpeta. */
+function seccionGuardada(): Seccion {
+  try { return localStorage.getItem('coleccion.seccion') === 'compras' ? 'compras' : 'coleccion' } catch { return 'coleccion' }
+}
+
 export function Coleccion() {
-  const [dueno, setDueno] = useState<string | null>(null)
+  const [seccion, setSeccion] = useState<Seccion>(seccionGuardada)
+  const cambiarSeccion = (s: Seccion) => {
+    setSeccion(s)
+    try { localStorage.setItem('coleccion.seccion', s) } catch { /* sin almacenamiento: no se recuerda */ }
+  }
+  const selector = (
+    <Segmentado etiqueta="Sección" valor={seccion} alCambiar={cambiarSeccion}
+                opciones={[{ valor: 'coleccion', etiqueta: 'Colección' }, { valor: 'compras', etiqueta: 'Compras' }]} />
+  )
+  if (seccion === 'compras') {
+    return <div className="space-y-5">{selector}<VistaCompras /></div>
+  }
+  return <ColeccionDe selector={selector} />
+}
+
+function ColeccionDe({ selector }: { selector: ReactNode }) {
+  const [elegido, setDueno] = useState<string | null>(null)
+  const { data: personas } = usePersonas()
+  // Sin elegir, la de «quién soy» (la barra): cada uno abre su colección.
+  const activa = usePersonaActiva(personas?.personas.map((p) => p.nombre))
+  const dueno = elegido ?? activa
   const { data, isLoading, error } = useColeccion(dueno)
 
   if (isLoading) return <Cargando texto="Cargando la colección…" />
@@ -398,6 +427,7 @@ export function Coleccion() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
+        {selector}
         <Segmentado etiqueta="De quién" valor={data.dueno} alCambiar={setDueno}
                     opciones={data.duenos.map((d) => ({ valor: d, etiqueta: d }))} />
       </div>

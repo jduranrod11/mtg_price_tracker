@@ -48,6 +48,12 @@ también las necesitaba. El modelo separa tres cosas:
   una copia importada que no sea proxy (`dim_copia`). Lo importado de ManaBox apaga solo lo que
   sus mazos piden; quitarle a mano la marca a una carta que trae su colección importada da error
   (se quita volviendo a importar la lista sin ella).
+* **«La compré» también la apaga** (2026-11-21, `compras.md`): con impresión del catálogo suma
+  una copia a la lista manual «Compras» (con el nombre de la wishlist, para que `quien_la_tiene`
+  calce); sin catálogo (tokens) deja la marca de `dim_coleccion`. Anular la compra quita lo que
+  sumó, y la carta vuelve a buscarse si alguien la necesita. `impresiones_para_edicion`
+  (`src/db/catalogo.py`) ordena las impresiones de una carta con las de la edición de la oferta
+  primero.
 * **Una carta está pendiente para una persona** si está en algún mazo encendido suyo y no la
   tiene. **Se busca** (`se_busca`) si su interruptor está encendido y está pendiente
   para alguien; una carta sin mazos (suelta) o un token depende solo de su interruptor, y una

@@ -37,6 +37,10 @@ import type {
   SetsSondeados,
   Tienda,
   Whatsapp,
+  Compra,
+  ImpresionesOferta,
+  Persona,
+  ResumenCompras,
 } from './tipos'
 
 export const claves = {
@@ -604,5 +608,83 @@ export interface PedidoMejora {
 export function useMejorarMazo(id: number) {
   return useMutation({
     mutationFn: (pedido: PedidoMejora) => api.post<MejoraMazo>(`/api/mazos/${id}/mejorar`, pedido),
+  })
+}
+
+// --- Personas y compras («La compré», `compras.md`) ---
+
+export function usePersonas() {
+  return useQuery({
+    queryKey: ['personas'],
+    queryFn: () => api.get<{ personas: Persona[] }>('/api/personas'),
+    staleTime: 60_000,
+  })
+}
+
+export function useCrearPersona() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (pedido: { nombre: string; correo?: string | null }) => api.post<Persona>('/api/personas', pedido),
+    onSuccess: () => {
+      cliente.invalidateQueries({ queryKey: ['personas'] })
+      cliente.invalidateQueries({ queryKey: ['coleccion'] })
+    },
+  })
+}
+
+export function useImpresionesOferta(carta: string, edicion: string | null, habilitado: boolean) {
+  return useQuery({
+    queryKey: ['impresiones-oferta', carta, edicion],
+    queryFn: () => api.get<ImpresionesOferta>(`/api/compras/impresiones${construirConsulta({ carta, edicion })}`),
+    enabled: habilitado,
+    staleTime: 5 * 60_000,
+  })
+}
+
+export interface PedidoCompra {
+  persona: string
+  carta: string
+  tienda: string
+  url: string | null
+  edicion: string | null
+  idioma: string
+  estado: string
+  acabado: string
+  precio: number
+  canasta: number
+  cantidad: number
+  pagado: number | null
+  scryfall_id: string | null
+}
+
+function useInvalidarCompras() {
+  const cliente = useQueryClient()
+  return () => {
+    for (const clave of ['compras', 'coleccion', 'carrito', 'ofertas', 'optimizador', 'mazos', 'mazo']) {
+      cliente.invalidateQueries({ queryKey: [clave] })
+    }
+  }
+}
+
+export function useRegistrarCompra() {
+  const invalidar = useInvalidarCompras()
+  return useMutation({
+    mutationFn: (pedido: PedidoCompra) => api.post<Compra>('/api/compras', pedido),
+    onSuccess: invalidar,
+  })
+}
+
+export function useAnularCompra() {
+  const invalidar = useInvalidarCompras()
+  return useMutation({
+    mutationFn: (id: number) => api.post<Compra>(`/api/compras/${id}/anular`, {}),
+    onSuccess: invalidar,
+  })
+}
+
+export function useCompras(persona: string | null) {
+  return useQuery({
+    queryKey: ['compras', persona],
+    queryFn: () => api.get<ResumenCompras>(`/api/compras${construirConsulta({ persona })}`),
   })
 }

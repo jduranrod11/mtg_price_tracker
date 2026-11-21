@@ -896,6 +896,8 @@ def calcular_benchmark_dolar_efectivo(
     df_benchmark = _emparejar_benchmark(df_local_min, df_ck)
 
     df_benchmark['CK_USD'] = df_benchmark['Precio_CK_CLP'] / tasa_ref
+    # La misma cuenta que `dolar_efectivo_de` (una compra suelta), vectorizada: si cambia una,
+    # cambia la otra.
     df_benchmark['Dolar_Efectivo'] = np.where(
         (df_benchmark['CK_USD'] > 0) & df_benchmark['CK_USD'].notna(),
         df_benchmark['Precio_Total_CLP'] / df_benchmark['CK_USD'],
@@ -1092,3 +1094,74 @@ def top_oportunidades(df_benchmark: pd.DataFrame, n: int = 5) -> pd.DataFrame:
 
     validas = df_benchmark[df_benchmark['CK_USD'].notna() & (df_benchmark['CK_USD'] > 0)]
     return validas.sort_values('Dolar_Efectivo', ascending=True).head(n)
+
+
+def dolar_efectivo_de(costo_clp: Optional[float], ck_usd: Optional[float]) -> Optional[float]:
+    """Cuántos pesos se pagan por cada dólar de valor de mercado: la misma cuenta de
+    `calcular_benchmark_dolar_efectivo`, para un costo suelto (una compra registrada, o la suma de
+    varias). Sin referencia válida, None."""
+    if costo_clp is None or ck_usd is None or pd.isna(costo_clp) or pd.isna(ck_usd) or ck_usd <= 0:
+        return None
+    return float(costo_clp) / float(ck_usd)
+
+
+def _igual(serie: pd.Series, valor: object) -> pd.Series:
+    """Igualdad que toma NaN, None y "" como lo mismo (una oferta sin edición o sin enlace)."""
+    if valor is None or (isinstance(valor, float) and pd.isna(valor)) or valor == "":
+        return serie.isna() | (serie.astype(str) == "")
+    return serie.astype(str) == str(valor)
+
+
+def medir_oferta(
+    df: pd.DataFrame,
+    carta: str,
+    tienda: str,
+    url: Optional[str],
+    edicion: Optional[str],
+    idioma: Optional[str],
+    estado: Optional[str],
+    acabado: Optional[str],
+    precio: float,
+    tasa_ref: float,
+    canasta: int = CANASTA_CARTAS,
+) -> Optional[dict]:
+    """El Dólar Efectivo de **una oferta** del snapshot, la que se compró (`compras.md`).
+
+    Es la misma medición que el ranking (costo real con `calcular_precio_total` y la referencia
+    de Card Kingdom del mismo acabado y estado con `_emparejar_benchmark`), aplicada a la oferta
+    elegida y no a la ganadora: quien compra puede elegir otra impresión, otro idioma u otra
+    tienda. La oferta se reconoce por tienda, enlace, impresión y precio publicado (redondeado);
+    si ya no está en el snapshot, None. Las de Card Kingdom no se compran acá (Reglas #7).
+    """
+    ofertas = df[df['Carta'] == carta]
+    if ofertas.empty:
+        return None
+    es_ck = ofertas['Tienda'].str.contains('cardkingdom', case=False)
+    locales = ofertas[~es_ck]
+    mascara = (
+        (locales['Tienda'] == tienda)
+        & _igual(locales['URL_Oferta'], url)
+        & _igual(locales['Edicion'], edicion)
+        & _igual(locales['Idioma'], idioma)
+        & _igual(locales['Estado'], estado)
+        & _igual(locales['Acabado'], acabado)
+        & (locales['Precio_CLP'].round() == round(precio))
+    )
+    if not mascara.any():
+        return None
+    con_total = calcular_precio_total(locales.copy(), canasta=canasta)
+    fila = con_total.loc[[mascara[mascara].index[0]]]
+    medida = _emparejar_benchmark(fila, solo_elegibles(ofertas[es_ck]).copy()).iloc[0]
+    precio_ck = medida['Precio_CK_CLP']
+    ck_usd = float(precio_ck) / tasa_ref if pd.notna(precio_ck) and tasa_ref else None
+    costo = float(medida['Precio_Total_CLP'])
+    return {
+        "tienda": tienda,
+        "pedido": str(unidad_de_pedido(fila).iloc[0]),
+        "precio": float(medida['Precio_CLP']),
+        "costo_real": costo,
+        "precio_ck_clp": float(precio_ck) if pd.notna(precio_ck) else None,
+        "ck_usd": ck_usd,
+        "dolar_efectivo": dolar_efectivo_de(costo, ck_usd),
+        "comparabilidad": str(medida['Comparabilidad']),
+    }

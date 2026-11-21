@@ -26,6 +26,13 @@ function resultado(guardado: boolean): ResultadoImportacion {
   }
 }
 
+/** Las personas (`/api/personas`, para «quién soy»): el resto lo contesta `fetch`. */
+function conPersonas(fetch: (url: string, opciones?: RequestInit) => Promise<Response>) {
+  return async (url: string, opciones?: RequestInit) => url.includes('/api/personas')
+    ? new Response(JSON.stringify({ personas: [{ nombre: 'Pepe', correo: null }, { nombre: 'Mari', correo: null }] }), { status: 200 })
+    : fetch(url, opciones)
+}
+
 function servidor() {
   const fetchFalso = vi.fn(async (url: string, opciones?: RequestInit) => {
     const responder = (cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status: 200 })
@@ -38,7 +45,7 @@ function servidor() {
     }
     return responder(datos())
   })
-  vi.stubGlobal('fetch', fetchFalso)
+  vi.stubGlobal('fetch', conPersonas(fetchFalso))
   return fetchFalso
 }
 
@@ -118,7 +125,7 @@ describe('Colección', () => {
       if (url.includes('/impresiones')) return responder({ impresiones })
       return responder(datos())
     })
-    vi.stubGlobal('fetch', fetchFalso)
+    vi.stubGlobal('fetch', conPersonas(fetchFalso))
     renderizar(<Coleccion />)
     await screen.findByText('La colección de Pepe está vacía')
 
@@ -142,7 +149,7 @@ describe('Colección', () => {
     const tomb = { ...DAMN, id: 9, dueno: 'Pepe', origen: 'mazo', lista: '', carta_nombre: 'Ancient Tomb', set_code: 'uma',
                    set_nombre: 'Ultimate Masters', numero: '236', acabado: 'nonfoil', origen_precio: 'nombre' as const,
                    valor_clp: 111992, mazos: ['jin irl', "k'rrik irl", 'zhulodok irl'] }
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(datos({ copias: [tomb] })), { status: 200 })))
+    vi.stubGlobal('fetch', conPersonas(vi.fn(async () => new Response(JSON.stringify(datos({ copias: [tomb] })), { status: 200 }))))
     renderizar(<Coleccion />)
     const valor = await screen.findByText('≈ $111.992')
     expect(valor).toHaveAttribute('title', expect.stringContaining('más barata con ese nombre'))
@@ -153,7 +160,7 @@ describe('Colección', () => {
     // Ancient Tomb UMA #236 en tres de los mazos reales del usuario: es la misma carta.
     const tomb = { ...DAMN, id: 9, dueno: 'Pepe', origen: 'mazo', lista: '', carta_nombre: 'Ancient Tomb', set_code: 'uma',
                    set_nombre: 'Ultimate Masters', numero: '236', acabado: 'nonfoil', mazos: ['jin irl', "k'rrik irl", 'zhulodok irl'] }
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(datos({ copias: [tomb] })), { status: 200 })))
+    vi.stubGlobal('fetch', conPersonas(vi.fn(async () => new Response(JSON.stringify(datos({ copias: [tomb] })), { status: 200 }))))
     renderizar(<Coleccion />)
     fireEvent.click(await screen.findByRole('radio', { name: 'Tabla' }))
     const donde = await screen.findByText('se mueve entre 3 mazos')

@@ -38,6 +38,9 @@ paths:
   marcado a mano) y `dim_copia` (sus copias: de ManaBox, de un mazo armado o sueltas), ver `catalogo.md`,
   `dim_tasa_cambio` (historial de la tasa CLP/USD por fecha de vigencia),
   `dim_tienda_entrega` (cómo llega la carta y cuánto cuesta, una fila por modalidad),
+  `dim_persona` (quiénes usan el sistema: nombre y correo opcional; las columnas `dueno` de las
+  demás tablas **siguen siendo texto**, porque una FK obligaba a reconstruir `dim_wishlist` y
+  `dim_mazo`, que tienen FK apuntándoles; ver `compras.md`),
   `dim_token_impresion` (qué impresiones son el token buscado), `dim_oferta_excluida`
   (ofertas rechazadas a mano) y `dim_oferta_impresion` (si una publicación es la impresión
   pedida en la búsqueda puntual). Las dos últimas deciden **qué oferta puede ganar**, no qué se
@@ -46,6 +49,9 @@ paths:
   primeras sacaron del código al diccionario `CARTAS_TARGET` y a la constante
   `TASA_USD_CLP_REFERENCIA`; la tercera sacó de `dim_tiendas` cuatro columnas que no alcanzaban
   para describir la entrega.
+* `fact_compra` (2026-11-21) es un **hecho fuera de la estrella**: las compras registradas con
+  «La compré», con lo que valía todo ese día. Es historia: no se edita ni se borra, se anula
+  (`anulada_utc`). Ver `compras.md`.
 * Tablas de **operación**: `dim_ejecucion` (una fila por corrida, con su tasa y su estado),
   `fact_corrida_tienda` (cómo le fue a cada tienda en cada corrida) y `fact_busqueda` (el
   historial de búsquedas puntuales, fuera de la estrella: no alimenta el ranking). La segunda es la que

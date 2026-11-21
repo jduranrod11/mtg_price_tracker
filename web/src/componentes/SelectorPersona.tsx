@@ -1,0 +1,100 @@
+// «Quién soy», en la barra: la persona a la que van por defecto «La compré» y la colección
+// (`compras.md`). Deja agregar una persona nueva (nombre y, si se quiere, el correo con que
+// entrará cuando la app tenga cuentas).
+
+import clsx from 'clsx'
+import { Check, ChevronDown, UserRound, UserRoundPlus } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+
+import { useCrearPersona, usePersonas } from '../api/consultas'
+import { elegirPersona, usePersonaActiva } from '../lib/persona'
+import { Boton } from './ui/base'
+
+export function SelectorPersona() {
+  const { data } = usePersonas()
+  const nombres = data?.personas.map((p) => p.nombre)
+  const activa = usePersonaActiva(nombres)
+  const [abierto, setAbierto] = useState(false)
+  const [nombre, setNombre] = useState('')
+  const [correo, setCorreo] = useState('')
+  const crear = useCrearPersona()
+  const caja = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!abierto) return
+    const cerrar = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !caja.current?.contains(e.target as Node)) setAbierto(false)
+    }
+    document.addEventListener('mousedown', cerrar)
+    document.addEventListener('keydown', cerrar)
+    return () => {
+      document.removeEventListener('mousedown', cerrar)
+      document.removeEventListener('keydown', cerrar)
+    }
+  }, [abierto])
+
+  if (!activa) return null
+  const agregar = () =>
+    crear.mutate({ nombre: nombre.trim(), correo: correo.trim() || null }, {
+      onSuccess: (p) => {
+        elegirPersona(p.nombre)
+        setNombre('')
+        setCorreo('')
+        setAbierto(false)
+      },
+    })
+
+  return (
+    <div ref={caja} className="relative shrink-0">
+      <button
+        type="button" onClick={() => setAbierto((a) => !a)} aria-expanded={abierto} aria-haspopup="menu"
+        title="Quién está usando la app: a esta persona van tus compras"
+        className="flex h-8 items-center gap-1.5 rounded-lg border border-borde px-2.5 text-sm hover:bg-superficie-2"
+      >
+        <UserRound className="size-4 text-suave" />
+        {/* En el teléfono, solo el ícono: la barra se queda para la navegación. */}
+        <span className="sr-only sm:not-sr-only sm:max-w-[9rem] sm:truncate">{activa}</span>
+        <ChevronDown className="hidden size-3.5 text-tenue sm:block" />
+      </button>
+      {abierto && (
+        <div role="menu" className="absolute right-0 z-30 mt-1 w-64 rounded-xl border border-borde bg-superficie p-2 shadow-lg">
+          <p className="px-2 pb-1 text-xs text-tenue">Quién soy</p>
+          {data?.personas.map((p) => (
+            <button
+              key={p.nombre} type="button" role="menuitemradio" aria-checked={p.nombre === activa}
+              onClick={() => { elegirPersona(p.nombre); setAbierto(false) }}
+              className={clsx('flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-superficie-2',
+                p.nombre === activa && 'font-medium')}
+            >
+              <span className="truncate">
+                {p.nombre}
+                {p.correo && <span className="ml-1.5 text-xs text-tenue">{p.correo}</span>}
+              </span>
+              {p.nombre === activa && <Check className="size-4 shrink-0 text-acento" />}
+            </button>
+          ))}
+          <form
+            className="mt-2 space-y-1.5 border-t border-borde px-1 pt-2"
+            onSubmit={(e) => { e.preventDefault(); if (nombre.trim()) agregar() }}
+          >
+            <p className="flex items-center gap-1.5 px-1 text-xs text-tenue"><UserRoundPlus className="size-3.5" /> Agregar persona</p>
+            <input
+              value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre" aria-label="Nombre"
+              maxLength={40} className="h-8 w-full rounded-md border border-borde bg-fondo px-2 text-sm"
+            />
+            <input
+              value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="Correo (opcional, para su cuenta)"
+              aria-label="Correo" type="email" maxLength={120}
+              className="h-8 w-full rounded-md border border-borde bg-fondo px-2 text-sm"
+            />
+            {crear.error && <p className="px-1 text-xs text-malo">{crear.error.message}</p>}
+            <Boton tamano="sm" variante="primario" className="w-full" cargando={crear.isPending}
+                   disabled={!nombre.trim()} onClick={() => nombre.trim() && agregar()}>
+              Agregar
+            </Boton>
+          </form>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -57,7 +57,7 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 |---|---|
 | `main.py`, `src/pipeline.py` | Punto de entrada y orquestación de la corrida |
 | `src/extractors/` | `base.py`, `factory.py` y un extractor por tecnología de tienda |
-| `src/analytics/` | Lógica de negocio: `dolar_efectivo.py` (fuente única), `historico`, `salud`, `optimizador`, `whatsapp` |
+| `src/analytics/` | Lógica de negocio: `dolar_efectivo.py` (fuente única), `historico`, `salud`, `optimizador`, `whatsapp`, `compras` |
 | `src/db/` | `models.py`, `session.py` y un helper por tabla: toda escritura de configuración pasa por aquí |
 | `src/api/`, `web/` | App web: FastAPI (`rutas/` por área) y front React (`src/paginas/`, `src/componentes/`) |
 | `src/movil.py`, `web/movil/`, `web/src/movil/` | Foto y PWA de solo lectura para el móvil |
@@ -90,8 +90,8 @@ regla**: ahí está por qué las cosas son como son, y casi todo está medido.
 | `movil.md` | *Foto para el móvil* |
 | `whatsapp.md` | *Ofertas de WhatsApp* |
 | `catalogo.md`, `coleccion-mazos.md`, `analisis-mazos.md`, `constructor.md` | *Catálogo de cartas*, *Identidad de un token*, *Importar un mazo entero*; el **plan** de colección, mazos y constructor de Commander (F1-F6); el análisis y bracket de un mazo (F4); el constructor: mejorar y armar (F5) |
-| `busqueda.md` | *Buscar una sola carta* |
-| `sondeo.md` | *Sondear un set entero* |
+| `busqueda.md`, `sondeo.md` | *Buscar una sola carta*; *Sondear un set entero* |
+| `compras.md` | «La compré»: compras registradas, personas, destino en la colección y estadísticas |
 | `bot-telegram.md` | *Bot de Telegram* |
 | `base-de-datos.md` | *Base de datos y migraciones*, respaldo y revisión de índices |
 | `stack.md` | *Stack Tecnológico* completo: por qué está cada dependencia |
@@ -166,7 +166,7 @@ Esta es la numeración que cita el código. Son resúmenes: el detalle está en 
 Detalle en `base-de-datos.md`. **Alembic es el dueño del esquema**: todo cambio va en una migración.
 `ejecucion_id` (`YYYYMMDD_HHMMSS`) no cambia de formato: su orden lexicográfico es el cronológico.
 Fechas en UTC con zona explícita; precios en CLP reales, según la unidad que declara cada API. Una
-carta comprada va a la colección de su dueño (`dim_coleccion`), nunca se borra (`catalogo.md`).
+carta comprada va a la colección de su dueño (marca o copia) y la compra se anula, no se borra (`compras.md`).
 
 ## Pruebas
 * `uv run pytest -q` no toca la red: los extractores se prueban por sus funciones puras

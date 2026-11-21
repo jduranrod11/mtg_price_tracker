@@ -320,6 +320,10 @@ CSV; el archivo al PC; importar.
   (`/impresiones`) → acabado que exista en esa impresión (el servidor también lo valida),
   idioma, estado, cantidad; entra a la lista «Sueltas» (`agregar_copia`, `origen="manual"`)
   y repetirla suma. El idioma va aparte de la impresión, como en ManaBox.
+* **La lista «Compras»** (2026-11-21): la otra lista manual, la que llena «La compré» desde el
+  panel de una carta (`compras.md`). Suma como «Sueltas» y se puede sacar desde *Colección*,
+  pero **anular la compra es lo que quita lo que ella sumó**; borrar la lista a mano deja el
+  historial sin anular (deuda de `compras.md`). *Colección* parte en la persona de «quién soy».
 * **Las impresiones solo digitales no entran al catálogo** (`digital` de Scryfall: Arena,
   MTGO) y una carga las borra si quedaron de antes: la carta suelta ofrecía Damn de *Arena
   Anthology 2* y *Magic Online Promos*, y "la más reciente" de `resolver_impresion` podía

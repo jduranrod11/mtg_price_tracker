@@ -199,6 +199,14 @@ paths:
      consulta y ~0,3 s la serie; la API cachea ambas hasta que la base cambie
      (`src/api/cache.py`, ver *App web*).
 
+   **Dos puntos de entrada más de la fuente única** (2026-11-21, para «La compré», `compras.md`):
+   * `medir_oferta` mide **una oferta concreta** del snapshot: reutiliza `calcular_precio_total`
+     y `_emparejar_benchmark`, así que su costo real y su referencia son los del ranking. Si la
+     oferta ya no está, devuelve `None`.
+   * `dolar_efectivo_de(costo, ck_usd)` es la misma cuenta para un costo suelto (una compra, o la
+     suma de un grupo). Un comentario la ata al `np.where` del benchmark: si uno cambia, cambia
+     el otro.
+
 ## Deuda conocida (actualizar al resolverla)
 
 * **"En su mínimo de 30 días" tiene dos umbrales**: el front usa 0,5% (`enSuMinimo` en

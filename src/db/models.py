@@ -374,6 +374,23 @@ class Copia(Base):
                            default=lambda: datetime.now(timezone.utc))
 
 
+class Persona(Base):
+    """Una persona del sistema: dueña de mazos, de una colección y de sus compras.
+
+    Hasta el 2026-11-21 el dueño era solo una etiqueta de texto (`dim_mazo.dueno`,
+    `dim_copia.dueno`...), y esas columnas siguen siéndolo: apuntarles con una clave foránea
+    obligaba a reconstruir `dim_wishlist` y `dim_mazo`, que chocan con las FK que les apuntan
+    (`catalogo.md`). Esta tabla es la lista de personas que la app ofrece (el "quién soy" de la
+    barra y el "¿quién la compró?") y guarda el **correo**, que es la llave con que una cuenta
+    de verdad (la etapa en la nube) se reconocerá con su persona.
+    """
+    __tablename__ = 'dim_persona'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    nombre = Column(String, nullable=False, unique=True)   # el mismo texto que `dueno` en las otras tablas
+    correo = Column(String, nullable=True, unique=True)
+    creada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
 class TokenImpresion(Base):
     """Qué impresiones **son** el token que busca la wishlist.
 
@@ -725,6 +742,53 @@ class Busqueda(Base):
     __table_args__ = (
         Index('ix_fact_busqueda_creada', 'creada_utc'),
     )
+
+
+class Compra(Base):
+    """Una compra registrada con "La compré" desde una oferta (2026-11-21, `compras.md`).
+
+    Es historia, como `fact_precios`: guarda lo que valía todo **ese día** (el costo real de la
+    oferta, la referencia de Card Kingdom, la tasa y el Dólar Efectivo medido por
+    `dolar_efectivo.medir_oferta`), porque la oferta se va y la tasa cambia. No se edita ni se
+    borra: una compra registrada por error se **anula** (`anulada_utc`), y al anularla sale de
+    la colección lo que había sumado.
+
+    Los importes son **por unidad**; `cantidad` multiplica. `pagado` es lo que la persona dice
+    que pagó (por defecto, el costo real): un descuento o un regateo cambia lo que gastó, no lo
+    que valía la oferta.
+    """
+    __tablename__ = 'fact_compra'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    comprada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    persona = Column(String, nullable=False, index=True)       # `dim_persona.nombre`, como `dueno`
+    carta_nombre = Column(String, nullable=False, index=True)
+    tienda_id = Column(Integer, ForeignKey('dim_tiendas.id'), nullable=False, index=True)
+    pedido = Column(String, nullable=False)                     # la tienda, o "marketplace · vendedor"
+    url_oferta = Column(String, nullable=True)
+    edicion = Column(String, nullable=True)                     # como la publicó la tienda
+    idioma = Column(String(3), nullable=True)
+    acabado = Column(String(10), nullable=True)
+    estado = Column(String(10), nullable=True)
+    cantidad = Column(Integer, nullable=False, default=1)
+    precio_publicado = Column(Float, nullable=False)
+    costo_real = Column(Float, nullable=False)                  # Precio_Total_CLP de la oferta ese día
+    pagado = Column(Float, nullable=False)
+    precio_ck_clp = Column(Float, nullable=True)                # la referencia de Card Kingdom, en CLP
+    ck_usd = Column(Float, nullable=True)
+    tasa = Column(Float, nullable=True)
+    dolar_efectivo = Column(Float, nullable=True)               # de lo pagado
+    comparabilidad = Column(String, nullable=True)
+    canasta = Column(Integer, nullable=True)                    # el supuesto con que se prorrateó la entrega
+    # Qué entró a la colección: una copia (con la impresión del catálogo) o la marca "ya la tengo"
+    # (`dim_coleccion`, para lo que el catálogo no conoce, como un token).
+    destino = Column(String, nullable=False)                    # copia | marca
+    scryfall_id = Column(String, nullable=True)
+    set_code = Column(String, nullable=True)
+    numero = Column(String, nullable=True)
+    acabado_copia = Column(String(10), nullable=True)           # nonfoil | foil | etched (como Scryfall)
+    anulada_utc = Column(DateTime(timezone=True), nullable=True)
+
+    tienda = relationship("Tienda")
 
 
 class GrupoWhatsapp(Base):

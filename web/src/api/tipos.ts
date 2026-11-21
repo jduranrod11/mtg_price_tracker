@@ -865,3 +865,77 @@ export interface MejoraMazo {
 
 /** De dónde sale la señal de juego del constructor y, si aplica, por qué no es la del comandante. */
 export interface SenalDeJuego { fuente: string | null; aviso: string | null }
+
+// --- Personas y compras («La compré», `compras.md`) ---
+
+export interface Persona {
+  nombre: string
+  correo: string | null
+}
+
+export interface ImpresionOferta {
+  scryfall_id: string
+  carta: string
+  set_code: string
+  set_nombre: string
+  numero: string
+  idioma: string
+  acabados: string[]
+  lanzada: string | null
+}
+
+export interface ImpresionesOferta {
+  impresiones: ImpresionOferta[]
+  calzan: number
+  catalogo: boolean
+}
+
+export interface Compra {
+  id: number
+  comprada: string
+  persona: string
+  carta: string
+  tienda: string | null
+  pedido: string
+  url: string | null
+  edicion: string | null
+  idioma: string | null
+  acabado: string | null
+  estado: string | null
+  cantidad: number
+  precio_publicado: number
+  costo_real: number
+  pagado: number
+  precio_ck_clp: number | null
+  ck_usd: number | null
+  tasa: number | null
+  dolar_efectivo: number | null
+  comparabilidad: string | null
+  destino: 'copia' | 'marca' | 'ya_la_tenia'
+  set_code: string | null
+  numero: string | null
+  anulada: string | null
+}
+
+export interface MetricasCompras {
+  compras: number
+  cartas: number
+  gastado: number
+  valor_ck: number
+  ahorro: number
+  sin_referencia: number
+  dolar_efectivo: number | null
+}
+
+export interface GrupoCompras extends MetricasCompras {
+  clave: string
+}
+
+export interface ResumenCompras {
+  compras: Compra[]
+  totales: MetricasCompras
+  por_persona: GrupoCompras[]
+  por_tienda: GrupoCompras[]
+  por_mes: GrupoCompras[]
+  mejor_tienda: string | null
+}

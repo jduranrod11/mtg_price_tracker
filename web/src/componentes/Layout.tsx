@@ -7,6 +7,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 
 import { useEstado } from '../api/consultas'
 import { clp } from '../lib/formato'
+import { SelectorPersona } from './SelectorPersona'
 
 const SECCIONES = [
   { ruta: '/', etiqueta: 'Comprar' },
@@ -63,11 +64,14 @@ export function Layout() {
               </NavLink>
             ))}
           </nav>
-          {estado?.tasa && (
-            <span className="cifra ml-auto hidden shrink-0 text-xs text-tenue md:inline" title="Tasa CLP/USD vigente">
-              US$1 = {clp(estado.tasa)}
-            </span>
-          )}
+          <div className="ml-auto flex shrink-0 items-center gap-3">
+            {estado?.tasa && (
+              <span className="cifra hidden text-xs text-tenue md:inline" title="Tasa CLP/USD vigente">
+                US$1 = {clp(estado.tasa)}
+              </span>
+            )}
+            <SelectorPersona />
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-[1500px] px-4 py-5">

@@ -209,26 +209,48 @@ def quitar_copia_suelta(session: Session, copia_id: int, cantidad: int = 1) -> i
 
 ORIGEN_MANUAL = "manual"
 LISTA_SUELTAS = "Sueltas"
+# Lo comprado con "La compré" (`compras.md`): una lista manual más, que suma como «Sueltas» y
+# se puede sacar igual desde *Colección*.
+LISTA_COMPRAS = "Compras"
 
 
-def agregar_copia(session: Session, dueno: str, copia: dict) -> int:
-    """Suma una carta suelta a la lista "Sueltas" de una persona. Devuelve la cantidad que quedó.
+def agregar_copia(session: Session, dueno: str, copia: dict, lista: str = LISTA_SUELTAS,
+                  commit: bool = True) -> int:
+    """Suma una carta a una lista manual de una persona («Sueltas», o «Compras»). Devuelve la
+    cantidad que quedó.
 
     A diferencia de una lista importada, esta no se reemplaza: cada carta que se agrega
     se suma a la misma copia si ya estaba (misma impresión, acabado, idioma y estado).
-    Hace commit: es una escritura puntual de la app (Reglas #6).
+    Hace commit (Reglas #6), salvo `commit=False`: registrar una compra la suma junto con su fila.
     """
     clave = {c: copia[c] for c in CAMPOS_CLAVE}
-    fila = session.scalars(select(Copia).filter_by(dueno=dueno, origen=ORIGEN_MANUAL, lista=LISTA_SUELTAS, **clave)).first()
+    fila = session.scalars(select(Copia).filter_by(dueno=dueno, origen=ORIGEN_MANUAL, lista=lista, **clave)).first()
     if fila is None:
-        fila = Copia(dueno=dueno, origen=ORIGEN_MANUAL, lista=LISTA_SUELTAS, **copia)
+        fila = Copia(dueno=dueno, origen=ORIGEN_MANUAL, lista=lista, **copia)
         session.add(fila)
     else:
         fila.cantidad += copia["cantidad"]
-    session.commit()
-    logger.info(f"Carta suelta: {copia['carta_nombre']} ({copia['set_code']} #{copia['numero']}, {copia['acabado']}) "
+    if commit:
+        session.commit()
+    else:
+        session.flush()
+    logger.info(f"{lista}: {copia['carta_nombre']} ({copia['set_code']} #{copia['numero']}, {copia['acabado']}) "
                 f"x{copia['cantidad']} para {dueno}; quedan {fila.cantidad}.")
     return fila.cantidad
+
+
+def restar_copia(session: Session, dueno: str, lista: str, clave: dict, cantidad: int) -> int:
+    """Saca hasta `cantidad` de esa copia de una lista manual, sin commit. Devuelve cuántas
+    sacó: 0 si ya no estaba (se sacó a mano desde *Colección*), y no es un error."""
+    fila = session.scalars(select(Copia).filter_by(dueno=dueno, origen=ORIGEN_MANUAL, lista=lista, **clave)).first()
+    if fila is None:
+        return 0
+    sacadas = min(cantidad, fila.cantidad)
+    fila.cantidad -= sacadas
+    if fila.cantidad <= 0:
+        session.delete(fila)
+    session.flush()
+    return sacadas
 
 
 def mazos_por_impresion(session: Session, dueno: str) -> Dict[Tuple[str, str, str], List[str]]:

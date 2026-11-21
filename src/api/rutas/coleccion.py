@@ -25,7 +25,8 @@ from src.coleccion import DUENOS_COLECCION, ORIGEN_MANABOX, importar_manabox
 from src.db import catalogo as db_catalogo
 from src.db import coleccion as db_coleccion
 from src.db.modelos_catalogo import CartaOracle
-from src.db.wishlist import listar_duenos, validar_dueno
+from src.db.personas import listar_personas
+from src.db.wishlist import validar_dueno
 
 router = APIRouter(prefix="/api/coleccion", tags=["coleccion"])
 
@@ -34,7 +35,8 @@ def coleccion(dueno: Optional[str] = None, cache: CacheDatos = Depends(obtener_c
     """Las colecciones: un resumen por persona y, para `dueno`, sus listas y copias valorizadas."""
     with cache.sesiones() as sesion:
         resumen = db_coleccion.resumen_por_dueno(sesion)
-        duenos = list(dict.fromkeys([*DUENOS_COLECCION, *listar_duenos(sesion), *resumen]))
+        # Las personas (`dim_persona`, `compras.md`): una recién creada aparece aunque no tenga nada.
+        duenos = list(dict.fromkeys([*DUENOS_COLECCION, *(p["nombre"] for p in listar_personas(sesion)), *resumen]))
         elegido = dueno or duenos[0]
         # Copias físicas: una carta que el usuario mueve entre mazos armados cuenta una vez.
         copias = db_coleccion.fisicas(db_coleccion.copias_de(sesion, elegido))
