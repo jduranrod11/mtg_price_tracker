@@ -1,11 +1,13 @@
 // «La compré» de una oferta (`compras.md`): quién la compró (por defecto, «quién soy»), qué
 // impresión es (la que calza con la edición de la tienda, si el catálogo la conoce), cuántas y
 // cuánto se pagó (por defecto, el costo real). El servidor vuelve a medir la oferta: el Dólar
-// Efectivo no se calcula acá (Reglas #4).
+// Efectivo no se calcula acá (Reglas #4). La carta se ve en la impresión elegida y cambia con ella:
+// la validación visual de que es la que se compró (pedido del usuario, 2026-11-21).
 
 import { Check, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 
+import { urlImagen } from '../api/cliente'
 import { useAnularCompra, useImpresionesOferta, usePersonas, useRegistrarCompra } from '../api/consultas'
 import type { Compra, ImpresionOferta, Oferta } from '../api/tipos'
 import { clp, entero } from '../lib/formato'
@@ -52,6 +54,13 @@ export function FormularioCompra({ oferta, carta, canasta, alCerrar }: {
   const lista = impresiones?.impresiones ?? []
   const propuesta = impresiones ? impresionPropuesta(lista, impresiones.calzan, oferta.acabado) : null
   const elegida = scryfallId ?? propuesta?.scryfall_id ?? null
+  const impresionElegida = lista.find((i) => i.scryfall_id === elegida) ?? null
+  // Con la impresión, su imagen exacta (Reglas #5: la resuelve el servidor, del catálogo local); sin
+  // catálogo, la de la edición que publicó la tienda.
+  const imagen = impresionElegida
+    ? urlImagen(carta, impresionElegida.set_code, 'normal', { id: impresionElegida.scryfall_id, numero: impresionElegida.numero })
+    : urlImagen(carta, oferta.edicion, 'normal')
+  const rotulo = impresionElegida ? `${impresionElegida.set_code.toUpperCase()} #${impresionElegida.numero}` : (oferta.edicion ?? '')
   const montoPagado = Number(pagado.replace(/\./g, '').replace(',', '.'))
   const valido = !!quien && cantidad >= 1 && Number.isFinite(montoPagado) && montoPagado >= 0
 
@@ -75,8 +84,15 @@ export function FormularioCompra({ oferta, carta, canasta, alCerrar }: {
   }
 
   return (
+    <div className="flex items-start gap-3 pt-1">
+    <figure className="w-24 shrink-0">
+      {/* La key reinicia la imagen al cambiar de impresión: sin ella seguía la anterior hasta cargar. */}
+      <img key={imagen} src={imagen} alt={`${carta}, ${rotulo}`} loading="lazy"
+           className="aspect-[488/680] w-24 rounded-[5px] bg-superficie-2 object-cover shadow" />
+      <figcaption className="cifra mt-1 truncate text-center text-xs text-suave">{rotulo}</figcaption>
+    </figure>
     <form
-      className="flex flex-wrap items-end gap-3 pt-1 text-sm"
+      className="flex min-w-0 flex-1 flex-wrap items-end gap-3 text-sm"
       onSubmit={(e) => {
         e.preventDefault()
         if (!valido || !quien) return
@@ -126,5 +142,6 @@ export function FormularioCompra({ oferta, carta, canasta, alCerrar }: {
       </Boton>
       {registrar.error && <p className="w-full text-xs text-malo">{registrar.error.message}</p>}
     </form>
+    </div>
   )
 }

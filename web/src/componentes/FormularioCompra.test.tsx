@@ -60,6 +60,11 @@ describe('La compré', () => {
 
     await waitFor(() => expect(screen.getByRole('combobox', { name: /Quién la compró/ })).toHaveValue('Mari'))
     await waitFor(() => expect(screen.getByRole('combobox', { name: /Impresión/ })).toHaveValue('neo-244'))
+    // La carta se ve en la impresión elegida, y cambia con ella (validación visual).
+    expect(screen.getByRole('img', { name: 'Cloudsteel Kirin, NEO #244' }).getAttribute('src')).toContain('id=neo-244')
+    fireEvent.change(screen.getByRole('combobox', { name: /Impresión/ }), { target: { value: 'neo-432' } })
+    expect(screen.getByRole('img', { name: 'Cloudsteel Kirin, NEO #432' }).getAttribute('src')).toContain('id=neo-432')
+    fireEvent.change(screen.getByRole('combobox', { name: /Impresión/ }), { target: { value: 'neo-244' } })
     fireEvent.change(screen.getByRole('textbox', { name: /Pagué/ }), { target: { value: '500' } })
     fireEvent.click(screen.getByRole('button', { name: 'Registrar compra' }))
 

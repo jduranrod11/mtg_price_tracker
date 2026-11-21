@@ -27,6 +27,10 @@ qué se compró ni cuánto valía ese día. Sin eso no hay forma de saber si las
     normalizado del set (`impresiones_para_edicion`, `src/db/catalogo.py`). Dentro del set, la de
     **número de colección más bajo**: las variantes se numeran después del tamaño del set.
     Medido con Cloudsteel Kirin (NEO): normal #8, showcase #364, phyrexiana #435.
+    **La carta se ve en la impresión elegida y cambia con ella** (pedido del usuario, 2026-11-21):
+    validación visual de lo que se compró, por `/api/imagen` con su id (Reglas #5, del catálogo
+    local); sin catálogo, la de la edición de la tienda. Verificado con Mana Tithe: PLST (Planar
+    Chaos) y TSR se distinguen al cambiar el selector.
   * **Cantidad** y **pagado c/u**. Por defecto el costo real; si el usuario no lo cambia, el
     front manda `null` y el servidor usa el costo real que midió él.
 * El costo real por defecto **incluye la entrega prorrateada por la canasta** (el supuesto queda
