@@ -106,7 +106,16 @@ que pocos usuarios conocidos busquen con sus propias listas. Fases aprobadas:
    recibió 403 de CardNexus). `scripts/medir_red.py` corre los extractores reales sin base, una
    tienda a la vez; se corre en el PC (línea base) y en Google Cloud Shell (gratis, sin
    facturación). **Línea base del 2026-11-21 desde el PC**: las 13 tiendas responden, 3 cartas
-   (Thran Power Suit, Mana Tithe, Arcane Signet) en ~2,5 min.
+   (Thran Power Suit, Mana Tithe, Arcane Signet) en ~2,5 min. **Desde Cloud Shell** (IP de
+   Google en EE. UU., 34.24.135.168, el mismo día): **11 de 13 dan exactamente las mismas
+   ofertas**. Las otras dos bloquean IPs de centros de datos:
+   * **cardnexus** descarta la conexión en silencio (`curl` sin respuesta en 20 s, código 000).
+   * **cartasmagicsur** responde 429 de Vercel con `x-vercel-mitigated: challenge` (su
+     protección contra bots pide un desafío de navegador).
+   No se intenta esquivar ninguno de los dos. Propuesto: que el PC, que ya corre a diario por
+   Card Kingdom, las siga leyendo y suba sus ofertas a la nube; scry.cl (que las indexa y
+   responde desde GCP, lo usa MUCHI) como respaldo a medir. Al montar la fase 1 en Santiago
+   se vuelve a medir.
 1. **Servicios administrados** (opción B, elegida): app en Cloud Run, corrida en Cloud Run Jobs
    con Cloud Scheduler, Postgres en Cloud SQL, archivos en Cloud Storage. Pide pasar a Postgres
    lo que es de SQLite (~18 archivos; la caché por `data_version`), el cerrojo por `pid` y la
