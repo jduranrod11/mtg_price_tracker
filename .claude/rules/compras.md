@@ -10,6 +10,7 @@ paths:
   - "web/src/componentes/SelectorPersona.tsx"
   - "web/src/lib/persona.ts"
   - "tests/test_compras.py"
+  - "scripts/medir_red.py"
 ---
 
 # «La compré»: compras registradas, personas y estadísticas
@@ -94,15 +95,27 @@ la marca pasa a ser de esa (su destino pasa a `marca`), y anular después a B la
   **persona**.
 * **Mejor tienda** = menor Dólar Efectivo con al menos 3 compras.
 
-## Etapa 2: la nube (propuesta, pendiente de decisión del usuario)
+## Etapa 2: Google Cloud (decidido por el usuario el 2026-11-21)
 
-Hoy la app corre en el PC y no tiene cuentas. Lo propuesto:
+Primero se propuso Cloudflare Tunnel + Access (la app sigue en el PC); el usuario eligió
+**Google Cloud**: Card Kingdom se sigue actualizando a diario en el PC (pase y pricelist,
+Reglas #1 y #9: cambiarlas pide su autorización) y el resto de las tiendas pasa a la nube, para
+que pocos usuarios conocidos busquen con sus propias listas. Fases aprobadas:
 
-* **Cloudflare Tunnel + Cloudflare Access**: la app y la corrida siguen en el PC; login por
-  correo; plan gratis hasta 50 usuarios. Pide un dominio en Cloudflare y el PC encendido.
-* Reconocer a la persona por el correo de Access (de ahí `dim_persona.correo`), un administrador
-  para correr, renovar el pase y *Ajustes*, y que cada uno compre a su nombre.
-* Alternativa más cara: mudar la app a un servidor con base compartida.
+0. **Medir si las tiendas aceptan IPs de Google** antes de mover nada (MUCHI, que corre en GCP,
+   recibió 403 de CardNexus). `scripts/medir_red.py` corre los extractores reales sin base, una
+   tienda a la vez; se corre en el PC (línea base) y en Google Cloud Shell (gratis, sin
+   facturación). **Línea base del 2026-11-21 desde el PC**: las 13 tiendas responden, 3 cartas
+   (Thran Power Suit, Mana Tithe, Arcane Signet) en ~2,5 min.
+1. **Servicios administrados** (opción B, elegida): app en Cloud Run, corrida en Cloud Run Jobs
+   con Cloud Scheduler, Postgres en Cloud SQL, archivos en Cloud Storage. Pide pasar a Postgres
+   lo que es de SQLite (~18 archivos; la caché por `data_version`), el cerrojo por `pid` y la
+   corrida como subproceso.
+2. **Card Kingdom local**: el PC renueva el pase, baja el pricelist y lo sube a Cloud Storage.
+3. **Cuentas** (Firebase Authentication) y listas propias, con **caché diaria por carta y
+   tienda** (idea del usuario) para no multiplicar la carga sobre las tiendas.
+4. **Dominio**: uno gratis por ahora (`*.web.app` de Firebase Hosting o `*.run.app` de Cloud
+   Run); un `.cl` no hace falta todavía.
 
 ## Deuda conocida (actualizar al resolverla)
 
@@ -129,3 +142,4 @@ Hoy la app corre en el PC y no tiene cuentas. Lo propuesto:
 | `web/src/componentes/FormularioCompra.tsx` | El formulario de «La compré» |
 | `web/src/componentes/SelectorPersona.tsx`, `web/src/lib/persona.ts` | «Quién soy» en la barra y su almacenamiento |
 | `tests/test_compras.py` | Registrar, anular (con el caso de la marca compartida), personas y estadísticas |
+| `scripts/medir_red.py` | Fase 0 de la nube: si cada tienda responde desde esta red (PC o Cloud Shell), sin base |

@@ -33,6 +33,8 @@ ultima_corrida_programada.log
 # Salida del asistente del pase lanzado desde el dashboard
 ultima_renovacion.log
 ultimo_sondeo.log
+# Lo que mide scripts/medir_red.py (fase 0 de la nube)
+medicion_red_*.json
 # Salida del bot de Telegram corriendo como tarea (sin consola)
 bot_telegram.log
 # Configuración del bot de Telegram (secreto, por máquina)
