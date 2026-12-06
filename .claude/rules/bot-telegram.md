@@ -58,6 +58,12 @@ proceso viejo. Decisiones que conviene no deshacer:
   (`leyenda_busqueda`), botones para ir a comprar (`botones_busqueda`, la mejor primero) y, si
   la imagen falla, el texto de siempre (`formatear_resultado`). La imagen de la carta se baja
   con `portada`, que las pruebas reemplazan para no salir a Scryfall.
+* **Usa la misma memoria de búsquedas que la app** (2026-12-06, `extraer_con_cache`, ver
+  *Memoria y fila* en `busqueda.md`): si la carta se buscó hace menos de 6 h, no se le vuelve a
+  preguntar a cada tienda, y la respuesta lo dice (`nota_memoria`: "Precios de hace 1,6 h").
+  **No comparte la fila de la app**: es otro proceso, así que una búsqueda del bot puede salir
+  a las tiendas a la vez que una de la app (ya pasaba antes). Tras cambiar su código hay que
+  reinstalarlo (`--instalar`) para que el proceso tome lo nuevo.
 
 ## Archivos de este tema
 

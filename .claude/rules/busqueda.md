@@ -111,6 +111,18 @@ aunque la misma carta se hubiera buscado un minuto antes. Ahora (`extraer_con_ca
   esperando (503). El administrador no tiene tope.
 * No toca la corrida diaria: la búsqueda sigue conviviendo con ella como antes.
 
+## Deuda conocida (actualizar al resolverla)
+
+* **El historial no guarda de dónde salieron los precios.** `fact_busqueda` no tiene
+  `consultada_utc` ni `tiendas_en_memoria`: una búsqueda reabierta dice que sus precios son de
+  cuando terminó, y comparar dos búsquedas de menos de 6 h sale "igual" sin advertir que la
+  segunda salió de la memoria (por eso la prueba de comparar pide `actualizar`).
+* **El tope de 8 en fila (503) cuenta solo las que ya entraron a la fila**, así que varios
+  pedidos a la vez pueden pasarlo por poco; y rechaza también la que saldría entera de la memoria.
+* **El bot no hace la fila de la app** (otro proceso): ver `bot-telegram.md`.
+* **«Consultar de nuevo» repite contra todas las tiendas activas**, aunque la búsqueda original
+  se hubiera acotado a algunas.
+
 ## Archivos de este tema
 
 | Ruta | Rol |
