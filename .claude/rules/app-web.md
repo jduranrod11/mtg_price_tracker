@@ -117,7 +117,10 @@ historial tarda ~2 s.
   nacieron para la grilla de Streamlit (`{posición: cambios}` + filas dibujadas); la API los llama
   con una sola fila (posición 0), así la validación de rangos sigue en un único lugar. Cada
   escritura invalida el caché.
-* **Escucha solo en 127.0.0.1**: lanza corridas y abre Chrome en este equipo y no tiene usuarios.
+* **Escucha solo en 127.0.0.1**: lanza corridas y abre Chrome en este equipo. Ya no es toda la
+  verdad: con `auth.env` tiene usuarios y se abre a los amigos por Tailscale Funnel (decisión del
+  usuario, 2026-12-06, ver `cuentas.md`). Sin `auth.env` sigue sin usuarios y solo atiende
+  pedidos locales.
 * **Los parámetros de la vista** (canasta, tolerancia, filtros) se recuerdan en `localStorage`
   del navegador, no en la base: no son configuración del sistema.
 * **Rutas del front con comodín (`ajustes/*`) usan enlaces absolutos.** En React Router 7 un enlace

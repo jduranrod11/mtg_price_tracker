@@ -166,14 +166,15 @@ def armar_foto(engine: Engine, resolver_imagenes: bool = True) -> dict:
         def _carrito(tipo: Optional[str], mazos: List[str]) -> dict:
             # Las rutas se llaman como funciones: hay que pasar todos los
             # parámetros, porque sus valores por defecto son objetos `Query`.
+            # Sin pedido (`request=None`) actúa el administrador local: la foto es la de todos.
             return carrito(
-                canasta=CANASTA_CARTAS, tolerancia=TOLERANCIA_PREFERENCIA, incluir_inactivas=False,
+                request=None, canasta=CANASTA_CARTAS, tolerancia=TOLERANCIA_PREFERENCIA, incluir_inactivas=False,
                 tipo=tipo, mazo=mazos, tienda=[], cache=cache,
             )
 
         def _optimizador(tipo: Optional[str], mazos: List[str]) -> dict:
             return optimizador(
-                canasta=CANASTA_CARTAS, tolerancia=TOLERANCIA_PREFERENCIA, max_pedidos=None,
+                request=None, canasta=CANASTA_CARTAS, tolerancia=TOLERANCIA_PREFERENCIA, max_pedidos=None,
                 incluir_inactivas=False, tipo=tipo, mazo=mazos, tienda=[], cache=cache,
             )
 
@@ -191,7 +192,7 @@ def armar_foto(engine: Engine, resolver_imagenes: bool = True) -> dict:
                 "optimizador": _optimizador(vista["tipo"], vista["mazos"]),
             })
 
-        ofertas = {c["carta"]: ofertas_de_carta(c["carta"], CANASTA_CARTAS, cache) for c in todo["cartas"]}
+        ofertas = {c["carta"]: ofertas_de_carta(request=None, nombre=c["carta"], canasta=CANASTA_CARTAS, cache=cache) for c in todo["cartas"]}
 
         imagenes: Dict[str, str] = {}
         if resolver_imagenes:

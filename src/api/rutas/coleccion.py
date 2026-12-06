@@ -13,11 +13,12 @@ para formularios.
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from src.analytics.valor_coleccion import cargar_indice, resumir, valorizar
+from src.api.acceso import exigir_propia, persona_de, usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import valor_json
@@ -25,18 +26,25 @@ from src.coleccion import DUENOS_COLECCION, ORIGEN_MANABOX, importar_manabox
 from src.db import catalogo as db_catalogo
 from src.db import coleccion as db_coleccion
 from src.db.modelos_catalogo import CartaOracle
+from src.db.models import Copia
 from src.db.personas import listar_personas
 from src.db.wishlist import validar_dueno
 
 router = APIRouter(prefix="/api/coleccion", tags=["coleccion"])
 
 @router.get("")
-def coleccion(dueno: Optional[str] = None, cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    """Las colecciones: un resumen por persona y, para `dueno`, sus listas y copias valorizadas."""
+def coleccion(request: Request, dueno: Optional[str] = None, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Las colecciones: un resumen por persona y, para `dueno`, sus listas y copias valorizadas.
+    Un amigo ve solo la suya (`cuentas.md`)."""
+    usuario = usuario_de(request)
+    dueno = persona_de(usuario, dueno)
     with cache.sesiones() as sesion:
         resumen = db_coleccion.resumen_por_dueno(sesion)
         # Las personas (`dim_persona`, `compras.md`): una recién creada aparece aunque no tenga nada.
         duenos = list(dict.fromkeys([*DUENOS_COLECCION, *(p["nombre"] for p in listar_personas(sesion)), *resumen]))
+        if not usuario.admin:
+            duenos = [usuario.persona]
+            resumen = {k: v for k, v in resumen.items() if k == usuario.persona}
         elegido = dueno or duenos[0]
         # Copias físicas: una carta que el usuario mueve entre mazos armados cuenta una vez.
         copias = db_coleccion.fisicas(db_coleccion.copias_de(sesion, elegido))
@@ -57,15 +65,16 @@ def coleccion(dueno: Optional[str] = None, cache: CacheDatos = Depends(obtener_c
 
 
 class Importacion(BaseModel):
-    texto: str = Field(min_length=1, description="El CSV de colección exportado de ManaBox")
+    texto: str = Field(min_length=1, max_length=5_000_000, description="El CSV de colección exportado de ManaBox")
     dueno: str
     lista: str
     guardar: bool = False
 
 
 @router.post("/importar")
-def importar(pedido: Importacion, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def importar(pedido: Importacion, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Importa una lista de ManaBox. Sin `guardar`, es la vista previa: no escribe nada."""
+    pedido.dueno = persona_de(usuario_de(request), pedido.dueno) or pedido.dueno   # `cuentas.md`
     sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
     try:
         with cache.sesiones() as sesion:
@@ -93,8 +102,9 @@ class ListaABorrar(BaseModel):
 
 
 @router.post("/borrar-lista")
-def borrar_lista(pedido: ListaABorrar, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def borrar_lista(pedido: ListaABorrar, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Saca una lista importada entera (una importación equivocada se corrige así)."""
+    pedido.dueno = persona_de(usuario_de(request), pedido.dueno) or pedido.dueno   # `cuentas.md`
     with cache.sesiones() as sesion:
         borradas = db_coleccion.borrar_lista(sesion, pedido.dueno, pedido.origen, pedido.lista)
     if not borradas:
@@ -147,8 +157,9 @@ class CartaSuelta(BaseModel):
 
 
 @router.post("/carta")
-def agregar_carta(pedido: CartaSuelta, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def agregar_carta(pedido: CartaSuelta, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Suma una carta suelta a la lista "Sueltas" de una persona."""
+    pedido.dueno = persona_de(usuario_de(request), pedido.dueno) or pedido.dueno   # `cuentas.md`
     sesion_catalogo = _catalogo_o_409()
     try:
         impresion = db_catalogo.impresion_por_id(sesion_catalogo, pedido.scryfall_id)
@@ -186,9 +197,11 @@ class CartaAQuitar(BaseModel):
 
 
 @router.post("/carta/quitar")
-def quitar_carta(pedido: CartaAQuitar, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def quitar_carta(pedido: CartaAQuitar, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Saca una carta suelta (se agregó por error, o ya no se tiene)."""
     with cache.sesiones() as sesion:
+        copia = sesion.get(Copia, pedido.id)
+        exigir_propia(usuario_de(request), copia.dueno if copia is not None else usuario_de(request).persona)
         try:
             quedan = db_coleccion.quitar_copia_suelta(sesion, pedido.id, pedido.cantidad)
         except ValueError as e:

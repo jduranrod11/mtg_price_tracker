@@ -1,0 +1,61 @@
+import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
+import { Puerta } from '../App'
+import { Layout } from '../componentes/Layout'
+import { ProveedorSesion } from './sesion'
+
+const FIREBASE = { apiKey: 'clave', authDomain: 'mtg.firebaseapp.com', projectId: 'mtg' }
+
+function servidor(sesion: { estado: number; cuerpo?: unknown }, activo = true) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const responder = (cuerpo: unknown, estado = 200) => new Response(JSON.stringify(cuerpo), { status: estado })
+    if (url.includes('/api/auth/config')) return responder(activo ? { activo: true, firebase: FIREBASE } : { activo: false })
+    if (url.includes('/api/sesion')) return responder(sesion.cuerpo ?? { detail: 'Entra con tu cuenta de Google.' }, sesion.estado)
+    if (url.includes('/api/estado')) {
+      return responder({ corrida: { corriendo: false }, corrida_externa: null, renovacion: { corriendo: false }, tasa: 800, whatsapp: [] })
+    }
+    if (url.includes('/api/personas')) return responder({ personas: [{ nombre: 'Mari', correo: 'mari@ejemplo.cl' }] })
+    return responder({})
+  }))
+}
+
+function montar(ui: React.ReactNode) {
+  const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={cliente}>
+      <ProveedorSesion>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </ProveedorSesion>
+    </QueryClientProvider>,
+  )
+}
+
+describe('Cuentas', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('sin sesión muestra la entrada con Google', async () => {
+    servidor({ estado: 401 })
+    montar(<Puerta />)
+    expect(await screen.findByRole('button', { name: 'Entrar con Google' })).toBeInTheDocument()
+  })
+
+  it('un amigo no ve las secciones del administrador', async () => {
+    servidor({ estado: 200, cuerpo: { persona: 'Mari', correo: 'mari@ejemplo.cl', admin: false } })
+    montar(<Routes><Route path="*" element={<Layout />} /></Routes>)
+    expect(await screen.findByRole('link', { name: 'Mazos' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Colección' })).toBeInTheDocument()
+    await screen.findByText('Mari')
+    for (const seccion of ['Actualizar', 'Sondear set', 'Evolución', 'WhatsApp', 'Ajustes']) {
+      expect(screen.queryByRole('link', { name: seccion })).not.toBeInTheDocument()
+    }
+  })
+
+  it('sin login (la app local) es el administrador y lo ve todo', async () => {
+    servidor({ estado: 200, cuerpo: { persona: null, correo: null, admin: true } }, false)
+    montar(<Routes><Route path="*" element={<Layout />} /></Routes>)
+    expect(await screen.findByRole('link', { name: 'Ajustes' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Actualizar' })).toBeInTheDocument()
+  })
+})

@@ -11,6 +11,7 @@ import { Link, useParams } from 'react-router-dom'
 import { urlImagen } from '../api/cliente'
 import {
   useAnalisisMazo, useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo,
+  usePersonas,
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
 import { ArmarMazo } from '../componentes/ArmarMazo'
@@ -21,6 +22,8 @@ import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../
 import { Identidad } from '../componentes/Mana'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { clp, entero, hace } from '../lib/formato'
+import { useSesionSiHay } from '../lib/sesion'
+import { ImportarMazo } from './ajustes/Wishlist'
 
 const SECCIONES: Record<string, string> = {
   comandante: 'Comandante', mainboard: 'Mazo principal', sideboard: 'Sideboard', considerando: 'Considerando',
@@ -89,6 +92,12 @@ export function Mazos() {
   const { data, isLoading, error } = useMazos()
   const [dueno, setDueno] = useState('Todos')
   const [armando, setArmando] = useState(false)
+  const [importando, setImportando] = useState(false)
+  const { data: personas } = usePersonas()
+  const sesion = useSesionSiHay()
+  // Un amigo (`cuentas.md`) importa y arma a su nombre; el administrador elige de quién.
+  const fijo = sesion?.usuario && !sesion.usuario.admin ? sesion.usuario.persona : null
+  const nombresPersonas = personas?.personas.map((p) => p.nombre) ?? []
 
   if (isLoading) return <Cargando texto="Cargando los mazos…" />
   if (error) return <Aviso tono="malo" titulo="No se pudieron cargar los mazos">{error.message}</Aviso>
@@ -109,12 +118,24 @@ export function Mazos() {
                   className="inline-flex items-center gap-1.5 text-sm text-acento hover:underline">
             <Hammer className="size-4" /> Armar un mazo
           </button>
-          <Link to="/ajustes/wishlist" className="inline-flex items-center gap-1.5 text-sm text-acento hover:underline">
+          <button type="button" onClick={() => setImportando(true)}
+                  className="inline-flex items-center gap-1.5 text-sm text-acento hover:underline">
             <Download className="size-4" /> Importar un mazo
-          </Link>
+          </button>
         </div>
       </div>
-      {armando && <ArmarMazo duenos={duenos.filter((d) => d !== 'Todos')} alCerrar={() => setArmando(false)} />}
+      {armando && (
+        <ArmarMazo duenos={fijo ? [fijo] : Array.from(new Set([...nombresPersonas, ...duenos.filter((d) => d !== 'Todos')]))}
+                   alCerrar={() => setArmando(false)} />
+      )}
+      <ImportarMazo abierto={importando} alCerrar={() => setImportando(false)} duenos={nombresPersonas} duenoFijo={fijo} />
+      {data.mazos.length === 0 && (
+        <Aviso tono="info" titulo="Todavía no tienes mazos">
+          Usa «Importar un mazo» con el enlace de Moxfield o Archidekt (o pega la lista). Lo que te falte se
+          empieza a buscar en las tiendas desde la próxima actualización diaria. También puedes «Armar un mazo»
+          desde un comandante.
+        </Aviso>
+      )}
       {sinLista > 0 && (
         <Aviso tono="info" titulo={`${sinLista} mazo(s) sin su lista completa`}>
           Son de antes de que el sistema guardara el mazo entero (básicas, cantidades e impresión). Ábrelos y usa

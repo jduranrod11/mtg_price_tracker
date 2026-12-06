@@ -3,11 +3,12 @@
 // entrará cuando la app tenga cuentas).
 
 import clsx from 'clsx'
-import { Check, ChevronDown, UserRound, UserRoundPlus } from 'lucide-react'
+import { Check, ChevronDown, LogOut, UserRound, UserRoundPlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { useCrearPersona, usePersonas } from '../api/consultas'
 import { elegirPersona, usePersonaActiva } from '../lib/persona'
+import { useSesionSiHay } from '../lib/sesion'
 import { Boton } from './ui/base'
 
 export function SelectorPersona() {
@@ -19,6 +20,11 @@ export function SelectorPersona() {
   const [correo, setCorreo] = useState('')
   const crear = useCrearPersona()
   const caja = useRef<HTMLDivElement>(null)
+  const sesion = useSesionSiHay()
+  const conLogin = sesion?.conLogin ?? false
+  const usuario = sesion?.usuario ?? null
+  // Un amigo (`cuentas.md`) es siempre él: ni elige persona ni agrega otras.
+  const admin = usuario?.admin ?? true
 
   useEffect(() => {
     if (!abierto) return
@@ -58,8 +64,8 @@ export function SelectorPersona() {
       </button>
       {abierto && (
         <div role="menu" className="absolute right-0 z-30 mt-1 w-64 rounded-xl border border-borde bg-superficie p-2 shadow-lg">
-          <p className="px-2 pb-1 text-xs text-tenue">Quién soy</p>
-          {data?.personas.map((p) => (
+          <p className="px-2 pb-1 text-xs text-tenue">{admin ? 'Quién soy' : usuario?.correo}</p>
+          {admin && data?.personas.map((p) => (
             <button
               key={p.nombre} type="button" role="menuitemradio" aria-checked={p.nombre === activa}
               onClick={() => { elegirPersona(p.nombre); setAbierto(false) }}
@@ -73,7 +79,7 @@ export function SelectorPersona() {
               {p.nombre === activa && <Check className="size-4 shrink-0 text-acento" />}
             </button>
           ))}
-          <form
+          {admin && <form
             className="mt-2 space-y-1.5 border-t border-borde px-1 pt-2"
             onSubmit={(e) => { e.preventDefault(); if (nombre.trim()) agregar() }}
           >
@@ -92,7 +98,13 @@ export function SelectorPersona() {
                    disabled={!nombre.trim()} onClick={() => nombre.trim() && agregar()}>
               Agregar
             </Boton>
-          </form>
+          </form>}
+          {conLogin && (
+            <button type="button" role="menuitem" onClick={() => void sesion?.salir()}
+                    className="mt-2 flex w-full items-center gap-2 rounded-md border-t border-borde px-2 pt-2 pb-1.5 text-left text-sm text-suave hover:text-texto">
+              <LogOut className="size-4" /> Salir
+            </button>
+          )}
         </div>
       )}
     </div>

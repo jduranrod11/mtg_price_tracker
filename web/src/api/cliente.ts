@@ -23,6 +23,10 @@ export function construirConsulta(parametros: Record<string, Valor>): string {
   return texto ? `?${texto}` : ''
 }
 
+/** Un 401 de la API (la sesión venció, o la persona ya no tiene acceso): la app vuelve a la entrada
+ * (`lib/sesion.tsx`). El login mismo no avisa: su 401 es la respuesta esperada. */
+export const EVENTO_SESION_VENCIDA = 'mtg:sesion-vencida'
+
 async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
   const respuesta = await fetch(ruta, {
     ...opciones,
@@ -35,6 +39,9 @@ async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
       if (typeof cuerpo?.detail === 'string') mensaje = cuerpo.detail
     } catch {
       // Sin cuerpo JSON: queda el código.
+    }
+    if (respuesta.status === 401 && !ruta.startsWith('/api/sesion') && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA))
     }
     throw new ErrorApi(respuesta.status, mensaje)
   }

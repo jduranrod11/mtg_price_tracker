@@ -172,7 +172,11 @@ function resumenImportacion(r: ResultadoImportacion): string {
   return partes.join(', ') + '.'
 }
 
-function ImportarMazo({ abierto, alCerrar, duenos }: { abierto: boolean; alCerrar: () => void; duenos: string[] }) {
+/** Cargar un mazo de Moxfield o Archidekt (o pegado). Con `duenoFijo` (un amigo, `cuentas.md`) no se
+ * pregunta de quién es: el servidor lo importa a su nombre de todos modos. */
+export function ImportarMazo({ abierto, alCerrar, duenos, duenoFijo }: {
+  abierto: boolean; alCerrar: () => void; duenos: string[]; duenoFijo?: string | null
+}) {
   const [url, setUrl] = useState('')
   const [texto, setTexto] = useState('')
   const [nombre, setNombre] = useState('')
@@ -225,14 +229,14 @@ function ImportarMazo({ abierto, alCerrar, duenos }: { abierto: boolean; alCerra
                 <span className="text-xs text-tenue">Guardar con el mazo</span>
                 <input value={nombreMazo} onChange={(e) => setNombreMazo(e.target.value)} className={`${claseEntrada} w-full`} />
               </label>
-              <label className="block">
+              {!duenoFijo && <label className="block">
                 <span className="text-xs text-tenue">De quién es</span>
                 <input
                   value={dueno} onChange={(e) => setDueno(e.target.value)} list="duenos-importar" placeholder="Pepe"
                   aria-label="Dueño del mazo" className={`${claseEntrada} w-full`}
                 />
                 <Personas duenos={duenos} id="duenos-importar" />
-              </label>
+              </label>}
             </div>
             <div className="flex flex-wrap gap-3">
               {vista.secciones.map((s) => (
@@ -255,7 +259,7 @@ function ImportarMazo({ abierto, alCerrar, duenos }: { abierto: boolean; alCerra
               variante="primario" cargando={importar.isPending} disabled={!total || !nombreMazo.trim()}
               onClick={() => importar.mutate({
                 metodo: 'POST', ruta: `mazos/${vista.id}/importar`,
-                cuerpo: { secciones: elegidas, nombre_mazo: nombreMazo, dueno: dueno.trim() || null },
+                cuerpo: { secciones: elegidas, nombre_mazo: nombreMazo, dueno: duenoFijo ?? (dueno.trim() || null) },
               })}
             >
               Agregar {total} cartas a la wishlist

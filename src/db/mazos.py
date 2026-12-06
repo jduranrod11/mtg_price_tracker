@@ -9,7 +9,7 @@ from collections import Counter
 from datetime import datetime
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from src.db import coleccion as db_coleccion
@@ -99,8 +99,19 @@ def editar_entrada(session: Session, entrada: MazoEntrada, cambios: dict) -> Non
     session.flush()
 
 
-def comandantes_de_otros(session: Session, mazo_id: int) -> Set[str]:
-    """Los comandantes de los demás mazos (F5: no se proponen para entrar a este)."""
-    return set(session.scalars(select(MazoEntrada.carta_nombre).where(
-        MazoEntrada.mazo_id != mazo_id, MazoEntrada.seccion == "comandante")))
+def comandantes_de_otros(session: Session, mazo_id: int, dueno: Optional[str] = None) -> Set[str]:
+    """Los comandantes de los demás mazos (F5: no se proponen para entrar a este). Con `dueno`, solo
+    los de sus mazos: los de otra persona no se mueven al armar el suyo (`cuentas.md`)."""
+    consulta = select(MazoEntrada.carta_nombre).where(MazoEntrada.mazo_id != mazo_id, MazoEntrada.seccion == "comandante")
+    if dueno is not None:
+        consulta = consulta.join(Mazo, Mazo.id == MazoEntrada.mazo_id).where(Mazo.dueno == dueno)
+    return set(session.scalars(consulta))
+
+
+def mazo_ajeno(session: Session, nombre: str, url: Optional[str], persona: Optional[str]) -> bool:
+    """Si importar `nombre` (o `url`) caería sobre un mazo de otra persona (`cuentas.md`)."""
+    condicion = Mazo.nombre == nombre
+    if url:
+        condicion = or_(condicion, Mazo.fuente_url == url)
+    return session.scalars(select(Mazo.id).where(condicion, Mazo.dueno != persona)).first() is not None
 

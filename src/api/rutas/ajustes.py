@@ -26,9 +26,11 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from src.api.acceso import persona_de, usuario_de
+from src.db.mazos import mazo_ajeno
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import valor_json
@@ -270,7 +272,8 @@ _lock_mazos = threading.Lock()
 
 class PedidoMazo(BaseModel):
     url: Optional[str] = None
-    texto: Optional[str] = None
+    # Una lista pegada: un mazo pesa unos KB; el tope evita llenar la wishlist común de un golpe.
+    texto: Optional[str] = Field(default=None, max_length=100_000)
     nombre: Optional[str] = None
 
 
@@ -310,11 +313,22 @@ class ImportacionMazo(BaseModel):
 
 
 @router.post("/mazos/{id_mazo}/importar")
-def importar_mazo(id_mazo: str, pedido: ImportacionMazo, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def importar_mazo(id_mazo: str, pedido: ImportacionMazo, request: Request,
+                  cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    # Un amigo importa a su nombre (`cuentas.md`).
+    usuario = usuario_de(request)
+    pedido.dueno = persona_de(usuario, pedido.dueno) or pedido.dueno
     with _lock_mazos:
         mazo = _mazos.get(id_mazo)
     if mazo is None:
         raise HTTPException(404, "Ese mazo ya no está cargado: vuelve a pegarlo.")
+    if not usuario.admin:
+        # `importar_a_wishlist` reusa el mazo que encuentre por URL o por nombre, de quien sea, y le
+        # cambia el dueño (con sus copias armadas): un amigo no puede pisar uno ajeno (lo encontró
+        # `revisor-reglas`). El mensaje no dice de quién es ni su URL.
+        with cache.sesiones() as sesion:
+            if mazo_ajeno(sesion, pedido.nombre_mazo.strip(), mazo.url, usuario.persona):
+                raise HTTPException(409, "Ya hay un mazo con ese nombre o ese enlace: ponle otro nombre.")
     desconocidas = set(pedido.secciones) - set(SECCIONES)
     if desconocidas or not pedido.secciones:
         raise HTTPException(422, "Elige al menos una sección válida.")
@@ -324,7 +338,8 @@ def importar_mazo(id_mazo: str, pedido: ImportacionMazo, cache: CacheDatos = Dep
                 sesion, mazo, secciones=pedido.secciones, nombre_mazo=pedido.nombre_mazo.strip(), dueno=pedido.dueno,
             )
         except MazoEnConflicto as e:
-            raise HTTPException(409, str(e))
+            # A un amigo no se le muestra la URL del mazo ajeno que trae el mensaje.
+            raise HTTPException(409, str(e) if usuario.admin else "Ya hay un mazo con ese nombre: ponle otro.")
         except ValueError as e:
             raise HTTPException(422, str(e))
     with _lock_mazos:

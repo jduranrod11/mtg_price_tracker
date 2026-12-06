@@ -19,8 +19,7 @@ Todo se ejecuta con `uv` (nunca `python` ni `pip` directo):
 ```bash
 uv run main.py                        # Pipeline completo: extracción, carga y reporte del día
 uv run main.py --tienda https://x.cl  # Acota la corrida a esa tienda (se puede repetir)
-uv run scripts/servidor.py --abrir    # App web: API + front compilado en http://127.0.0.1:8000
-uv run scripts/servidor.py --compilar # Compila el front (npm ci + build) y arranca
+uv run scripts/servidor.py --abrir    # App web: API + front compilado en http://127.0.0.1:8000 (--compilar: npm ci + build antes)
 uv run reporte_oportunidades.py       # Solo el reporte Markdown, sobre los datos ya cargados
 uv run pytest -q                      # Suite completa (rápida, sin red)
 uv run alembic upgrade head           # Migraciones de esquema
@@ -35,6 +34,7 @@ uv run scripts/publicar_movil.py      # Publica a mano la foto para el móvil (-
 uv run scripts/importar_whatsapp.py   # Importa los chats de chats_whatsapp/ (--estado, --sin-bajar); importar_manabox.py: la colección
 uv run scripts/sondear_set.py mbc     # Un set entero en todas las tiendas, sin wishlist ni base (--comparar, --solo-sistema)
 uv run scripts/respaldar_base.py      # Respaldo de la base ahora (--listar, --revisar-indices); cada corrida ya respalda sola
+uv run scripts/configurar_cuentas.py  # Login de los amigos (auth.env): --proyecto/--api-key/--admin, --persona N=correo, --quitar, --rotar-secreto, --estado
 ```
 
 El front vive en `web/` y se maneja con Node (`npm`, desde esa carpeta):
@@ -68,7 +68,7 @@ Por áreas; la lista archivo por archivo está al final de cada regla (*Archivos
 | `src/utils/` | `parsers.py` (atributos del título), `tokens.py`, `logger.py`, `energia.py` (no suspender en corrida) |
 | `scripts/`, `migrations/`, `tests/` | Las consolas de *Comandos*, Alembic (dueño del esquema) y pruebas |
 | `.claude/` | Reglas (`rules/`: el detalle de cada tema, índice abajo). Skills: `consultar-base`, `diagnosticar-corrida` (con script, solo lectura), `integrar-worktree`, `fixture-real`, `systematic-debugging`, `verification-before-completion`. Subagentes (`agents/`: `diagnosticador`, `verificador-tiendas`, `revisor-reglas`, `escriba-reglas`), guardias (`hooks/`) y automatizaciones de Orca (`automatizaciones/`): `agentes.md`. Plugins y hookify: `stack.md` |
-| Fuera de git, por máquina | `ck_clearance.txt`, `telegram.env`, `gmail.env`, `cloudflare.env`, `respaldo.env`, `chats_whatsapp/`, `respaldos/`, `catalogo_scryfall.db` (caché) |
+| Fuera de git, por máquina | `ck_clearance.txt`, `telegram.env`, `gmail.env`, `cloudflare.env`, `respaldo.env`, `auth.env`, `chats_whatsapp/`, `respaldos/`, `catalogo_scryfall.db` (caché) |
 
 ## Dónde está el detalle
 
@@ -87,8 +87,8 @@ regla**: ahí está por qué las cosas son como son, y casi todo está medido.
 | `corridas.md` | Reglas #8 `dim_ejecucion` y cerrojo, #9 tarea diaria |
 | `alertas.md` | Reglas #10: mensaje de Telegram e imagen |
 | `app-web.md` | Reglas #5 imágenes, #6 escrituras y líneas de avance, *App web* |
-| `movil.md` | *Foto para el móvil* |
-| `whatsapp.md` | *Ofertas de WhatsApp* |
+| `movil.md`, `whatsapp.md` | *Foto para el móvil*; *Ofertas de WhatsApp* |
+| `cuentas.md` | Login de amigos (Firebase + Tailscale Funnel), sesión, qué ve cada uno, `auth.env` |
 | `catalogo.md`, `coleccion-mazos.md`, `analisis-mazos.md`, `constructor.md` | *Catálogo de cartas*, *Identidad de un token*, *Importar un mazo entero*; el **plan** de colección, mazos y constructor de Commander (F1-F6); el análisis y bracket de un mazo (F4); el constructor: mejorar y armar (F5) |
 | `busqueda.md`, `sondeo.md` | *Buscar una sola carta*; *Sondear un set entero* |
 | `compras.md` | «La compré»: compras registradas, personas, destino en la colección y estadísticas |
@@ -106,10 +106,10 @@ los `paths:`: un patrón que no calza no da error, la regla simplemente deja de 
 
 Python 3.13+ con `uv`; SQLite con `SQLAlchemy` y `Alembic`; extracción con `httpx` y `asyncio`
 (`BeautifulSoup` solo donde no hay API); app web con `FastAPI` + `uvicorn` y React + TypeScript +
-Vite, Tailwind v4 y gráficos SVG propios; `pytest` y Vitest. Las excepciones están acotadas:
-`curl_cffi` solo para el pricelist de Card Kingdom y Moxfield, `playwright` solo en
-`scripts/renovar_pase.py`, `scipy` solo para el optimizador, `Pillow` solo para las imágenes de
-Telegram y `wrangler` solo para publicar la foto del móvil.
+Vite, Tailwind v4, gráficos SVG propios; `pytest` y Vitest. Excepciones acotadas: `curl_cffi` solo
+para el pricelist de Card Kingdom y Moxfield, `playwright` solo en `scripts/renovar_pase.py`, `scipy`
+solo para el optimizador, `Pillow` solo para las imágenes de Telegram, `wrangler` solo para publicar
+la foto del móvil, `google-auth` solo para el login y `firebase` solo en la entrada del front.
 
 Las dependencias declaradas en `pyproject.toml` deben coincidir con lo que realmente se importa:
 si agregas un import, decláralo; si eliminas el último uso de un paquete, sácalo.

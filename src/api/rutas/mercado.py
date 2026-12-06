@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import List, Optional
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -38,6 +38,7 @@ from src.analytics.dolar_efectivo import (
     vendedor_de_url,
 )
 from src.analytics.optimizador import optimizar_pedido
+from src.api.acceso import Usuario, usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import registros, valor_json
@@ -126,8 +127,13 @@ def _filtrar(
     tipo: Optional[str],
     mazos: List[str],
     tiendas: List[str],
+    persona: Optional[str] = None,
 ) -> pd.DataFrame:
     filtrado = df if incluir_inactivas else solo_activas(df)
+    if persona is not None:
+        # Un amigo ve las cartas que le faltan a él (`Necesitan`, por coma), no la wishlist de todos.
+        filtrado = filtrado[filtrado["Necesitan"].fillna("").map(
+            lambda valor: persona in [p.strip() for p in str(valor).split(",")])]
     if tipo in (TIPO_CARTA, TIPO_TOKEN):
         filtrado = filtrado[filtrado["Tipo"] == tipo]
     if mazos:
@@ -145,6 +151,27 @@ def _filtrar(
     return filtrado
 
 
+def _mazo_visible(request: Request, cache: CacheDatos, mazo: object) -> Optional[str]:
+    """Los mazos de una carta que ve quien pide: un amigo, solo los suyos (`cuentas.md`)."""
+    persona = _de_amigo(usuario_de(request))
+    if persona is None:
+        return valor_json(mazo)
+    propios = _mazos_propios(cache, persona)
+    return " · ".join(m for m in separar_mazos(mazo if isinstance(mazo, str) else None) if m in propios) or None
+
+
+def _de_amigo(usuario: Usuario) -> Optional[str]:
+    """La persona a la que se acota el mercado: un amigo; None para el administrador."""
+    return None if usuario.admin else usuario.persona
+
+
+def _solo_lo_suyo(cartas: List[dict], persona: str, propios: set) -> None:
+    """Un amigo no ve los mazos ni los nombres de los demás en sus filas (`cuentas.md`)."""
+    for fila in cartas:
+        fila["necesitan"] = persona
+        fila["mazo"] = " · ".join(m for m in separar_mazos(fila.get("mazo")) if m in propios) or None
+
+
 def _ordenar_por_dolar_efectivo(df: pd.DataFrame) -> pd.DataFrame:
     """De mejor a peor Dólar Efectivo; las sin referencia al final, por precio."""
     return df.sort_values(
@@ -154,6 +181,7 @@ def _ordenar_por_dolar_efectivo(df: pd.DataFrame) -> pd.DataFrame:
 
 @router.get("/carrito")
 def carrito(
+    request: Request,
     canasta: int = Query(CANASTA_CARTAS, ge=1, le=50),
     tolerancia: float = Query(TOLERANCIA_PREFERENCIA, ge=0, le=1),
     incluir_inactivas: bool = False,
@@ -162,11 +190,18 @@ def carrito(
     tienda: List[str] = Query(default_factory=list),
     cache: CacheDatos = Depends(obtener_cache),
 ) -> dict:
-    """La mejor oferta de cada carta, ordenada por Dólar Efectivo, y sus pedidos."""
+    """La mejor oferta de cada carta, ordenada por Dólar Efectivo, y sus pedidos. Para un amigo,
+    solo las cartas que le faltan a él (`cuentas.md`)."""
     tasa = _tasa_o_409(cache)
+    persona = _de_amigo(usuario_de(request))
+    propios = _mazos_propios(cache, persona) if persona is not None else set()
+    if persona is not None:
+        incluir_inactivas = False
     df = cache.snapshot()
     base_filtros = df if incluir_inactivas else solo_activas(df)
-    filtrado = _filtrar(df, incluir_inactivas, tipo, mazo, tienda)
+    if persona is not None:
+        base_filtros = _filtrar(df, False, None, [], [], persona)
+    filtrado = _filtrar(df, incluir_inactivas, tipo, mazo, tienda, persona)
 
     bench = (
         calcular_benchmark_dolar_efectivo(filtrado, tasa_ref=tasa, canasta=canasta, tolerancia=tolerancia)
@@ -189,6 +224,8 @@ def carrito(
     cartas = registros(bench, COLUMNAS_CARTA)
     for fila in cartas:
         fila["ficha"] = fichas.get(fila["carta"])
+    if persona is not None:
+        _solo_lo_suyo(cartas, persona, propios)
 
     total = pedidos[pedidos["Tienda"] == "TOTAL"] if not pedidos.empty else pd.DataFrame()
     por_pedido = pedidos[pedidos["Tienda"] != "TOTAL"] if not pedidos.empty else pd.DataFrame()
@@ -220,7 +257,7 @@ def carrito(
         "pedidos": registros(por_pedido, COLUMNAS_PEDIDO),
         "total": registros(total, COLUMNAS_PEDIDO)[0] if not total.empty else None,
         "conteo_evaluacion": conteo,
-        "cartas_activas": _cartas_activas(cache),
+        "cartas_activas": _cartas_activas(cache) if persona is None else _cartas_activas_de(cache, persona),
         "vendedores_marketplace": {
             "cartas": int(sum(vendedores.values())),
             "vendedores": len(vendedores),
@@ -228,12 +265,30 @@ def carrito(
         },
         "opciones": {
             "mazos": sorted(
-                {m for valor in base_filtros["Mazo"].dropna().unique() for m in separar_mazos(valor)}
+                {m for valor in base_filtros["Mazo"].dropna().unique() for m in separar_mazos(valor)
+                 if persona is None or m in propios}
             ) if not base_filtros.empty else [],
             "tiendas": sorted(locales["Tienda"].unique()) if not locales.empty else [],
         },
         "orden_preferencia": [f"{i}/{e}" for (i, e), _ in sorted(ORDEN_PREFERENCIA.items(), key=lambda x: x[1])],
     }
+
+
+def _mazos_propios(cache: CacheDatos, persona: str) -> set:
+    from src.db.models import Mazo
+
+    with cache.sesiones() as sesion:
+        return {m.nombre for m in sesion.query(Mazo).filter(Mazo.dueno == persona)}
+
+
+def _cartas_activas_de(cache: CacheDatos, persona: str) -> int:
+    """Las cartas que se buscan porque le faltan a esta persona: el denominador de un amigo."""
+    from src.db.wishlist import membresias
+
+    with cache.sesiones() as sesion:
+        suyas = membresias(sesion)
+        return sum(1 for w in listar_wishlist(sesion, solo_activas=True)
+                   if any(m.dueno == persona and m.pendiente for m in suyas.get(w.carta_nombre, [])))
 
 
 def _cartas_activas(cache: CacheDatos) -> int:
@@ -246,6 +301,7 @@ def _cartas_activas(cache: CacheDatos) -> int:
 
 @router.get("/cartas/{nombre}/ofertas")
 def ofertas_de_carta(
+    request: Request,
     nombre: str,
     canasta: int = Query(CANASTA_CARTAS, ge=1, le=50),
     cache: CacheDatos = Depends(obtener_cache),
@@ -273,7 +329,7 @@ def ofertas_de_carta(
     return {
         "carta": nombre,
         "tipo": valor_json(primera.get("Tipo")),
-        "mazo": valor_json(primera.get("Mazo")),
+        "mazo": _mazo_visible(request, cache, primera.get("Mazo")),
         "generado_por": valor_json(primera.get("Generado_Por")),
         "ficha": cache.fichas().get(nombre),
         "tasa": cache.tasa(),
@@ -313,6 +369,7 @@ def rechazar_oferta(rechazo: Rechazo, cache: CacheDatos = Depends(obtener_cache)
 
 @router.get("/optimizador")
 def optimizador(
+    request: Request,
     canasta: int = Query(CANASTA_CARTAS, ge=1, le=50),
     tolerancia: float = Query(TOLERANCIA_PREFERENCIA, ge=0, le=1),
     max_pedidos: Optional[int] = Query(None, ge=1),
@@ -322,9 +379,11 @@ def optimizador(
     tienda: List[str] = Query(default_factory=list),
     cache: CacheDatos = Depends(obtener_cache),
 ) -> dict:
-    """En qué pedidos comprar qué para pagar lo menos posible (MILP exacto, Reglas #7)."""
+    """En qué pedidos comprar qué para pagar lo menos posible (MILP exacto, Reglas #7). Para un
+    amigo, con las cartas que le faltan a él."""
     tasa = _tasa_o_409(cache)
-    filtrado = _filtrar(cache.snapshot(), incluir_inactivas, tipo, mazo, tienda)
+    persona = _de_amigo(usuario_de(request))
+    filtrado = _filtrar(cache.snapshot(), incluir_inactivas and persona is None, tipo, mazo, tienda, persona)
 
     def _resolver():
         bench = calcular_benchmark_dolar_efectivo(filtrado, tasa_ref=tasa, canasta=canasta, tolerancia=tolerancia)
@@ -335,8 +394,9 @@ def optimizador(
         return optimizar_pedido(locales, tolerancia=tolerancia, max_pedidos=tope, df_ranking=bench), posibles
 
     # Medio segundo de HiGHS por pedido: se memoriza por parámetros, igual que la serie.
-    clave = ("optimizador", canasta, round(tolerancia, 4), max_pedidos, incluir_inactivas, tipo,
-             tuple(sorted(mazo)), tuple(sorted(tienda)))
+    # La persona va en la clave: el caché es uno para todos (lo encontró `revisor-reglas`).
+    clave = ("optimizador", persona, canasta, round(tolerancia, 4), max_pedidos, incluir_inactivas and persona is None,
+             tipo, tuple(sorted(mazo)), tuple(sorted(tienda)))
     resultado, posibles = cache.obtener(clave, _resolver)
 
     pedidos = resultado.pedidos

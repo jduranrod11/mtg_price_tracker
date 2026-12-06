@@ -11,6 +11,7 @@ import { useSearchParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
 import { useBusqueda, useIniciarBusqueda, useTiendas, useVeredicto } from '../api/consultas'
+import { useEsAdmin } from '../lib/sesion'
 import type { Busqueda, OfertaBuscada, Situacion } from '../api/tipos'
 import { Anteriores, ComparacionBusquedas, Historial, fechaHoraBusqueda } from '../componentes/HistorialBusquedas'
 import { CartaQueSeDaVuelta, Dorso } from '../componentes/Dorso'
@@ -66,6 +67,9 @@ function SelectorVeredicto({ oferta, idBusqueda }: { oferta: OfertaBuscada; idBu
 }
 
 function Resultado({ busqueda }: { busqueda: Busqueda }) {
+  // El veredicto cambia cómo se mide la carta para todos: es del administrador (`cuentas.md`).
+  const esAdmin = useEsAdmin()
+  const editable = busqueda.editable && esAdmin
   const [verOtras, setVerOtras] = useState(false)
   const { carta, mejor } = busqueda
   const ofertas = busqueda.ofertas ?? []
@@ -159,7 +163,7 @@ function Resultado({ busqueda }: { busqueda: Busqueda }) {
                   <th className="py-2 pr-2 text-right font-medium">Costo real</th>
                   <th className="py-2 pr-2 text-right font-medium">Dólar ef.</th>
                   <th className="py-2 pr-2 font-medium">Situación</th>
-                  {busqueda.editable && <th className="py-2 pr-2 font-medium">¿Es esta impresión?</th>}
+                  {editable && <th className="py-2 pr-2 font-medium">¿Es esta impresión?</th>}
                   <th className="py-2" />
                 </tr>
               </thead>
@@ -183,7 +187,7 @@ function Resultado({ busqueda }: { busqueda: Busqueda }) {
                         : <span className="text-tenue">—</span>}
                     </td>
                     <td className="py-2 pr-2"><Insignia tono={SITUACION[o.situacion].tono}>{SITUACION[o.situacion].texto}</Insignia></td>
-                    {busqueda.editable && <td className="py-2 pr-2"><SelectorVeredicto oferta={o} idBusqueda={busqueda.id} /></td>}
+                    {editable && <td className="py-2 pr-2"><SelectorVeredicto oferta={o} idBusqueda={busqueda.id} /></td>}
                     <td className="py-2 text-right">
                       {o.url && (
                         <a href={o.url} target="_blank" rel="noreferrer" className="rounded-md p-1.5 text-suave hover:text-acento">
@@ -226,6 +230,8 @@ export function Buscar() {
   const { parametros } = useParametros()
   const [params, setParams] = useSearchParams()
   const id = params.get('id')
+  // El historial y las comparaciones son de todos (y del bot): del administrador (`cuentas.md`).
+  const admin = useEsAdmin()
   // Con qué búsqueda anterior se compara la abierta (`?id=...&con=...`).
   const con = params.get('con')
   const cliente = useQueryClient()
@@ -307,13 +313,13 @@ export function Buscar() {
       {datos?.estado === 'lista' && (
         <>
           <Resultado busqueda={datos} />
-          <Anteriores
+          {admin && <Anteriores
             id={datos.id} carta={datos.carta.nombre}
             setCode={datos.carta.impresion?.set_code ?? null} numero={datos.carta.impresion?.numero ?? null}
             comparandoCon={con}
             alComparar={(otra) => setParams(otra ? { id: datos.id, con: otra } : { id: datos.id })}
-          />
-          {con && (
+          />}
+          {admin && con && (
             <ComparacionBusquedas
               antes={con} ahora={datos.id} canasta={parametros.canasta} tolerancia={parametros.tolerancia}
               alCerrar={() => setParams({ id: datos.id })}
@@ -323,7 +329,7 @@ export function Buscar() {
       )}
     </div>
     <div className="xl:sticky xl:top-20">
-      <Historial actual={id} alElegir={(otro) => setParams({ id: otro })} />
+      {admin && <Historial actual={id} alElegir={(otro) => setParams({ id: otro })} />}
     </div>
     </div>
   )

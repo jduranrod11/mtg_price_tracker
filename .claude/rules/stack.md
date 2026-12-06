@@ -28,6 +28,11 @@ paths:
   Compilar el front pide Node.js; servirlo no (lo sirve la misma app de Python).
 * **Publicación al móvil:** `wrangler` (devDependency de `web/`) **solo** para subir la foto a
   un Worker de Cloudflare desde `src/movil.py`. Pide Node.js en la máquina que corre la corrida.
+* **Cuentas:** `google-auth` **solo** para verificar los ID tokens de Firebase
+  (`src/api/rutas/sesion.py`); trae `cryptography`, `pyasn1`, `pyasn1-modules` y `rsa`. No hay
+  alternativa en el stack: la firma RS256 de Google necesita criptografía. En `web/`, `firebase`
+  (solo `firebase/app` y `firebase/auth`), cargado dinámicamente en la pantalla de entrada
+  (`cuentas.md`, 2026-12-06).
 * **Optimización:** `scipy` solo por `scipy.optimize.milp` (HiGHS), para el optimizador de pedido
 * **Imágenes de Telegram:** `Pillow` solo para dibujar las alertas y las respuestas del bot
   (`src/imagenes_telegram.py`), con las fuentes de Windows (Segoe UI) y la Cinzel del front

@@ -115,6 +115,7 @@ function servidor(detalle: DetalleMazo = DETALLE) {
         ya_no_le_faltan: ['Sol Ring', 'Damn'],
       })
     }
+    if (url.includes('/api/personas')) return responder({ personas: [{ nombre: 'Pepe', correo: null }] })
     if (url.includes('/api/mazos/7/analisis')) return responder(ANALISIS)
     if (url.includes('/api/mazos/7')) return responder(detalle)
     return responder({ mazos: [RESUMEN, VIEJO] })

@@ -11,6 +11,7 @@ import { urlImagen } from '../api/cliente'
 import { useOfertas, useRechazarOferta } from '../api/consultas'
 import type { CartaCarrito, Oferta, OfertasCarta } from '../api/tipos'
 import { clp, entero, tiendaCorta, usd } from '../lib/formato'
+import { useEsAdmin } from '../lib/sesion'
 import { FormularioCompra } from './FormularioCompra'
 import { ETIQUETA_EVALUACION, Impresion, TONO_EVALUACION } from './TablaCarrito'
 import { Boton, Cargando, EnlaceBoton, Insignia, PanelLateral } from './ui/base'
@@ -140,9 +141,12 @@ export function DetalleCarta({ carta, canasta, alCerrar }: {
   carta: CartaCarrito | null; canasta: number; alCerrar: () => void
 }) {
   const { data, isLoading } = useOfertas(carta?.carta ?? null, canasta)
+  const admin = useEsAdmin()
   if (!carta) return null
   return (
-    <FichaCarta carta={carta} canasta={canasta} datos={data} cargando={isLoading} alCerrar={alCerrar} rechazable comprable />
+    // «No es esta» cambia el ranking de todos: solo el administrador (`cuentas.md`).
+    <FichaCarta carta={carta} canasta={canasta} datos={data} cargando={isLoading} alCerrar={alCerrar} rechazable={admin}
+                comprable />
   )
 }
 

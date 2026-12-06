@@ -121,7 +121,8 @@ que pocos usuarios conocidos busquen con sus propias listas. Fases aprobadas:
    lo que es de SQLite (~18 archivos; la caché por `data_version`), el cerrojo por `pid` y la
    corrida como subproceso.
 2. **Card Kingdom local**: el PC renueva el pase, baja el pricelist y lo sube a Cloud Storage.
-3. **Cuentas** (Firebase Authentication) y listas propias, con **caché diaria por carta y
+3. **Cuentas** (Firebase Authentication; **adelantadas el 2026-12-06** con el camino inmediato
+   PC + Tailscale Funnel + Firebase Auth, ver `cuentas.md`: esta fase reusa ese login) y listas propias, con **caché diaria por carta y
    tienda** (idea del usuario) para no multiplicar la carga sobre las tiendas.
 4. **Dominio**: uno gratis por ahora (`*.web.app` de Firebase Hosting o `*.run.app` de Cloud
    Run); un `.cl` no hace falta todavía.

@@ -3,6 +3,15 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def sin_login(monkeypatch, tmp_path):
+    """Aunque exista `auth.env` en la máquina, la app de las pruebas no pide login: las de cuentas
+    pasan su `ConfigAuth` a `crear_app` (`tests/test_cuentas.py`)."""
+    import src.api.acceso as acceso
+
+    monkeypatch.setattr(acceso, "ARCHIVO_CONFIG", tmp_path / "auth.env.no-existe")
+
+
+@pytest.fixture(autouse=True)
 def sin_gmail(monkeypatch, tmp_path):
     """La suite no sale a la red: aunque exista `gmail.env` en la máquina, el bot
     de las pruebas no revisa los borradores de verdad (`src/correo_whatsapp.py`)."""

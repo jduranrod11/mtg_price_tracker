@@ -19,6 +19,8 @@ import { Aviso, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/u
 import { Desplegable, SeleccionMultiple } from '../componentes/ui/desplegable'
 import { clp, entero, haceHoras, tiendaCorta } from '../lib/formato'
 import { PARAMETROS_POR_DEFECTO, useParametros } from '../lib/parametros'
+import { useEsAdmin } from '../lib/sesion'
+import { Link } from 'react-router-dom'
 
 export function Kpi({ etiqueta, valor, detalle, tono }: {
   etiqueta: string; valor: string; detalle?: string; tono?: 'bueno'
@@ -180,7 +182,8 @@ export function Comprar() {
   const [elegida, setElegida] = useState<CartaCarrito | null>(null)
   const [optimizando, setOptimizando] = useState(false)
   const busquedaDiferida = useDeferredValue(busqueda)
-  const whatsapp = useWhatsapp()
+  const admin = useEsAdmin()
+  const whatsapp = useWhatsapp('wishlist', admin)
   const marcasWhatsapp = useMemo(() => marcasDeWhatsapp(whatsapp.data?.cartas), [whatsapp.data])
 
   const visibles = useMemo(() => {
@@ -197,7 +200,8 @@ export function Comprar() {
 
   return (
     <div className="space-y-5">
-      {estado.data && <FlujoDiario estado={estado.data} />}
+      {/* Correr y renovar el pase es del administrador (`cuentas.md`). */}
+      {admin && estado.data && <FlujoDiario estado={estado.data} />}
       {estado.data?.whatsapp && <AvisoExportar grupos={estado.data.whatsapp} compacto />}
 
       {estado.data?.promociones.map((p) => (
@@ -209,7 +213,8 @@ export function Comprar() {
 
       {(() => {
         // Una tienda que no corre hace días queda en el ranking con precios viejos.
-        const atrasadas = estado.data?.frescura.tiendas.filter((t) => t.atrasada && !t.benchmark) ?? []
+        // Es operación del administrador (`cuentas.md`): un amigo no puede hacer nada con eso.
+        const atrasadas = admin ? estado.data?.frescura.tiendas.filter((t) => t.atrasada && !t.benchmark) ?? [] : []
         return atrasadas.length > 0 && (
           <p className="flex items-center gap-2 text-sm text-medio">
             <Clock className="size-4" />
@@ -220,6 +225,13 @@ export function Comprar() {
 
       {sinTasa && <Aviso tono="malo" titulo="Falta la tasa CLP/USD">{carrito.error?.message}</Aviso>}
       {carrito.error && !sinTasa && <Aviso tono="malo" titulo="No se pudo cargar el carrito">{carrito.error.message}</Aviso>}
+      {!admin && datos && datos.cartas_activas === 0 && (
+        <Aviso tono="info" titulo="Todavía no hay cartas que te falten">
+          Importa tus mazos en <Link to="/mazos" className="text-acento underline">Mazos</Link> (de Moxfield o
+          Archidekt): acá verás lo que te falta, dónde está más barato y en qué pedidos conviene comprarlo.
+          Los precios se actualizan cada día.
+        </Aviso>
+      )}
       {carrito.isLoading && <Cargando texto="Calculando el carrito…" />}
 
       {datos && (
@@ -280,12 +292,12 @@ export function Comprar() {
               Solo convenientes
             </label>
             <Parametros />
-            <a
+            {admin && <a
               href={urlCatalogo(parametros)} title="Todas las ofertas vigentes con estos filtros, no solo las ganadoras"
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-borde bg-superficie px-3 text-sm text-suave hover:text-texto"
             >
               <Download className="size-4" /> Catálogo CSV
-            </a>
+            </a>}
             {(parametros.mazos.length > 0 || parametros.tiendas.length > 0 || parametros.tipo) && (
               <button
                 type="button"

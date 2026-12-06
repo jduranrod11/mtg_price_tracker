@@ -1,0 +1,263 @@
+"""Cuentas: login con Google y qué puede hacer cada uno (`cuentas.md`, 2026-12-06).
+
+Con la base sembrada por el pipeline de `tests/test_api.py` (Defile y Sol Ring en el mazo de
+Sheoldred, de Pepe). Pepe es el administrador; Mari y Adriano, amigos. El token de Google se
+reemplaza: verificarlo de verdad sale a la red (la firma la comprueba `google-auth`).
+"""
+import pytest
+from fastapi.testclient import TestClient
+
+from src.api import acceso
+from src.db.models import Mazo, Persona
+from tests.test_api import _sembrar, base, entorno  # noqa: F401  (fixtures)
+
+CONFIG = acceso.ConfigAuth(proyecto="mtg-prueba", api_key="clave-publica", dominio_auth="mtg-prueba.firebaseapp.com",
+                           secreto="s" * 40, administradores=("pepe@ejemplo.cl",))
+TOKENS = {"token-de-pepe-0000000000": "pepe@ejemplo.cl", "token-de-mari-0000000000": "mari@ejemplo.cl",
+          "token-de-adriano-000000000": "adriano@ejemplo.cl", "token-de-extrano-00000000": "extrano@ejemplo.cl"}
+
+
+@pytest.fixture
+def app(base, entorno, monkeypatch):  # noqa: F811
+    from src.api import crear_app
+
+    engine, Sesion, _ = base
+    _sembrar(Sesion)
+    with Sesion() as sesion:
+        for nombre in ("Pepe", "Mari", "Adriano"):
+            sesion.add(Persona(nombre=nombre, correo=f"{nombre.lower()}@ejemplo.cl"))
+        sesion.commit()
+
+    def verificar(token: str, proyecto: str) -> str:
+        assert proyecto == "mtg-prueba"
+        if token not in TOKENS:
+            raise ValueError("token inválido")
+        return TOKENS[token]
+
+    monkeypatch.setattr(acceso, "verificar_token_google", verificar)
+    return crear_app(engine=engine, sesiones=Sesion, vigilar=False, web_dist=None, auth=CONFIG)
+
+
+def _entrar(app, quien: str) -> TestClient:
+    cliente = TestClient(app)
+    respuesta = cliente.post("/api/sesion", json={"token": next(t for t, c in TOKENS.items() if c.startswith(quien))})
+    assert respuesta.status_code == 200, respuesta.text
+    return cliente
+
+
+def test_sin_sesion_la_api_pide_entrar_salvo_el_login(app) -> None:
+    cliente = TestClient(app)
+    assert cliente.get("/api/carrito").status_code == 401
+    assert cliente.get("/api/sesion").status_code == 401
+    assert cliente.get("/api/auth/config").json() == {
+        "activo": True, "firebase": {"apiKey": "clave-publica", "authDomain": "mtg-prueba.firebaseapp.com",
+                                     "projectId": "mtg-prueba"}}
+
+
+def test_solo_entran_los_correos_registrados(app) -> None:
+    cliente = TestClient(app)
+    extrano = cliente.post("/api/sesion", json={"token": "token-de-extrano-00000000"})
+    falso = cliente.post("/api/sesion", json={"token": "token-que-no-firmo-google"})
+    assert extrano.status_code == 403 and "extrano@ejemplo.cl" in extrano.json()["detail"]
+    assert falso.status_code == 401
+    assert cliente.get("/api/carrito").status_code == 401
+
+
+def test_la_sesion_dice_quien_es_y_si_es_administrador(app) -> None:
+    pepe, mari = _entrar(app, "pepe"), _entrar(app, "mari")
+    assert pepe.get("/api/sesion").json() == {"persona": "Pepe", "correo": "pepe@ejemplo.cl", "admin": True}
+    assert mari.get("/api/sesion").json() == {"persona": "Mari", "correo": "mari@ejemplo.cl", "admin": False}
+    mari.delete("/api/sesion")
+    assert mari.get("/api/carrito").status_code == 401
+
+
+def test_una_cookie_alterada_o_vencida_no_sirve(app) -> None:
+    valida = acceso.firmar_sesion("mari@ejemplo.cl", CONFIG.secreto, ahora=1_000_000)
+    assert acceso.leer_sesion(valida, CONFIG.secreto, ahora=1_000_001) == "mari@ejemplo.cl"
+    assert acceso.leer_sesion(valida, CONFIG.secreto, ahora=1_000_000 + acceso.DURACION_SESION + 1) is None
+    assert acceso.leer_sesion(valida, "otro" * 10, ahora=1_000_001) is None
+    firma = valida.rsplit(".", 1)[1]
+    otro_cuerpo = acceso.firmar_sesion("pepe@ejemplo.cl", CONFIG.secreto, ahora=1_000_000).rsplit(".", 1)[0]
+    assert acceso.leer_sesion(f"{otro_cuerpo}.{firma}", CONFIG.secreto, ahora=1_000_001) is None   # firma de otra
+    cliente = TestClient(app)
+    cliente.cookies.set(acceso.COOKIE, f"{otro_cuerpo}.{firma}")
+    assert cliente.get("/api/carrito").status_code == 401
+
+
+def test_un_amigo_no_toca_lo_del_administrador(app) -> None:
+    mari = _entrar(app, "mari")
+    for metodo, ruta in [("post", "/api/corridas"), ("post", "/api/pase/renovacion"), ("get", "/api/ajustes/tiendas"),
+                         ("post", "/api/ajustes/tasa"), ("get", "/api/whatsapp"), ("get", "/api/sondeos"),
+                         ("post", "/api/rechazos"), ("post", "/api/personas"), ("get", "/api/evolucion"),
+                         ("get", "/api/catalogo.csv")]:
+        respuesta = getattr(mari, metodo)(ruta, **({"json": {}} if metodo == "post" else {}))
+        assert respuesta.status_code == 403, (ruta, respuesta.status_code)
+    estado = mari.get("/api/estado").json()
+    assert estado["flujo"] == {"pase": "ok", "corrida": "ok"} and estado["whatsapp"] == []
+
+
+def test_el_administrador_lo_hace_todo(app) -> None:
+    pepe = _entrar(app, "pepe")
+    assert pepe.get("/api/ajustes/tiendas").status_code == 200
+    assert pepe.get("/api/evolucion").status_code == 200
+    assert {p["nombre"] for p in pepe.get("/api/personas").json()["personas"]} >= {"Pepe", "Mari", "Adriano"}
+
+
+def test_un_amigo_ve_solo_lo_suyo(app, base) -> None:  # noqa: F811
+    _, Sesion, _ = base
+    mari = _entrar(app, "mari")
+    with Sesion() as sesion:
+        id_pepe = sesion.query(Mazo).filter(Mazo.dueno == "Pepe").first().id
+    assert mari.get("/api/mazos").json()["mazos"] == []
+    assert mari.get(f"/api/mazos/{id_pepe}").status_code == 403
+    assert mari.get(f"/api/mazos/{id_pepe}/analisis").status_code == 403
+    coleccion = mari.get("/api/coleccion", params={"dueno": "Pepe"}).json()
+    assert coleccion["dueno"] == "Mari" and coleccion["duenos"] == ["Mari"] and set(coleccion["resumen"]) <= {"Mari"}
+    assert [p["nombre"] for p in mari.get("/api/personas").json()["personas"]] == ["Mari"]
+    # El carrito de Pepe (Defile y Sol Ring de su Sheoldred) no es el de Mari.
+    sin_mazos = mari.get("/api/carrito").json()
+    assert sin_mazos["cartas"] == [] and sin_mazos["cartas_activas"] == 0 and sin_mazos["opciones"]["mazos"] == []
+    assert mari.get("/api/compras", params={"persona": "Pepe"}).json()["compras"] == []
+
+
+def test_un_amigo_importa_su_mazo_a_su_nombre_y_ve_su_carrito(app) -> None:
+    mari = _entrar(app, "mari")
+    cargado = mari.post("/api/ajustes/mazos", json={"texto": "1 Sol Ring\n1 Defile", "nombre": "Mazo de Mari"})
+    assert cargado.status_code == 200, cargado.text
+    importado = mari.post(f"/api/ajustes/mazos/{cargado.json()['id']}/importar",
+                          json={"secciones": ["mainboard"], "nombre_mazo": "Mazo de Mari", "dueno": "Pepe"})
+    assert importado.status_code == 200, importado.text
+    mazos = mari.get("/api/mazos").json()["mazos"]
+    assert [(m["nombre"], m["dueno"]) for m in mazos] == [("Mazo de Mari", "Mari")]   # pidió "Pepe": queda suyo
+    carrito = mari.get("/api/carrito").json()
+    assert {c["carta"] for c in carrito["cartas"]} == {"Defile", "Sol Ring"}
+    # Sus filas no nombran el mazo de Pepe ni a Pepe, aunque él también necesita esas cartas.
+    assert {c["mazo"] for c in carrito["cartas"]} == {"Mazo de Mari"}
+    assert {c["necesitan"] for c in carrito["cartas"]} == {"Mari"}
+    assert carrito["opciones"]["mazos"] == ["Mazo de Mari"]
+    assert carrito["cartas_activas"] == 2   # las que le faltan a ella, no las de toda la wishlist
+    # Y el de Pepe sigue con sus dos cartas.
+    pepe = _entrar(app, "pepe")
+    assert {c["carta"] for c in pepe.get("/api/carrito").json()["cartas"]} == {"Defile", "Sol Ring"}
+
+
+def test_un_amigo_compra_a_su_nombre_y_no_anula_lo_ajeno(app, monkeypatch) -> None:
+    from src.db import catalogo as db_catalogo
+
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+    pepe, mari = _entrar(app, "pepe"), _entrar(app, "mari")
+    oferta = next(o for o in pepe.get("/api/cartas/Defile/ofertas").json()["ofertas"] if not o["es_benchmark"])
+    pedido = {"carta": "Defile", "tienda": oferta["tienda"], "url": oferta["url"], "edicion": oferta["edicion"],
+              "idioma": oferta["idioma"], "estado": oferta["estado"], "acabado": oferta["acabado"],
+              "precio": oferta["precio"]}
+    de_pepe = pepe.post("/api/compras", json={**pedido, "persona": "Pepe"}).json()
+    de_mari = mari.post("/api/compras", json={**pedido, "persona": "Pepe"}).json()
+    assert de_pepe["persona"] == "Pepe" and de_mari["persona"] == "Mari"   # pidió a nombre de Pepe: queda suya
+    assert mari.post(f"/api/compras/{de_pepe['id']}/anular").status_code == 403
+    assert [c["persona"] for c in mari.get("/api/compras").json()["compras"]] == ["Mari"]
+
+
+def test_sin_auth_env_la_app_no_pide_login(base, entorno) -> None:  # noqa: F811
+    from src.api import crear_app
+
+    engine, Sesion, _ = base
+    _sembrar(Sesion)
+    cliente = TestClient(crear_app(engine=engine, sesiones=Sesion, vigilar=False, web_dist=None))
+    assert cliente.get("/api/auth/config").json() == {"activo": False}
+    assert cliente.get("/api/sesion").json() == {"persona": None, "correo": None, "admin": True}
+    assert cliente.get("/api/carrito").status_code == 200
+
+
+def test_auth_env_incompleto_no_arranca_abierta(tmp_path) -> None:
+    ruta = tmp_path / "auth.env"
+    ruta.write_text("firebase_proyecto=mtg\nfirebase_api_key=x\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="secreto_sesion"):
+        acceso.leer_config(ruta)
+    ruta.write_text("firebase_proyecto=mtg\nfirebase_api_key=x\nsecreto_sesion=corto\nadministradores=a@b.cl\n",
+                    encoding="utf-8")
+    with pytest.raises(RuntimeError, match="32"):
+        acceso.leer_config(ruta)
+
+
+# --- Regresiones de la revisión de seguridad (2026-12-06) -----------------------------------------
+
+def test_un_amigo_no_se_apropia_de_un_mazo_ajeno_por_su_nombre(app, base) -> None:  # noqa: F811
+    """B1: `importar_a_wishlist` reusa el mazo que encuentra por nombre (de quien sea) y le cambia el
+    dueño con sus copias. Mari pega una lista con el nombre del mazo de Pepe: 409, y sigue de Pepe."""
+    _, Sesion, _ = base
+    mari = _entrar(app, "mari")
+    cargado = mari.post("/api/ajustes/mazos", json={"texto": "1 Sol Ring", "nombre": "x"}).json()
+    respuesta = mari.post(f"/api/ajustes/mazos/{cargado['id']}/importar",
+                          json={"secciones": ["mainboard"], "nombre_mazo": "Sheoldred, the Apocalypse"})
+    assert respuesta.status_code == 409 and "Pepe" not in respuesta.json()["detail"]
+    with Sesion() as sesion:
+        mazo = sesion.query(Mazo).filter(Mazo.nombre == "Sheoldred, the Apocalypse").one()
+        assert mazo.dueno == "Pepe"
+
+
+def test_el_optimizador_no_comparte_su_resultado_entre_personas(app) -> None:
+    """B2: el caché es uno para todos; sin la persona en la clave, Mari recibía el pedido de Pepe."""
+    pepe, mari = _entrar(app, "pepe"), _entrar(app, "mari")
+    de_pepe = pepe.get("/api/optimizador").json()
+    de_mari = mari.get("/api/optimizador").json()
+    assert {a["carta"] for a in de_pepe["asignacion"]} == {"Defile", "Sol Ring"}
+    assert de_mari["asignacion"] == [] and de_mari["pedidos"] == []
+    # Y al revés: si Mari optimiza primero, Pepe sigue recibiendo el suyo.
+    assert {a["carta"] for a in pepe.get("/api/optimizador").json()["asignacion"]} == {"Defile", "Sol Ring"}
+
+
+def test_las_ofertas_de_una_carta_no_nombran_mazos_ajenos(app) -> None:
+    """C2: la ruta devolvía el `Mazo` de todos ("Sheoldred, the Apocalypse")."""
+    mari, pepe = _entrar(app, "mari"), _entrar(app, "pepe")
+    assert mari.get("/api/cartas/Defile/ofertas").json()["mazo"] is None
+    assert pepe.get("/api/cartas/Defile/ofertas").json()["mazo"] == "Sheoldred, the Apocalypse"
+
+
+def test_el_historial_de_busquedas_es_del_administrador(app) -> None:
+    """C4: el historial muestra las búsquedas de todos (y del bot); `fact_busqueda` no tiene persona."""
+    assert _entrar(app, "mari").get("/api/busquedas/historial").status_code == 403
+    assert _entrar(app, "pepe").get("/api/busquedas/historial").status_code == 200
+
+
+def test_con_login_el_mapa_de_la_api_no_queda_publico(app) -> None:
+    """C5: `/docs` y `/openapi.json` quedaban abiertos a internet."""
+    cliente = TestClient(app)
+    assert cliente.get("/docs").status_code == 404 and cliente.get("/openapi.json").status_code == 404
+
+
+def test_sin_login_solo_atiende_a_este_pc(base, entorno) -> None:  # noqa: F811
+    """C1: sin `auth.env` la app entra como administrador; lo que llega por Tailscale Funnel (un proxy:
+    `X-Forwarded-For`, otro `Host`) se rechaza en vez de dar acceso de administrador a internet."""
+    from src.api import crear_app
+
+    engine, Sesion, _ = base
+    _sembrar(Sesion)
+    cliente = TestClient(crear_app(engine=engine, sesiones=Sesion, vigilar=False, web_dist=None))
+    assert cliente.get("/api/carrito").status_code == 200
+    assert cliente.get("/api/carrito", headers={"X-Forwarded-For": "200.1.2.3"}).status_code == 403
+    assert cliente.get("/api/carrito", headers={"Host": "mi-pc.tail1234.ts.net"}).status_code == 403
+    assert cliente.post("/api/corridas", json={}, headers={"X-Forwarded-For": "200.1.2.3"}).status_code == 403
+
+
+def test_quitar_el_correo_corta_el_acceso_al_instante(app, base) -> None:  # noqa: F811
+    """C6: el middleware busca la persona en cada pedido: sin correo, la cookie que tenía ya no sirve."""
+    from src.db.personas import quitar_correo
+
+    _, Sesion, _ = base
+    mari = _entrar(app, "mari")
+    assert mari.get("/api/carrito").status_code == 200
+    with Sesion() as sesion:
+        assert quitar_correo(sesion, "Mari") is True
+    assert mari.get("/api/carrito").status_code == 401
+
+
+def test_un_token_que_no_es_de_google_no_entra(monkeypatch) -> None:
+    """El acceso es "con Google": un token de Firebase de otro proveedor (correo y clave) no sirve."""
+    import google.oauth2.id_token as id_token
+
+    datos = {"email": "mari@ejemplo.cl", "email_verified": True, "firebase": {"sign_in_provider": "password"}}
+    monkeypatch.setattr(id_token, "verify_firebase_token", lambda *a, **k: datos)
+    with pytest.raises(ValueError, match="Google"):
+        acceso.verificar_token_google("token", "mtg-prueba")
+    datos["firebase"]["sign_in_provider"] = "google.com"
+    assert acceso.verificar_token_google("token", "mtg-prueba") == "mari@ejemplo.cl"

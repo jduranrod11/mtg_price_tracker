@@ -7,18 +7,20 @@ import { NavLink, Outlet } from 'react-router-dom'
 
 import { useEstado } from '../api/consultas'
 import { clp } from '../lib/formato'
+import { useEsAdmin } from '../lib/sesion'
 import { SelectorPersona } from './SelectorPersona'
 
+// `admin`: solo el administrador la ve (`cuentas.md`); a un amigo el servidor también se la niega.
 const SECCIONES = [
   { ruta: '/', etiqueta: 'Comprar' },
-  { ruta: '/actualizar', etiqueta: 'Actualizar' },
+  { ruta: '/actualizar', etiqueta: 'Actualizar', admin: true },
   { ruta: '/buscar', etiqueta: 'Buscar carta' },
-  { ruta: '/sondeos', etiqueta: 'Sondear set' },
-  { ruta: '/evolucion', etiqueta: 'Evolución' },
-  { ruta: '/whatsapp', etiqueta: 'WhatsApp' },
+  { ruta: '/sondeos', etiqueta: 'Sondear set', admin: true },
+  { ruta: '/evolucion', etiqueta: 'Evolución', admin: true },
+  { ruta: '/whatsapp', etiqueta: 'WhatsApp', admin: true },
   { ruta: '/mazos', etiqueta: 'Mazos' },
   { ruta: '/coleccion', etiqueta: 'Colección' },
-  { ruta: '/ajustes', etiqueta: 'Ajustes' },
+  { ruta: '/ajustes', etiqueta: 'Ajustes', admin: true },
 ]
 
 // El sello (Urza con la Mightstone y la Weakstone por ojos) es el mismo archivo
@@ -29,6 +31,7 @@ function Logo() {
 
 export function Layout() {
   const { data: estado } = useEstado()
+  const admin = useEsAdmin()
   const corriendo = estado && (estado.corrida.corriendo || estado.corrida_externa || estado.renovacion.corriendo)
   // Un grupo de WhatsApp por exportar: sus mensajes se borran a los 7 días.
   const exportar = (estado?.whatsapp?.length ?? 0) > 0
@@ -44,7 +47,7 @@ export function Layout() {
             </span>
           </NavLink>
           <nav className="-mb-px flex h-full items-stretch gap-1 overflow-x-auto">
-            {SECCIONES.map((s) => (
+            {SECCIONES.filter((s) => admin || !s.admin).map((s) => (
               <NavLink
                 key={s.ruta}
                 to={s.ruta}

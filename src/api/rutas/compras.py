@@ -9,11 +9,12 @@ front ni esta ruta), resuelve la impresión contra el catálogo y escribe por lo
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from src.analytics import compras as analitica_compras
 from src.analytics.dolar_efectivo import CANASTA_CARTAS, dolar_efectivo_de, medir_oferta
+from src.api.acceso import exigir_propia, persona_de, usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import valor_json
@@ -29,9 +30,12 @@ router = APIRouter(prefix="/api", tags=["compras"])
 # --- Personas -------------------------------------------------------------------------
 
 @router.get("/personas")
-def personas(cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def personas(request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    usuario = usuario_de(request)
     with cache.sesiones() as sesion:
-        return {"personas": db_personas.listar_personas(sesion)}
+        lista = db_personas.listar_personas(sesion)
+    # Un amigo se ve solo a sí mismo (`cuentas.md`): ni los nombres ni los correos de los demás.
+    return {"personas": lista if usuario.admin else [p for p in lista if p["nombre"] == usuario.persona]}
 
 
 class NuevaPersona(BaseModel):
@@ -98,7 +102,8 @@ class NuevaCompra(BaseModel):
 
 
 @router.post("/compras", status_code=201)
-def registrar_compra(pedido: NuevaCompra, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def registrar_compra(pedido: NuevaCompra, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    pedido.persona = persona_de(usuario_de(request), pedido.persona) or pedido.persona   # `cuentas.md`
     if "cardkingdom" in pedido.tienda.lower():
         raise HTTPException(status_code=409, detail="Card Kingdom es la referencia de precio, no una compra (Reglas #7).")
     tasa = cache.tasa()
@@ -183,8 +188,11 @@ def _compra_json(c: Compra) -> dict:
 
 
 @router.post("/compras/{compra_id}/anular")
-def anular_compra(compra_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def anular_compra(compra_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     with cache.sesiones() as sesion:
+        propia = sesion.get(Compra, compra_id)
+        if propia is not None:
+            exigir_propia(usuario_de(request), propia.persona)
         try:
             compra = db_compras.anular_compra(sesion, compra_id)
         except ValueError as e:
@@ -195,8 +203,10 @@ def anular_compra(compra_id: int, cache: CacheDatos = Depends(obtener_cache)) ->
 
 
 @router.get("/compras")
-def compras(persona: Optional[str] = None, cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    """Las compras (también las anuladas, marcadas) y sus estadísticas, de todos o de una persona."""
+def compras(request: Request, persona: Optional[str] = None, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Las compras (también las anuladas, marcadas) y sus estadísticas, de todos o de una persona.
+    Un amigo, solo las suyas (`cuentas.md`)."""
+    persona = persona_de(usuario_de(request), persona)
     with cache.sesiones() as sesion:
         filas = [_compra_json(c) for c in db_compras.listar_compras(sesion, persona)]
     resumen = analitica_compras.resumen(filas)

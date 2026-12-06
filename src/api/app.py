@@ -23,9 +23,10 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
+from src.api import acceso
 from src.api.cache import CacheDatos
-from src.api.rutas import (ajustes, busqueda, coleccion, compras, evolucion, imagenes, mazos, mercado, operacion, sondeos,
-                            whatsapp)
+from src.api.rutas import (ajustes, busqueda, coleccion, compras, evolucion, imagenes, mazos, mercado, operacion, sesion,
+                            sondeos, whatsapp)
 
 RAIZ = Path(__file__).resolve().parent.parent.parent
 WEB_DIST = RAIZ / "web" / "dist"
@@ -36,8 +37,12 @@ def crear_app(
     sesiones: Optional[sessionmaker] = None,
     vigilar: bool = True,
     web_dist: Optional[Path] = WEB_DIST,
+    auth: Optional[acceso.ConfigAuth] = None,
 ) -> FastAPI:
-    """Arma la app. Las pruebas pasan su motor temporal y apagan el hilo vigía."""
+    """Arma la app. Las pruebas pasan su motor temporal y apagan el hilo vigía.
+
+    El login (`cuentas.md`) sale de `auth.env`; `auth` lo reemplaza en las pruebas. Sin ninguno
+    de los dos, la app no pide login, como siempre."""
     if engine is None:
         from src.db import engine as engine_por_defecto
         from src.db import SessionLocal
@@ -53,8 +58,21 @@ def crear_app(
         yield
         cache.cerrar()
 
-    app = FastAPI(title="MTG Price Tracker", version="2.0.0", lifespan=ciclo_de_vida)
+    config_auth = auth if auth is not None else acceso.leer_config()
+    # Con login, el mapa de la API (`/docs`, `/openapi.json`) no queda a la vista de internet.
+    sin_docs = {"docs_url": None, "redoc_url": None, "openapi_url": None} if config_auth else {}
+    app = FastAPI(title="MTG Price Tracker", version="2.0.0", lifespan=ciclo_de_vida, **sin_docs)
     app.state.cache = cache
+    app.state.auth = config_auth
+
+    def buscar_persona(correo: str) -> Optional[str]:
+        from src.db.personas import persona_por_correo
+
+        with cache.sesiones() as s:
+            return persona_por_correo(s, correo)
+
+    app.add_middleware(acceso.MiddlewareSesion, config=app.state.auth, buscar_persona=buscar_persona)
+    app.include_router(sesion.router)
 
     app.include_router(operacion.router)
     app.include_router(mercado.router)

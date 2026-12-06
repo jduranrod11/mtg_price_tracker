@@ -63,3 +63,24 @@ def crear_persona(session: Session, nombre: str, correo: Optional[str] = None) -
     session.commit()
     logger.info(f"Persona: {nombre}{f' ({correo})' if correo else ''}.")
     return fila
+
+
+def persona_por_correo(session: Session, correo: Optional[str]) -> Optional[str]:
+    """El nombre de la persona con ese correo (sin distinguir mayúsculas), o None: así entra una
+    cuenta de Google a la app (`cuentas.md`). Solo entran los correos registrados."""
+    if not correo:
+        return None
+    fila = session.scalars(select(Persona).where(Persona.correo == correo.strip().lower())).first()
+    return fila.nombre if fila is not None else None
+
+
+def quitar_correo(session: Session, nombre: str) -> bool:
+    """Le quita el correo a una persona: deja de poder entrar en su próximo pedido (el middleware la
+    busca en cada uno, `cuentas.md`). Sus datos no se tocan. Hace commit. Devuelve si tenía uno."""
+    fila = session.scalars(select(Persona).where(Persona.nombre == nombre)).first()
+    if fila is None or fila.correo is None:
+        return False
+    fila.correo = None
+    session.commit()
+    logger.info(f"Persona: {nombre} ya no puede entrar.")
+    return True

@@ -108,10 +108,12 @@ export function useOptimizador(parametros: ParametrosCarrito, maxPedidos: number
   })
 }
 
-export function useWhatsapp(alcance: AlcanceWhatsapp = 'wishlist') {
+export function useWhatsapp(alcance: AlcanceWhatsapp = 'wishlist', habilitado = true) {
   return useQuery({
     queryKey: ['whatsapp', alcance],
     queryFn: () => api.get<Whatsapp>(`/api/whatsapp${construirConsulta({ alcance })}`),
+    // Un amigo no ve los chats (traen nombres y teléfonos de terceros, `cuentas.md`).
+    enabled: habilitado,
     // Al cambiar de alcance se sigue viendo lo anterior hasta que llegue lo nuevo.
     placeholderData: (anterior) => anterior,
   })

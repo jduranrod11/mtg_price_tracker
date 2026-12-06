@@ -24,7 +24,7 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 import src.busqueda as busqueda_puntual
@@ -36,6 +36,7 @@ from src.analytics import (
     MOTIVO_SIN_EDICION,
     TOLERANCIA_PREFERENCIA,
 )
+from src.api.acceso import usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.rutas.mercado import CODIGO_EVALUACION, _tasa_o_409
@@ -138,8 +139,14 @@ def _al_historial(id_busqueda: str, guardada: dict, cache: CacheDatos) -> None:
 
 
 @router.post("/busquedas", status_code=202)
-def iniciar_busqueda(pedido: PedidoBusqueda, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def iniciar_busqueda(pedido: PedidoBusqueda, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     tasa = _tasa_o_409(cache)
+    if not usuario_de(request).admin:
+        # Cada búsqueda recorre todas las tiendas desde este PC: un amigo no las encola (Arquitectura #5).
+        with _lock_guardadas:
+            en_curso = any(g["fin"] is None and g["error"] is None for g in _guardadas.values())
+        if en_curso:
+            raise HTTPException(409, "Hay una búsqueda en curso: espera a que termine (tarda un par de minutos).")
     with cache.sesiones() as sesion:
         activas = {t.nombre: normalizar_url(t.url_base) for t in listar_tiendas(sesion, solo_activas=True)}
     elegidas = list(activas) if pedido.tiendas is None else pedido.tiendas

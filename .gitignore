@@ -41,6 +41,8 @@ bot_telegram.log
 telegram.env
 # Contraseña de aplicación de Gmail para leer los borradores (secreto, por máquina)
 gmail.env
+# Login de la app (`cuentas.md`): el proyecto de Firebase y el secreto que firma las sesiones
+auth.env
 debug_search.html
 
 # Caché de pytest

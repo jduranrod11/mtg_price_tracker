@@ -18,11 +18,12 @@ from pathlib import Path
 from typing import List, Optional
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from src.analytics import DIAS_BENCHMARK_VIEJO
+from src.api.acceso import usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.rutas.whatsapp import estado_grupos
@@ -175,8 +176,27 @@ def _corrida_externa(cache: CacheDatos) -> Optional[dict]:
 
 
 @router.get("/estado")
-def estado(cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    """Todo lo que la portada necesita para decir si los datos sirven y qué hacer."""
+def estado(request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Todo lo que la portada necesita para decir si los datos sirven y qué hacer. A un amigo no se
+    le propone correr ni renovar el pase (es del administrador) y no ve los grupos de WhatsApp."""
+    datos = _estado(cache)
+    if usuario_de(request).admin:
+        return datos
+    # Lista blanca: un campo nuevo de la operación no le llega a un amigo sin decidirlo acá.
+    return {
+        **{c: datos[c] for c in CAMPOS_ESTADO_DE_AMIGO},
+        "flujo": {"pase": "ok", "corrida": "ok"},
+        "corrida": {"corriendo": False}, "corrida_externa": None, "renovacion": {"corriendo": False},
+        "whatsapp": [],
+    }
+
+
+# Lo que la portada de un amigo usa: la frescura de los precios, la tasa y las promociones.
+CAMPOS_ESTADO_DE_AMIGO = ("ahora", "tasa", "frescura", "benchmark_viejo", "dias_benchmark_viejo", "datos_viejos",
+                          "horas_datos_viejos", "promociones")
+
+
+def _estado(cache: CacheDatos) -> dict:
     _revisar_encadenada()
     df = cache.snapshot()
     frescura = calcular_frescura(df)

@@ -9,7 +9,7 @@ wishlist (encender, apagar, dueño, borrar) sigue en *Ajustes* (`ajustes.py`).
 from dataclasses import asdict
 from typing import Annotated, Callable, Dict, List, Optional, Tuple, Set
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 
@@ -22,6 +22,7 @@ from src.analytics import senal_juego
 from src.analytics.brackets import VERSIONES, VIGENTE
 from src.analytics.costo_mazo import costo_de_completar
 from src.analytics.valor_coleccion import cargar_indice
+from src.api.acceso import exigir_propia, persona_de, usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import valor_json
@@ -89,12 +90,27 @@ def _resumen(mazo: Mazo, entradas: list, tiene: set) -> Dict:
     }
 
 
+def _mazo_propio(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> None:
+    """Un amigo solo abre y cambia sus mazos (`cuentas.md`); el administrador, todos."""
+    usuario = usuario_de(request)
+    if usuario.admin:
+        return
+    with cache.sesiones() as sesion:
+        mazo = sesion.get(Mazo, mazo_id)
+        dueno = mazo.dueno if mazo is not None else None
+    if mazo is not None:
+        exigir_propia(usuario, dueno)
+
+
 @router.get("")
-def listar(cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def listar(request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    persona = persona_de(usuario_de(request), None)
     with cache.sesiones() as sesion:
         tiene = quien_la_tiene(sesion)
-        mazos = [_resumen(m, db_mazos.entradas_de(sesion, m.id), tiene)
-                 for m in sesion.query(Mazo).order_by(Mazo.dueno, Mazo.nombre)]
+        consulta = sesion.query(Mazo).order_by(Mazo.dueno, Mazo.nombre)
+        if persona is not None:   # un amigo ve solo sus mazos
+            consulta = consulta.filter(Mazo.dueno == persona)
+        mazos = [_resumen(m, db_mazos.entradas_de(sesion, m.id), tiene) for m in consulta]
     for m in mazos:
         m["identidad"] = _identidad(m["comandantes"])
     return valor_json({"mazos": mazos})
@@ -217,13 +233,14 @@ class PedidoArmar(BaseModel):
 
 
 @router.post("/armar")
-def armar_nuevo(pedido: PedidoArmar, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def armar_nuevo(pedido: PedidoArmar, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Un mazo de 100 para ese comandante, con la colección del dueño o con un presupuesto (F5,
     `armar_mazo.py`). No escribe nada: guardarlo es importar su lista como cualquier mazo."""
+    pedido.dueno = persona_de(usuario_de(request), pedido.dueno) or pedido.dueno   # un amigo, con lo suyo
     with cache.sesiones() as sesion:
         propias = {carta for d, carta in quien_la_tiene(sesion) if d == pedido.dueno}
         # Los comandantes de los mazos que ya existen no entran: moverlos rompería ese mazo.
-        comandantes_ajenos = db_mazos.comandantes_de_otros(sesion, 0)
+        comandantes_ajenos = db_mazos.comandantes_de_otros(sesion, 0, persona_de(usuario_de(request), None))
     sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
     if sesion_catalogo is None:
         raise HTTPException(status_code=409,
@@ -341,7 +358,7 @@ def _tasadores(cache: CacheDatos, con_plata: bool) -> Tuple[Callable[[List[str]]
     return pedido_de, tasar
 
 
-@router.get("/{mazo_id}")
+@router.get("/{mazo_id}", dependencies=[Depends(_mazo_propio)])
 def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Un mazo: comandante(s), indicadores, el costo de completarlo y su lista con lo que falta."""
     with cache.sesiones() as sesion:
@@ -394,7 +411,7 @@ class Armado(BaseModel):
     guardar: bool = True
 
 
-@router.post("/{mazo_id}/armado")
+@router.post("/{mazo_id}/armado", dependencies=[Depends(_mazo_propio)])
 def cambiar_armado(mazo_id: int, pedido: Armado, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Marca el mazo como armado (sus cartas pasan a la colección del dueño) o lo vuelve a diseño.
 
@@ -423,7 +440,7 @@ def cambiar_armado(mazo_id: int, pedido: Armado, cache: CacheDatos = Depends(obt
     return valor_json({"armado": pedido.armado, "guardado": pedido.guardar, **respuesta})
 
 
-@router.post("/{mazo_id}/reimportar")
+@router.post("/{mazo_id}/reimportar", dependencies=[Depends(_mazo_propio)])
 def reimportar(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Vuelve a bajar el mazo de su URL (Moxfield, Archidekt) y lo sincroniza.
 
@@ -461,7 +478,7 @@ class Correccion(BaseModel):
     proxy: bool = False
 
 
-@router.post("/{mazo_id}/entradas/{entrada_id}")
+@router.post("/{mazo_id}/entradas/{entrada_id}", dependencies=[Depends(_mazo_propio)])
 def corregir(mazo_id: int, entrada_id: int, pedido: Correccion, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Corrige la impresión de una carta del mazo; si está armado, también su copia."""
     sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
@@ -501,7 +518,7 @@ def _fichas(sesion_catalogo: Session, jugadas: List[Tuple[str, int, str]]) -> Tu
     return cartas, fichas, identidad
 
 
-@router.get("/{mazo_id}/analisis")
+@router.get("/{mazo_id}/analisis", dependencies=[Depends(_mazo_propio)])
 def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """El análisis del mazo (F4): roles contra la plantilla, curva, colores y el bracket según
     cada fuente, cada una con sus razones. Aparte del detalle porque consulta Commander
@@ -584,8 +601,8 @@ class Mejora(BaseModel):
     arquetipo: Optional[str] = Field(default=None, max_length=60, pattern=r"^[a-z0-9-]+$")
 
 
-@router.post("/{mazo_id}/mejorar")
-def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+@router.post("/{mazo_id}/mejorar", dependencies=[Depends(_mazo_propio)])
+def mejorar(mazo_id: int, pedido: Mejora, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Hasta N cambios para el mazo, con su porqué y su costo (F5, `constructor.py`). No escribe nada."""
     with cache.sesiones() as sesion:
         try:
@@ -597,7 +614,7 @@ def mejorar(mazo_id: int, pedido: Mejora, cache: CacheDatos = Depends(obtener_ca
         dueno, url = mazo.dueno, mazo.fuente_url
         propias = {carta for d, carta in quien_la_tiene(sesion) if d == dueno}
         # Los comandantes de los otros mazos no se proponen: moverlos rompería ese mazo.
-        comandantes_ajenos = db_mazos.comandantes_de_otros(sesion, mazo_id)
+        comandantes_ajenos = db_mazos.comandantes_de_otros(sesion, mazo_id, persona_de(usuario_de(request), None))
     if not jugadas:
         raise HTTPException(status_code=422, detail="El mazo no tiene su lista completa: tráela desde su fuente.")
     sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()

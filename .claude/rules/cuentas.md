@@ -1,0 +1,122 @@
+---
+paths:
+  - "src/api/acceso.py"
+  - "src/api/rutas/sesion.py"
+  - "scripts/configurar_cuentas.py"
+  - "tests/test_cuentas.py"
+  - "web/src/lib/sesion*"
+  - "web/src/componentes/Entrar.tsx"
+---
+
+# Cuentas: amigos que usan la app en línea
+
+## Pedido y decisiones (2026-12-06)
+
+El usuario pidió «disponibilizar la app en línea para que mis amigos la puedan utilizar». Decidió:
+
+* **Camino inmediato**: la app sigue en su PC y se publica con **Tailscale Funnel** (gratis, HTTPS
+  `*.ts.net`). El PC tiene que estar encendido.
+* **Login con Google vía Firebase Authentication** (gratis, sin facturación). El mismo login se
+  reusa en la migración a Google Cloud (Fase 3 de *Etapa 2* en `compras.md`).
+* **Cada amigo ve solo lo suyo**: su colección, sus mazos, sus compras y el carrito de las cartas
+  que le faltan. Los precios, la búsqueda de una carta (una a la vez para amigos) y las imágenes
+  son comunes.
+* Son pocos amigos, conocidos: por eso la sesión dura 30 días y no hay registro abierto.
+
+## Cómo funciona
+
+* **Entrada**: el front obtiene un ID token de Firebase y lo manda a `POST /api/sesion`.
+  `verify_firebase_token` (`google-auth`) exige audiencia = el proyecto, `email_verified` y
+  `sign_in_provider == google.com`. Los certificados de Google se cachean 1 h; si no se pueden
+  bajar (`TransportError`) responde **503**, no 401.
+* **Persona**: el correo se busca en `dim_persona.correo`. Solo entra quien está registrado.
+* **Cookie** `mtg_sesion`: correo + vencimiento (30 días) firmados con HMAC-SHA256 y el secreto
+  de `auth.env`. `HttpOnly`, `SameSite=Lax`, `Secure` salvo pedido local. La firma se compara en
+  bytes (`hmac.compare_digest`).
+* **`MiddlewareSesion`** (`src/api/acceso.py`) exige sesión en todo `/api` salvo `/api/auth/config`
+  y `/api/sesion`. Busca la persona en cada pedido (en threadpool: toca la base), así quitar a
+  alguien surte efecto de inmediato.
+* **Administrador**: el correo en `administradores` de `auth.env` (Pepe). `RUTAS_DE_ADMINISTRADOR`
+  rechaza a los amigos: corridas, pase, reporte, sondeos, whatsapp, salud, evolucion, ajustes
+  (salvo cargar e importar un mazo propio, `RUTAS_DE_AMIGO_EN_AJUSTES`), rechazos, veredictos,
+  `POST /api/personas`, `catalogo.csv`, el historial y las comparaciones de búsquedas.
+* **`usuario_de` falla cerrado** con login configurado. Con `request=None` (la foto del móvil,
+  `src/movil.py`, llama las rutas como funciones) el usuario es el administrador local.
+* **Acotado por persona en cada ruta**: `persona_de`, `exigir_propia`, `_mazo_propio`; el carrito
+  sale por `Necesitan`; `cartas_activas` es de la persona; las filas no traen mazos ni nombres
+  ajenos; las ofertas de una carta no traen mazos ajenos; el optimizador lleva la persona en la
+  clave de su caché; los comandantes de otros mazos solo se ven si son del mismo dueño; y
+  `/api/estado` responde por **lista blanca** a un amigo.
+* **Sin `auth.env` la app no pide login y solo atiende pedidos locales**: Host `127.0.0.1` o
+  `localhost` y **sin** `X-Forwarded-For`, `X-Forwarded-Host` ni `Tailscale-Funnel-Request`
+  (`es_pedido_local`). Si falta `auth.env` y algo llega por Funnel, se rechaza en vez de entrar
+  como administrador. El `Host` solo no basta (puede mentir); el guardia fuerte son los
+  encabezados del proxy. `auth.env` incompleto **no arranca** el servidor.
+* **Con login, `/docs` y `/openapi.json` quedan apagados.**
+* **Front** (`web/src/lib/sesion.tsx`, `Entrar.tsx`): pantalla de entrada con Firebase por
+  **import dinámico** (la app local no lo baja; ~158 KB aparte); rutas y navegación de
+  administrador ocultas a un amigo; «Salir» borra la cookie, hace `signOut` de Firebase y recarga;
+  entrar también recarga la página, para que no queden datos de otra sesión en el caché de
+  react-query. *Mazos* trae «Importar un mazo» (el panel de Ajustes reusado, con el dueño fijo
+  para amigos) y mensajes para quien aún no tiene mazos.
+
+## Operación
+
+`scripts/configurar_cuentas.py`:
+
+* `--proyecto ID --api-key CLAVE --admin CORREO`: escribe `auth.env` con un secreto al azar y le
+  pone el correo a Pepe.
+* `--persona NOMBRE=CORREO`: da acceso a un amigo. `--quitar NOMBRE`: se lo quita.
+* `--rotar-secreto`: invalida todas las sesiones. `--estado`: muestra qué hay configurado.
+
+El administrador también agrega personas con correo desde el menú «quién soy». Pasos del usuario:
+
+1. Proyecto de Firebase con el proveedor Google activado y una app web (`apiKey` y `projectId`
+   son públicos).
+2. El dominio `ts.net` en *Dominios autorizados* de Firebase Authentication.
+3. Tailscale instalado y `tailscale funnel --bg 8000`.
+4. **Reiniciar el servidor** tras cambiar `auth.env`: se lee al arrancar.
+
+## Hallazgos de `revisor-reglas` (ya corregidos, cada uno con su prueba en `tests/test_cuentas.py`)
+
+* **B1** un amigo se apropiaba de un mazo ajeno importando con su nombre o URL: ahora
+  `mazo_ajeno` responde 409 sin decir de quién es.
+* **B2** el caché del optimizador no separaba por persona.
+* **C1** sin `auth.env` la app quedaba abierta a internet como administrador (ver el guardia de
+  pedidos locales).
+* **C2** las ofertas de una carta traían mazos ajenos. **C3** las búsquedas se encolaban sin
+  límite. **C4** el historial de búsquedas mostraba el de todos. **C5** `/docs` era público.
+* **C6** no había cómo quitar acceso ni rotar el secreto (`configurar_cuentas.py`).
+* **C7** la portada de un amigo llamaba rutas de administrador.
+* Tope de largo a los textos pegados (mazos).
+
+## Medido (2026-12-06)
+
+1650 pytest (19 de cuentas) y 98 de Vitest. Probado en el navegador con un `auth.env` de prueba
+sobre una copia de la base: 401 sin sesión, pantalla de entrada en oscuro y a 390 px, vista de
+una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
+
+## Deuda conocida
+
+* **Depende del PC encendido y del servidor corriendo**: no hay arranque automático del servidor
+  ni de Funnel todavía.
+* **Falta verificar con un pedido real por Funnel** que trae `X-Forwarded-For` y el Host `ts.net`
+  (el guardia sin login depende de eso) y que la cookie llega con `Secure`.
+* **`fact_busqueda` no tiene persona**: por eso el historial de búsquedas es solo del
+  administrador.
+* **Los mazos importados por amigos crecen la wishlist común** y la corrida diaria: no hay tope
+  por persona más allá del largo del texto.
+* **Una búsqueda en curso bloquea a todos los amigos**: es una a la vez, global.
+
+## Archivos de este tema
+
+| Archivo | Rol |
+|---|---|
+| `src/api/acceso.py` | Cookie firmada, `MiddlewareSesion`, `RUTAS_DE_ADMINISTRADOR`, `es_pedido_local`, `usuario_de` |
+| `src/api/rutas/sesion.py` | `/api/auth/config`, `POST /api/sesion`, salir; `verify_firebase_token` |
+| `scripts/configurar_cuentas.py` | Escribe `auth.env`, da y quita acceso, rota el secreto |
+| `tests/test_cuentas.py` | Las 19 pruebas de cuentas, una por hallazgo |
+| `web/src/lib/sesion.tsx` | Contexto de sesión del front (entrar, salir, administrador) |
+| `web/src/componentes/Entrar.tsx` | Pantalla de entrada con Google (Firebase dinámico) |
+| `src/api/rutas/{mercado,mazos,coleccion,compras,ajustes,operacion,busqueda}.py`, `src/db/{personas,mazos}.py`, `src/api/app.py`, `src/movil.py` | Acotan por persona (sus reglas de tema están en su propio archivo de reglas) |
+| `web/src/{App,componentes/Layout,componentes/SelectorPersona,paginas/Comprar,paginas/Mazos,paginas/Buscar}.tsx` | Ocultan lo de administrador y usan la sesión |
