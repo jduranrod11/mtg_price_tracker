@@ -261,3 +261,33 @@ def test_un_token_que_no_es_de_google_no_entra(monkeypatch) -> None:
         acceso.verificar_token_google("token", "mtg-prueba")
     datos["firebase"]["sign_in_provider"] = "google.com"
     assert acceso.verificar_token_google("token", "mtg-prueba") == "mari@ejemplo.cl"
+
+
+def test_los_certificados_de_google_se_bajan_una_vez_por_hora() -> None:
+    """El primer login real (2026-12-06) dio un 500: el caché de los certificados, hecho sobrescribiendo
+    `get` y `request` de la sesión de `requests`, se llamaba a sí mismo en bucle (RecursionError). Las
+    pruebas reemplazaban la verificación entera y no lo veían: esta ejercita el transporte de verdad."""
+    from google.auth.transport import requests as transporte
+
+    pedidos = []
+
+    class Respuesta:
+        status = 200
+        headers: dict = {}
+        data = b"{}"
+
+    def interno(url, method="GET", **kwargs):
+        pedidos.append((method, url))
+        return Respuesta()
+
+    t = acceso.TransporteConCache(interno)
+    url = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+    assert t(url, method="GET") is t(url, method="GET")
+    assert pedidos == [("GET", url)]
+    # El transporte real de google-auth se puede envolver y llamar sin recursión (sin red: se reemplaza su sesión).
+    real = transporte.Request()
+    llamados = []
+    real.session.request = lambda method, url, **kw: llamados.append(url) or type(
+        "R", (), {"status_code": 200, "headers": {}, "content": b"{}"})()
+    acceso.TransporteConCache(real)(url, method="GET")
+    assert llamados == [url]

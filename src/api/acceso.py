@@ -176,42 +176,39 @@ def verificar_token_google(token: str, proyecto: str) -> str:
 
 
 _TRANSPORTE = None
+SEGUNDOS_CACHE_CERTIFICADOS = 3600   # Google los rota cada varias horas
 
 
-def _transporte():
-    """Un transporte con caché de los certificados de Google: sin él, cada intento de entrar los
-    vuelve a bajar."""
+class TransporteConCache:
+    """El transporte de `google-auth` con los GET guardados una hora: sin esto, cada intento de entrar
+    vuelve a bajar los certificados de Google. Envuelve al transporte (que se llama con la URL) y no a
+    la sesión de `requests`: sobrescribir `get` y `request` de la sesión se llamaban entre sí en
+    bucle (RecursionError, el 500 del primer login real del 2026-12-06)."""
+
+    def __init__(self, interno) -> None:
+        self.interno = interno
+        self._guardadas: Dict[str, Tuple[float, object]] = {}
+
+    def __call__(self, url: str, method: str = "GET", **kwargs):
+        if method.upper() != "GET":
+            return self.interno(url, method=method, **kwargs)
+        ahora = time.time()
+        guardada = self._guardadas.get(url)
+        if guardada and ahora - guardada[0] < SEGUNDOS_CACHE_CERTIFICADOS:
+            return guardada[1]
+        respuesta = self.interno(url, method=method, **kwargs)
+        if getattr(respuesta, "status", None) == 200:
+            self._guardadas[url] = (ahora, respuesta)
+        return respuesta
+
+
+def _transporte() -> TransporteConCache:
     global _TRANSPORTE
     if _TRANSPORTE is None:
-        import requests
         from google.auth.transport import requests as transporte
 
-        _TRANSPORTE = transporte.Request(session=_sesion_con_cache(requests))
+        _TRANSPORTE = TransporteConCache(transporte.Request())
     return _TRANSPORTE
-
-
-def _sesion_con_cache(requests_mod):
-    """Una sesión de `requests` que guarda las respuestas GET una hora (los certificados rotan cada
-    varias horas y Google pide respetar su `Cache-Control`)."""
-    class SesionConCache(requests_mod.Session):
-        _guardadas: Dict[str, Tuple[float, object]] = {}
-
-        def get(self, url, *args, **kwargs):
-            ahora = time.time()
-            guardada = self._guardadas.get(url)
-            if guardada and ahora - guardada[0] < 3600:
-                return guardada[1]
-            respuesta = super().get(url, *args, **kwargs)
-            if respuesta.ok:
-                self._guardadas[url] = (ahora, respuesta)
-            return respuesta
-
-        def request(self, method, url, *args, **kwargs):
-            if method.upper() == "GET":
-                return self.get(url, *args, **kwargs)
-            return super().request(method, url, *args, **kwargs)
-
-    return SesionConCache()
 
 
 # --- Quién es y qué puede ----------------------------------------------------------------------
