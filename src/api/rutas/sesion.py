@@ -36,7 +36,9 @@ def config_publica(request: Request) -> dict:
     # reenvía a Firebase): con `<proyecto>.firebaseapp.com`, Safari y los navegadores dentro de las
     # apps (Telegram, WhatsApp) aíslan su almacenamiento y el resultado nunca vuelve ("missing initial
     # state", el primer login de Mari en su iPhone, 2026-12-06).
-    host = request.headers.get("host") or ""
+    # Sin puerto y en minúsculas: Google compara la dirección de retorno letra por letra
+    # (`redirect_uri_mismatch` desde el navegador de Telegram, 2026-12-06).
+    host = (request.headers.get("host") or "").split(":")[0].strip().lower()
     dominio = config.dominio_auth if acceso.es_pedido_local(request) or not host else host
     return {"activo": True, "firebase": {"apiKey": config.api_key, "authDomain": dominio,
                                          "projectId": config.proyecto}}

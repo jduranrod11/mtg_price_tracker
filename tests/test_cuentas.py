@@ -127,6 +127,10 @@ def test_un_amigo_importa_su_mazo_a_su_nombre_y_ve_su_carrito(app) -> None:
     importado = mari.post(f"/api/ajustes/mazos/{cargado.json()['id']}/importar",
                           json={"secciones": ["mainboard"], "nombre_mazo": "Mazo de Mari", "dueno": "Pepe"})
     assert importado.status_code == 200, importado.text
+    # Sin datos de la wishlist común: Pepe también pide Defile y Sol Ring, y eso no se le cuenta a Mari.
+    resultado = importado.json()
+    assert sorted(resultado["agregadas"]) == ["Defile", "Sol Ring"]
+    assert resultado["compartidas"] == [] and resultado["ya_estaban"] == [] and resultado["apagadas"] == []
     mazos = mari.get("/api/mazos").json()["mazos"]
     assert [(m["nombre"], m["dueno"]) for m in mazos] == [("Mazo de Mari", "Mari")]   # pidió "Pepe": queda suyo
     carrito = mari.get("/api/carrito").json()
@@ -321,6 +325,9 @@ def test_el_login_de_google_corre_en_el_dominio_de_la_app(app, monkeypatch) -> N
     publico = cliente.get("/api/auth/config", headers={"Host": "pepe.tail657337.ts.net",
                                                        "X-Forwarded-For": "200.1.2.3"}).json()
     assert local == "mtg-prueba.firebaseapp.com" and publico["firebase"]["authDomain"] == "pepe.tail657337.ts.net"
+    con_puerto = cliente.get("/api/auth/config", headers={"Host": "Pepe.Tail657337.ts.net:443",
+                                                          "X-Forwarded-For": "200.1.2.3"}).json()
+    assert con_puerto["firebase"]["authDomain"] == "pepe.tail657337.ts.net"   # Google compara letra por letra
 
     pedidos = []
 

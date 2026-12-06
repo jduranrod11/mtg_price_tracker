@@ -161,6 +161,13 @@ interface VistaMazo {
   secciones: { clave: string; etiqueta: string; por_defecto: boolean; cartas: { nombre: string; cantidad: number }[] }[]
 }
 
+/** Para un amigo (`cuentas.md`): su mazo y nada de la wishlist común. */
+function resumenParaAmigo(r: ResultadoImportacion): string {
+  return `${r.mazo} ${r.sincronizado ? 'actualizado' : 'importado'}: ${r.agregadas.length} carta(s)`
+    + (r.salieron.length ? `, ${r.salieron.length} salieron del mazo` : '')
+    + '. Las que te falten se buscan en las tiendas desde la próxima actualización diaria.'
+}
+
 function resumenImportacion(r: ResultadoImportacion): string {
   const partes = [
     `${r.mazo} (${r.dueno}) ${r.sincronizado ? 'sincronizado' : 'importado'}: ${r.agregadas.length} nueva(s) en la wishlist`,
@@ -262,16 +269,16 @@ export function ImportarMazo({ abierto, alCerrar, duenos, duenoFijo }: {
                 cuerpo: { secciones: elegidas, nombre_mazo: nombreMazo, dueno: duenoFijo ?? (dueno.trim() || null) },
               })}
             >
-              Agregar {total} cartas a la wishlist
+              {duenoFijo ? `Importar ${total} cartas` : `Agregar ${total} cartas a la wishlist`}
             </Boton>
-            <Resultado error={importar.error} exito={r && resumenImportacion(r)} />
-            {r && r.compartidas.length > 0 && (
+            <Resultado error={importar.error} exito={r && (duenoFijo ? resumenParaAmigo(r) : resumenImportacion(r))} />
+            {!duenoFijo && r && r.compartidas.length > 0 && (
               <div className="rounded-lg border border-medio/30 bg-medio-suave p-2 text-xs">
                 <p className="font-medium">También le faltan a otra persona ({r.compartidas.length}): hay que comprar una por cada una, o avisar.</p>
                 <p className="mt-1 text-suave">{r.compartidas.join(' · ')}</p>
               </div>
             )}
-            {r && r.apagadas.length > 0 && (
+            {!duenoFijo && r && r.apagadas.length > 0 && (
               <p className="text-xs text-suave">
                 Apagadas para todos (no se buscan aunque este mazo las pida): {r.apagadas.join(' · ')}
               </p>

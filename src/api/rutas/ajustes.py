@@ -345,7 +345,13 @@ def importar_mazo(id_mazo: str, pedido: ImportacionMazo, request: Request,
     with _lock_mazos:
         _mazos.pop(id_mazo, None)
     cache.invalidar()
-    return asdict(resultado)
+    datos = asdict(resultado)
+    if not usuario.admin:
+        # A un amigo no le sirve (y no debe ver) lo de la wishlist común: quién más pide sus cartas,
+        # cuáles estaban ya o están apagadas para todos (`cuentas.md`). Para él son las de su mazo.
+        datos["agregadas"] = sorted(set(datos["agregadas"]) | set(datos["ya_estaban"]))
+        datos["ya_estaban"], datos["compartidas"], datos["apagadas"] = [], [], []
+    return datos
 
 
 # --- Tokens -----------------------------------------------------------------
