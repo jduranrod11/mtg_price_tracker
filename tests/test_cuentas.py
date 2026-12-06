@@ -291,3 +291,19 @@ def test_los_certificados_de_google_se_bajan_una_vez_por_hora() -> None:
         "R", (), {"status_code": 200, "headers": {}, "content": b"{}"})()
     acceso.TransporteConCache(real)(url, method="GET")
     assert llamados == [url]
+
+
+def test_la_verificacion_tolera_unos_segundos_de_diferencia_de_reloj(monkeypatch) -> None:
+    """Primer login real (2026-12-06): "Token used too early, 1796590847 < 1796590848". El token de
+    Google venía 1 s adelantado respecto del reloj del PC; se admite una diferencia de reloj."""
+    import google.oauth2.id_token as id_token
+
+    recibido = {}
+
+    def verificar(token, transporte, audience=None, clock_skew_in_seconds=0):
+        recibido["tolerancia"] = clock_skew_in_seconds
+        return {"email": "pepe@ejemplo.cl", "email_verified": True, "firebase": {"sign_in_provider": "google.com"}}
+
+    monkeypatch.setattr(id_token, "verify_firebase_token", verificar)
+    assert acceso.verificar_token_google("token", "mtg-prueba") == "pepe@ejemplo.cl"
+    assert recibido["tolerancia"] >= 10

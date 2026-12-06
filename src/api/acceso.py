@@ -165,7 +165,8 @@ def verificar_token_google(token: str, proyecto: str) -> str:
     from google.oauth2 import id_token
 
     try:
-        datos = id_token.verify_firebase_token(token, _transporte(), audience=proyecto)
+        datos = id_token.verify_firebase_token(token, _transporte(), audience=proyecto,
+                                               clock_skew_in_seconds=TOLERANCIA_RELOJ)
     except exceptions.TransportError as e:
         raise ConnectionError(f"No se pudo hablar con Google: {e}") from e
     if not datos or not datos.get("email") or not datos.get("email_verified"):
@@ -177,6 +178,9 @@ def verificar_token_google(token: str, proyecto: str) -> str:
 
 _TRANSPORTE = None
 SEGUNDOS_CACHE_CERTIFICADOS = 3600   # Google los rota cada varias horas
+# Diferencia admitida entre el reloj de Google y el de este PC. Sin ella, el primer login real (2026-12-06)
+# falló con "Token used too early": el token venía firmado 1 s en el futuro del reloj del PC.
+TOLERANCIA_RELOJ = 30
 
 
 class TransporteConCache:
