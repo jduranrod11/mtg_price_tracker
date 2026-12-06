@@ -145,6 +145,45 @@ def test_un_amigo_importa_su_mazo_a_su_nombre_y_ve_su_carrito(app) -> None:
     assert {c["carta"] for c in pepe.get("/api/carrito").json()["cartas"]} == {"Defile", "Sol Ring"}
 
 
+
+def test_un_amigo_que_actualiza_su_mazo_ve_solo_lo_nuevo_en_su_mazo(app, monkeypatch) -> None:
+    # Adriano (2026-12-06) volvió a importar y le aparecía que había cartas "ya cargadas": lo de
+    # la wishlist común. Al actualizar, un amigo ve lo nuevo en su mazo, por los dos caminos.
+    from dataclasses import replace
+
+    from src.api.rutas import mazos as rutas_mazos
+    from src.mazos import parsear_texto
+
+    SALTO = chr(10)
+    mari = _entrar(app, "mari")
+    cargado = mari.post("/api/ajustes/mazos", json={"texto": "1 Sol Ring" + SALTO + "1 Defile", "nombre": "Mazo de Mari"})
+    mari.post(f"/api/ajustes/mazos/{cargado.json()['id']}/importar",
+              json={"secciones": ["mainboard"], "nombre_mazo": "Mazo de Mari"})
+    otra_vez = mari.post("/api/ajustes/mazos", json={"texto": "1 Sol Ring" + SALTO + "1 Defile" + SALTO + "1 Mana Tithe", "nombre": "Mazo de Mari"})
+    resultado = mari.post(f"/api/ajustes/mazos/{otra_vez.json()['id']}/importar",
+                          json={"secciones": ["mainboard"], "nombre_mazo": "Mazo de Mari"}).json()
+    assert resultado["sincronizado"] and resultado["agregadas"] == ["Mana Tithe"]
+    assert resultado["ya_estaban"] == [] and resultado["compartidas"] == []
+
+    # "Volver a importar" desde su URL: sale Defile, entra Swords to Plowshares.
+    mazo_id = mari.get("/api/mazos").json()["mazos"][0]["id"]
+    url = "https://moxfield.com/decks/mazo-de-mari"
+    with app.state.cache.sesiones() as sesion:
+        from src.db.models import Mazo
+        sesion.get(Mazo, mazo_id).fuente_url = url
+        sesion.commit()
+    descargado = replace(parsear_texto("1 Sol Ring" + SALTO + "1 Mana Tithe" + SALTO + "1 Swords to Plowshares", nombre="Mazo de Mari"), url=url)
+    monkeypatch.setattr(rutas_mazos, "descargar_mazo", lambda _url: descargado)
+    reimportado = mari.post(f"/api/mazos/{mazo_id}/reimportar")
+    assert reimportado.status_code == 200, reimportado.text
+    r = reimportado.json()
+    assert r["agregadas"] == ["Swords to Plowshares"] and r["salieron"] == ["Defile"]
+    assert r["ya_estaban"] == [] and r["compartidas"] == [] and r["apagadas"] == []
+    # El administrador sigue viendo la wishlist común.
+    pepe = _entrar(app, "pepe")
+    r_pepe = pepe.post(f"/api/mazos/{mazo_id}/reimportar").json()
+    assert r_pepe["agregadas"] == [] and set(r_pepe["ya_estaban"]) == {"Sol Ring", "Mana Tithe", "Swords to Plowshares"}
+
 def test_un_amigo_compra_a_su_nombre_y_no_anula_lo_ajeno(app, monkeypatch) -> None:
     from src.db import catalogo as db_catalogo
 

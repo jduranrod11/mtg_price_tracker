@@ -59,6 +59,10 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   entrar también recarga la página, para que no queden datos de otra sesión en el caché de
   react-query. *Mazos* trae «Importar un mazo» (el panel de Ajustes reusado, con el dueño fijo
   para amigos) y mensajes para quien aún no tiene mazos.
+* **Importar o «Volver a importar» como amigo** (`recortar_importacion`, en las dos rutas): el
+  resultado no trae nada de la wishlist común (`ya_estaban`, `compartidas`, `apagadas` vacías) y
+  `agregadas` son las cartas nuevas **en su mazo** (`nuevas_en_mazo`). Lo destapó Adriano el
+  2026-12-06: al actualizar su mazo le aparecían cartas "ya cargadas" de la wishlist de todos.
 
 ## Operación
 

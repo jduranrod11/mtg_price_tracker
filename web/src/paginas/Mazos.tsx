@@ -22,7 +22,7 @@ import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../
 import { Identidad } from '../componentes/Mana'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { clp, entero, hace } from '../lib/formato'
-import { useSesionSiHay } from '../lib/sesion'
+import { useEsAdmin, useSesionSiHay } from '../lib/sesion'
 import { ImportarMazo } from './ajustes/Wishlist'
 
 const SECCIONES: Record<string, string> = {
@@ -55,11 +55,13 @@ function Cifras({ items }: { items: { etiqueta: string; valor: string; detalle: 
 
 function Reimportar({ mazo }: { mazo: ResumenMazo }) {
   const reimportar = useReimportarMazo(mazo.id)
+  // A un amigo el servidor le deja solo lo de su mazo (`recortar_importacion`, `cuentas.md`).
+  const admin = useEsAdmin()
   if (!mazo.fuente_url) return null
   const r = reimportar.data
   const cambios: [string, string[]][] = r ? [
-    ['Nuevas en la wishlist', r.agregadas], ['Salieron del mazo', r.salieron], ['Volvieron', r.volvieron],
-    ['También las pide otra persona', r.compartidas],
+    [admin ? 'Nuevas en la wishlist' : 'Nuevas en el mazo', r.agregadas], ['Salieron del mazo', r.salieron],
+    ['Volvieron', r.volvieron], ['También las pide otra persona', r.compartidas],
   ] : []
   return (
     <div className="space-y-2">
@@ -72,7 +74,7 @@ function Reimportar({ mazo }: { mazo: ResumenMazo }) {
       </div>
       {r && (
         <Aviso tono="bueno" titulo={`Importado: ${entero(r.entradas)} filas en su lista`}>
-          {cambios.every(([, c]) => c.length === 0) ? <p className="text-sm">La wishlist no cambió.</p> : (
+          {cambios.every(([, c]) => c.length === 0) ? <p className="text-sm">{admin ? 'La wishlist no cambió.' : 'El mazo no cambió.'}</p> : (
             <div className="space-y-1 text-sm">
               {cambios.filter(([, c]) => c.length > 0).map(([titulo, c]) => (
                 <p key={titulo}><span className="font-medium">{titulo} ({c.length}):</span> <span className="text-suave">{c.join(', ')}</span></p>

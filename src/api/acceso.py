@@ -237,6 +237,21 @@ def es_de_administrador(metodo: str, ruta: str) -> bool:
     return any((m == "*" or m == metodo) and p.match(ruta) for m, p in RUTAS_DE_ADMINISTRADOR)
 
 
+def recortar_importacion(usuario: Usuario, datos: dict) -> dict:
+    """El resultado de importar un mazo tal como lo ve un amigo: solo su mazo.
+
+    La wishlist es común: qué cartas ya estaban en ella, quién más las pide o cuáles están
+    apagadas para todos no le sirve a un amigo y deja entrever los mazos de los demás
+    (`cuentas.md`). Para él, "agregadas" son las cartas nuevas en su mazo.
+    """
+    if usuario.admin:
+        return datos
+    datos = dict(datos)
+    datos["agregadas"] = sorted(datos.get("nuevas_en_mazo", []))
+    datos["ya_estaban"], datos["compartidas"], datos["apagadas"] = [], [], []
+    return datos
+
+
 def persona_de(usuario: Usuario, pedida: Optional[str]) -> Optional[str]:
     """La persona sobre la que actúa el pedido: el administrador elige (o None, "todas"); un amigo,
     siempre la suya, pida lo que pida."""

@@ -148,6 +148,7 @@ class ResultadoImportacion:
     volvieron: List[str] = field(default_factory=list)    # habían salido y volvieron
     apagadas: List[str] = field(default_factory=list)     # apagadas para todos: no se buscan
     compartidas: List[str] = field(default_factory=list)  # también las pide otra persona
+    nuevas_en_mazo: List[str] = field(default_factory=list)  # no estaban en este mazo (lo que ve un amigo)
     entradas: int = 0                                     # filas de la lista completa (F3)
 
 
@@ -421,7 +422,9 @@ def importar_a_wishlist(
                 # Apagada para todos: este mazo no la enciende solo.
                 resultado.apagadas.append(carta.nombre)
         previa = previas.get(carta.nombre)
-        if previa is not None and not previa.en_mazo:
+        if previa is None:
+            resultado.nuevas_en_mazo.append(carta.nombre)
+        elif not previa.en_mazo:
             resultado.volvieron.append(carta.nombre)
         poner_en_mazo(session, destino, carta.nombre, seccion=carta.seccion)
 

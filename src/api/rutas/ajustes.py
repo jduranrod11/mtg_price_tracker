@@ -29,7 +29,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from src.api.acceso import persona_de, usuario_de
+from src.api.acceso import persona_de, recortar_importacion, usuario_de
 from src.db.mazos import mazo_ajeno
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
@@ -345,13 +345,7 @@ def importar_mazo(id_mazo: str, pedido: ImportacionMazo, request: Request,
     with _lock_mazos:
         _mazos.pop(id_mazo, None)
     cache.invalidar()
-    datos = asdict(resultado)
-    if not usuario.admin:
-        # A un amigo no le sirve (y no debe ver) lo de la wishlist común: quién más pide sus cartas,
-        # cuáles estaban ya o están apagadas para todos (`cuentas.md`). Para él son las de su mazo.
-        datos["agregadas"] = sorted(set(datos["agregadas"]) | set(datos["ya_estaban"]))
-        datos["ya_estaban"], datos["compartidas"], datos["apagadas"] = [], [], []
-    return datos
+    return recortar_importacion(usuario, asdict(resultado))
 
 
 # --- Tokens -----------------------------------------------------------------

@@ -22,7 +22,7 @@ from src.analytics import senal_juego
 from src.analytics.brackets import VERSIONES, VIGENTE
 from src.analytics.costo_mazo import costo_de_completar
 from src.analytics.valor_coleccion import cargar_indice
-from src.api.acceso import exigir_propia, persona_de, usuario_de
+from src.api.acceso import exigir_propia, persona_de, recortar_importacion, usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import valor_json
@@ -441,7 +441,7 @@ def cambiar_armado(mazo_id: int, pedido: Armado, cache: CacheDatos = Depends(obt
 
 
 @router.post("/{mazo_id}/reimportar", dependencies=[Depends(_mazo_propio)])
-def reimportar(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+def reimportar(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Vuelve a bajar el mazo de su URL (Moxfield, Archidekt) y lo sincroniza.
 
     Para los mazos de antes de la F3, que no tienen su lista completa, y para traer los
@@ -468,7 +468,7 @@ def reimportar(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict
         except MazoEnConflicto as e:
             raise HTTPException(status_code=409, detail=str(e))
     cache.invalidar()
-    return asdict(resultado)
+    return recortar_importacion(usuario_de(request), asdict(resultado))
 
 
 class Correccion(BaseModel):

@@ -163,9 +163,12 @@ interface VistaMazo {
 
 /** Para un amigo (`cuentas.md`): su mazo y nada de la wishlist común. */
 function resumenParaAmigo(r: ResultadoImportacion): string {
-  return `${r.mazo} ${r.sincronizado ? 'actualizado' : 'importado'}: ${r.agregadas.length} carta(s)`
-    + (r.salieron.length ? `, ${r.salieron.length} salieron del mazo` : '')
-    + '. Las que te falten se buscan en las tiendas desde la próxima actualización diaria.'
+  // El servidor deja en `agregadas` solo las cartas nuevas en su mazo (`recortar_importacion`).
+  const cambios = r.sincronizado
+    ? `${r.agregadas.length} nueva(s) en el mazo` + (r.salieron.length ? `, ${r.salieron.length} salieron` : '')
+    : `${r.agregadas.length} carta(s)`
+  return `${r.mazo} ${r.sincronizado ? 'actualizado' : 'importado'}: ${cambios}. `
+    + 'Las que te falten se buscan en las tiendas desde la próxima actualización diaria.'
 }
 
 function resumenImportacion(r: ResultadoImportacion): string {
@@ -213,8 +216,10 @@ export function ImportarMazo({ abierto, alCerrar, duenos, duenoFijo }: {
         <p className="text-suave">
           Pega el enlace público de <strong>Moxfield</strong> o <strong>Archidekt</strong>, o la lista exportada
           (<code>1 Sol Ring</code>, con encabezados <code>Sideboard</code> / <code>Maybeboard</code> opcionales). Las tierras
-          básicas no se importan. Una carta que ya estaba queda también en este mazo, y volver a importar el mismo
-          enlace lo sincroniza: lo que salió queda marcado, no se borra.
+          básicas no se importan.{' '}
+          {duenoFijo
+            ? 'Volver a importar el mismo enlace actualiza el mazo.'
+            : 'Una carta que ya estaba queda también en este mazo, y volver a importar el mismo enlace lo sincroniza: lo que salió queda marcado, no se borra.'}
         </p>
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://moxfield.com/decks/…" aria-label="Enlace del mazo" className={`${claseEntrada} w-full`} />
         <textarea
