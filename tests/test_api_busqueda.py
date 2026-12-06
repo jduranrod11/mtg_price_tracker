@@ -79,12 +79,13 @@ def cliente(tmp_path, monkeypatch):
         yield c, Sesion, llamadas
 
 
-def _buscar_y_esperar(cliente, **parametros) -> dict:
-    id_busqueda = cliente.post("/api/busquedas", json={"nombre": "Dwight Schrute, Hay King"}).json()["id"]
+def _buscar_y_esperar(cliente, actualizar: bool = False, **parametros) -> dict:
+    pedido = {"nombre": "Dwight Schrute, Hay King", "actualizar": actualizar}
+    id_busqueda = cliente.post("/api/busquedas", json=pedido).json()["id"]
     limite = time.monotonic() + 10
     while True:
         datos = cliente.get(f"/api/busquedas/{id_busqueda}", params=parametros).json()
-        if datos["estado"] != "buscando":
+        if datos["estado"] not in ("buscando", "en_cola"):
             return datos
         assert time.monotonic() < limite, "La búsqueda nunca terminó."
         time.sleep(0.05)
@@ -239,7 +240,8 @@ def test_comparar_dos_busquedas_de_la_misma_carta(cliente, monkeypatch):
                       "precio_clp": 45000, "stock": 1, "url_oferta": None})
     nueva = busqueda.Extraccion(registros=registros, benchmark_fecha=EXTRACCION.benchmark_fecha)
     monkeypatch.setattr(busqueda, "extraer", lambda carta, tiendas, tasa: nueva)
-    ahora = _buscar_y_esperar(c)
+    # Recién buscada, la carta saldría de la memoria: el administrador pide precios de ahora.
+    ahora = _buscar_y_esperar(c, actualizar=True)
 
     comparacion = c.get(f"/api/busquedas/{antes['id']}/comparar/{ahora['id']}").json()
     cambios = {(o["tienda"], o["acabado"]): o for o in comparacion["ofertas"]}

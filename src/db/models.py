@@ -744,6 +744,34 @@ class Busqueda(Base):
     )
 
 
+
+class ConsultaTienda(Base):
+    """Lo que trajo **una tienda** para **una carta** en una búsqueda puntual (2026-12-06).
+
+    Es una memoria de corto plazo, no historia: con la app abierta a amigos, varios pueden buscar
+    la misma carta en la misma hora, y cada búsqueda salía a todas las tiendas (Arquitectura #5:
+    para no cargar las tiendas se pide menos). Mientras la fila esté vigente
+    (`HORAS_VIGENCIA_CONSULTA`, `src/busqueda.py`) la búsqueda la reusa en vez de volver a
+    preguntar. Una fila por carta y tienda: se reemplaza, no se acumula (el historial de
+    búsquedas es `fact_busqueda`).
+
+    `consultas` son los nombres con que se le preguntó a la tienda: si Scryfall suma un nombre
+    alterno, la fila ya no responde la misma pregunta y no se usa. Solo se guarda la tienda que
+    respondió **completa** (sin fallos ni abandono): una tienda bloqueada no se recuerda como
+    "sin stock".
+    """
+    __tablename__ = 'cache_consulta_tienda'
+
+    carta_nombre = Column(String, primary_key=True)
+    tienda_url = Column(String, primary_key=True)   # normalizada (`normalizar_url`)
+    consultas = Column(Text, nullable=False)        # JSON: lista de nombres consultados
+    registros_json = Column(Text, nullable=False)   # lo que devolvió el extractor, crudo
+    consultada_utc = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        Index('ix_cache_consulta_tienda_fecha', 'consultada_utc'),
+    )
+
 class Compra(Base):
     """Una compra registrada con "La compré" desde una oferta (2026-11-21, `compras.md`).
 

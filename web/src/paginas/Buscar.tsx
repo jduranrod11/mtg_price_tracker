@@ -4,7 +4,7 @@
 // Hay King" es la Secret Lair #2165 de Heliod, Sun-Crowned).
 
 import clsx from 'clsx'
-import { AlertTriangle, ExternalLink, Loader2, Search } from 'lucide-react'
+import { AlertTriangle, ExternalLink, Loader2, RefreshCw, Search } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -18,7 +18,7 @@ import { CartaQueSeDaVuelta, Dorso } from '../componentes/Dorso'
 import { Impresion, TONO_EVALUACION } from '../componentes/TablaCarrito'
 import { Aviso, Boton, Insignia, Tarjeta } from '../componentes/ui/base'
 import { SeleccionMultiple } from '../componentes/ui/desplegable'
-import { clp, entero, fechaCorta, tiendaCorta, usd } from '../lib/formato'
+import { clp, entero, fechaCorta, hace, tiendaCorta, usd } from '../lib/formato'
 import { useParametros } from '../lib/parametros'
 
 const SITUACION: Record<Situacion, { texto: string; tono: 'bueno' | 'medio' | 'malo' | 'neutro' }> = {
@@ -66,7 +66,9 @@ function SelectorVeredicto({ oferta, idBusqueda }: { oferta: OfertaBuscada; idBu
   )
 }
 
-function Resultado({ busqueda }: { busqueda: Busqueda }) {
+function Resultado({ busqueda, alActualizar, actualizando }: {
+  busqueda: Busqueda; alActualizar?: () => void; actualizando?: boolean
+}) {
   // El veredicto cambia cómo se mide la carta para todos: es del administrador (`cuentas.md`).
   const esAdmin = useEsAdmin()
   const editable = busqueda.editable && esAdmin
@@ -106,6 +108,21 @@ function Resultado({ busqueda }: { busqueda: Busqueda }) {
               Buscada el <span className="cifra">{fechaHoraBusqueda(busqueda.inicio)}</span>
               {busqueda.origen === 'telegram' && ' desde el bot de Telegram'} como {carta.consultas.join(' · ')} en {busqueda.tiendas} tiendas.
             </p>
+            {(busqueda.tiendas_en_memoria ?? 0) > 0 && (
+              // Lo que una tienda respondió hace poco por esta carta se reusa 6 h (`extraer_con_cache`):
+              // así varias personas buscando lo mismo no le preguntan cada una a cada tienda.
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-tenue">
+                <span>
+                  Precios de {hace(busqueda.consultada)}: {busqueda.tiendas_en_memoria} de {busqueda.tiendas} tiendas
+                  ya se habían consultado por esta carta y no se les volvió a preguntar.
+                </span>
+                {alActualizar && (
+                  <Boton tamano="sm" icono={<RefreshCw className="size-3.5" />} cargando={actualizando} onClick={alActualizar}>
+                    Consultar de nuevo
+                  </Boton>
+                )}
+              </p>
+            )}
           </div>
 
           {(busqueda.errores ?? []).map((e) => (
@@ -257,7 +274,7 @@ export function Buscar() {
   // Al terminar, la búsqueda ya está en el historial con su resumen.
   const estado = datos?.estado
   useEffect(() => {
-    if (estado && estado !== 'buscando') cliente.invalidateQueries({ queryKey: ['historial'] })
+    if (estado && estado !== 'buscando' && estado !== 'en_cola') cliente.invalidateQueries({ queryKey: ['historial'] })
   }, [estado, id, cliente])
 
   return (
@@ -291,13 +308,20 @@ export function Buscar() {
       </Tarjeta>
 
       {busqueda.error && <Aviso tono="malo" titulo="No se pudo leer la búsqueda">{busqueda.error.message}</Aviso>}
-      {datos?.estado === 'buscando' && (
+      {(datos?.estado === 'buscando' || datos?.estado === 'en_cola') && (
         <Tarjeta className="flex items-center gap-5 p-4 text-sm">
           {/* Boca abajo mientras busca: se da vuelta cuando llegan los precios. */}
           <Dorso className="dorso-esperando w-20 shrink-0" />
           <span className="flex items-center gap-2">
             <Loader2 className="size-4 shrink-0 animate-spin text-acento" />
-            <span>Buscando <strong>{datos.carta.consultas.join(' / ')}</strong> en {datos.tiendas} tiendas… suele tardar entre 10 y 60 segundos.</span>
+            {datos.estado === 'en_cola' ? (
+              <span>
+                Esperando turno: {datos.posicion === 1 ? 'hay 1 búsqueda' : `hay ${datos.posicion} búsquedas`} antes que la
+                tuya. Las tiendas se consultan de a una búsqueda, para no recargarlas.
+              </span>
+            ) : (
+              <span>Buscando <strong>{datos.carta.consultas.join(' / ')}</strong> en {datos.tiendas} tiendas… suele tardar entre 10 y 60 segundos.</span>
+            )}
           </span>
         </Tarjeta>
       )}
@@ -312,7 +336,13 @@ export function Buscar() {
       {datos?.estado === 'fallida' && <Aviso tono="malo" titulo="La búsqueda falló">{datos.error}</Aviso>}
       {datos?.estado === 'lista' && (
         <>
-          <Resultado busqueda={datos} />
+          <Resultado
+            busqueda={datos} actualizando={iniciar.isPending}
+            alActualizar={admin ? () => iniciar.mutate(
+              { nombre: datos.pedido || datos.carta.nombre, tiendas: null, actualizar: true },
+              { onSuccess: (r) => setParams({ id: r.id }) },
+            ) : undefined}
+          />
           {admin && <Anteriores
             id={datos.id} carta={datos.carta.nombre}
             setCode={datos.carta.impresion?.set_code ?? null} numero={datos.carta.impresion?.numero ?? null}

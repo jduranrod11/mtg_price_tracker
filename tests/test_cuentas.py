@@ -383,3 +383,41 @@ def test_el_login_de_google_corre_en_el_dominio_de_la_app(app, monkeypatch) -> N
     # No es un proxy abierto.
     assert cliente.get("/__/otra/cosa").status_code == 404
     assert cliente.get("/__/auth/../../secreto").status_code == 404
+
+
+def test_las_busquedas_de_amigos_hacen_fila_y_la_misma_carta_se_comparte(app, monkeypatch) -> None:
+    # 2026-12-06: con varios amigos, buscar ya no responde 409 si hay otra en curso. Una búsqueda
+    # igual a la que va camino a las tiendas se suma a esa; cada amigo, una a la vez.
+    import threading
+    import time
+
+    import src.busqueda as busqueda
+    from tests.test_api_busqueda import EXTRACCION, _dwight
+
+    soltar, preguntas = threading.Event(), []
+
+    def extraer_lento(carta, tiendas, tasa):
+        preguntas.append(len(tiendas))
+        soltar.wait(5)
+        return EXTRACCION
+
+    monkeypatch.setattr(busqueda, "resolver_carta",
+                        lambda nombre: _dwight() if "dwight" in nombre.lower() else busqueda.CartaResuelta(nombre))
+    monkeypatch.setattr(busqueda, "extraer", extraer_lento)
+    mari, adriano = _entrar(app, "mari"), _entrar(app, "adriano")
+    try:
+        de_mari = mari.post("/api/busquedas", json={"nombre": "Dwight Schrute, Hay King"}).json()
+        de_adriano = adriano.post("/api/busquedas", json={"nombre": "dwight schrute"}).json()
+        assert de_adriano["id"] == de_mari["id"] and de_adriano["unida"]
+        otra = mari.post("/api/busquedas", json={"nombre": "Sol Ring"})
+        assert otra.status_code == 429
+        # Un amigo no puede saltarse la memoria: eso es del administrador.
+        assert mari.post("/api/busquedas", json={"nombre": "x", "actualizar": True}).status_code == 429
+    finally:
+        soltar.set()
+    limite = time.monotonic() + 10
+    while (datos := mari.get(f"/api/busquedas/{de_mari['id']}").json())["estado"] != "lista":
+        assert time.monotonic() < limite
+        time.sleep(0.05)
+    assert datos["tiendas_en_memoria"] == 0 and datos["consultada"]
+    assert len(preguntas) == 1   # una sola salida a las tiendas para los dos

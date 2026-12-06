@@ -39,7 +39,9 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import Dict, List, Optional, Tuple
+from contextlib import nullcontext
+from datetime import timedelta
+from typing import ContextManager, Dict, List, Optional, Tuple
 
 import pandas as pd
 import requests
@@ -58,10 +60,12 @@ from src.analytics.dolar_efectivo import (
     marcar_elegibilidad,
 )
 from src.db.busquedas import guardar_busqueda
+from src.db.consultas_tienda import consultas_vigentes, guardar_consultas
 from src.db.entregas import entrega_preferida
 from src.db.veredictos import clave_publicacion, veredictos_de
 from src.db.tiendas import listar_tiendas, normalizar_url
 from src.extractors.cardkingdom import CardKingdomExtractor
+from src.extractors.factory import ExtractorFactory
 from src.pipeline import ESTADOS_ACEPTADOS, IDIOMAS_ACEPTADOS, agrupar_tiendas_por_motor
 from src.utils.logger import get_logger
 from src.utils.parsers import normalizar_edicion, parsear_atributos_carta
@@ -78,6 +82,17 @@ TIEMPO_LIMITE_SCRYFALL = 20
 # en Secret Lair). Puede ser la buscada; no hay cómo saberlo sin abrir el enlace.
 MOTIVO_SIN_NUMERO = "impresión sin confirmar"
 # Abriste el enlace y dijiste que no es (`dim_oferta_impresion`).
+# Cuánto sirve lo que trajo una tienda para una carta (`cache_consulta_tienda`, 2026-12-06).
+# Con la app abierta a amigos, varios buscan la misma carta en la misma tarde: sin memoria,
+# cada búsqueda salía a todas las tiendas. Seis horas acotan las visitas a una tienda por
+# carta a cuatro por día, sea cual sea la cantidad de gente, y siguen siendo "el precio de
+# hoy": los precios de estas tiendas se mueven de un día para otro, no de una hora a otra
+# (en Shopify, 160 de 324 variantes cambiaron de precio en seis días, `tiendas.md`). Lo que
+# más se mueve es el stock, y para eso el resultado dice de cuándo es.
+HORAS_VIGENCIA_CONSULTA = 6
+# Las filas viejas se borran al guardar: ya no sirven a nadie.
+DIAS_PURGA_CONSULTAS = 2
+
 MOTIVO_NO_ES_SEGUN_TU = "otra impresión (según tú)"
 
 
@@ -126,6 +141,13 @@ class Extraccion:
     registros: List[Dict]
     errores: List[str] = field(default_factory=list)
     benchmark_fecha: Optional[date] = None
+    # Tiendas (URL normalizada) que no respondieron completas: un motor que reventó, un fallo
+    # definitivo, un abandono. No van a la memoria de la búsqueda.
+    incompletas: List[str] = field(default_factory=list)
+    # De cuándo es lo más viejo que se usó y de cuántas tiendas salió de la memoria
+    # (`extraer_con_cache`). Sin memoria, la consulta es de ahora y ninguna salió de ahí.
+    consultada_utc: Optional[datetime] = None
+    tiendas_en_memoria: int = 0
 
 
 @dataclass
@@ -482,6 +504,7 @@ def extraer(carta: CartaResuelta, tiendas: List[str], tasa_usd_clp: float) -> Ex
     Corre su propio bucle de eventos (`asyncio.run`): quien la llame desde un
     hilo que ya tiene uno —el dashboard— tiene que hacerlo desde otro hilo.
     """
+    inicio = datetime.now(timezone.utc)
     motores = agrupar_tiendas_por_motor(tiendas, tasa_usd_clp)
     registros, errores = asyncio.run(_extraer(motores, carta.consultas))
     benchmark_fecha = next(
@@ -489,7 +512,91 @@ def extraer(carta: CartaResuelta, tiendas: List[str], tasa_usd_clp: float) -> Ex
          if isinstance(m["instancia"], CardKingdomExtractor)),
         None,
     )
-    return Extraccion(registros, errores, benchmark_fecha)
+    caidos = {e.split(":", 1)[0] for e in errores}
+    incompletas = [
+        normalizar_url(url) for nombre, motor in motores.items() for url in motor["urls"]
+        if nombre in caidos or motor["instancia"].quedo_incompleta(url)
+    ]
+    # Una tienda sin extractor no respondió nada: tampoco cuenta como "sin stock".
+    con_motor = {normalizar_url(u) for m in motores.values() for u in m["urls"]}
+    incompletas += [normalizar_url(u) for u in tiendas if normalizar_url(u) not in con_motor]
+    return Extraccion(registros, errores, benchmark_fecha, incompletas, consultada_utc=inicio)
+
+
+def _es_benchmark(url: str) -> bool:
+    """Card Kingdom no sale a la red en la búsqueda (índice en RAM del pricelist): no pasa por la memoria."""
+    return isinstance(ExtractorFactory.obtener_extractor(url, 1.0), CardKingdomExtractor)
+
+
+def _solo_de(extraccion: Extraccion, tiendas: set) -> List[dict]:
+    """Lo de las tiendas que se preguntaron: lo de las demás ya viene de la memoria."""
+    return [r for r in extraccion.registros if normalizar_url(r["tienda_url"]) in tiendas]
+
+
+def extraer_con_cache(
+    carta: CartaResuelta,
+    tiendas: List[str],
+    tasa_usd_clp: float,
+    engine: Engine,
+    cerrojo: Optional[ContextManager] = None,
+    forzar: bool = False,
+    ahora: Optional[datetime] = None,
+) -> Extraccion:
+    """Como `extraer`, pero cada tienda que ya respondió por esta carta hace menos de
+    `HORAS_VIGENCIA_CONSULTA` se toma de la memoria (`cache_consulta_tienda`) y no se le pregunta.
+
+    `cerrojo` es la fila hacia las tiendas de quien llama (la app web): se toma solo si hay que
+    salir a la red, y adentro se vuelve a mirar la memoria, porque la búsqueda de adelante pudo
+    ser de la misma carta. Así dos personas que buscan lo mismo le preguntan una sola vez a cada
+    tienda. Card Kingdom no sale a la red y se resuelve siempre al momento. `forzar` ignora la
+    memoria (el administrador que quiere el stock de este minuto).
+    """
+    urls = {normalizar_url(u): u for u in tiendas}
+    benchmark = [u for u in tiendas if _es_benchmark(u)]
+    de_red = [n for n, u in urls.items() if u not in benchmark]
+
+    def _memoria() -> Dict[str, Tuple[datetime, List[dict]]]:
+        if forzar or not de_red:
+            return {}
+        desde = (ahora or datetime.now(timezone.utc)) - timedelta(hours=HORAS_VIGENCIA_CONSULTA)
+        with Session(engine) as session:
+            return consultas_vigentes(session, carta.nombre, carta.consultas, de_red, desde)
+
+    memoria = _memoria()
+    if all(n in memoria for n in de_red):
+        fresca = extraer(carta, benchmark, tasa_usd_clp) if benchmark else Extraccion([])
+        pedidas = {normalizar_url(u) for u in benchmark}
+        frescos = _solo_de(fresca, pedidas)
+    else:
+        with cerrojo or nullcontext():
+            memoria = _memoria()   # la búsqueda de adelante pudo traer esta misma carta
+            faltan = [urls[n] for n in de_red if n not in memoria] + benchmark
+            fresca = extraer(carta, faltan, tasa_usd_clp) if faltan else Extraccion([])
+        pedidas = {normalizar_url(u) for u in faltan}
+        nuevas = {}
+        frescos = _solo_de(fresca, pedidas)
+        for n in de_red:
+            if n in memoria or n in fresca.incompletas:
+                continue
+            nuevas[n] = [r for r in frescos if normalizar_url(r["tienda_url"]) == n]
+        if nuevas:
+            try:
+                marca = fresca.consultada_utc or datetime.now(timezone.utc)
+                with Session(engine) as session:
+                    guardar_consultas(
+                        session, carta.nombre, carta.consultas, nuevas, marca,
+                        purgar_antes=marca - timedelta(days=DIAS_PURGA_CONSULTAS),
+                    )
+            except Exception as e:  # La memoria es un extra: si no se guarda, la búsqueda igual sirve.
+                logger.error(f"No se pudo guardar la memoria de '{carta.nombre}': {e}", exc_info=True)
+
+    registros = [r for _, (_, filas) in sorted(memoria.items()) for r in filas] + frescos
+    marcas = [m for m, _ in memoria.values()] + ([fresca.consultada_utc] if fresca.consultada_utc else [])
+    return Extraccion(
+        registros, fresca.errores, fresca.benchmark_fecha, fresca.incompletas,
+        consultada_utc=min(marcas) if marcas else datetime.now(timezone.utc),
+        tiendas_en_memoria=len(memoria),
+    )
 
 
 def medir(

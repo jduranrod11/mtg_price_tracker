@@ -18,7 +18,7 @@ corrida en curso. Lo único que escribe son los veredictos del usuario.
 import json
 import threading
 import uuid
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from datetime import date, datetime, timezone
 from typing import Dict, List, Optional
 
@@ -36,7 +36,7 @@ from src.analytics import (
     MOTIVO_SIN_EDICION,
     TOLERANCIA_PREFERENCIA,
 )
-from src.api.acceso import usuario_de
+from src.api.acceso import persona_de, usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.rutas.mercado import CODIGO_EVALUACION, _tasa_o_409
@@ -51,9 +51,60 @@ router = APIRouter(prefix="/api", tags=["busqueda"])
 # Las búsquedas viven en memoria: es una consulta de paso, no un registro.
 MAXIMO_GUARDADAS = 20
 
-# Una búsqueda a la vez, como el bot de Telegram: dos en paralelo duplican la
-# carga sobre las mismas tiendas (Arquitectura #5).
-_lock_extraccion = threading.Lock()
+# Cuántas búsquedas de amigos pueden esperar turno hacia las tiendas. Más allá se les pide
+# volver en un rato: cada una puede tardar un minuto (`busqueda.md`).
+MAXIMO_EN_FILA = 8
+
+
+class FilaTiendas:
+    """Una búsqueda a la vez sale a las tiendas, en orden de llegada (2026-12-06).
+
+    Dos en paralelo duplican la carga sobre las mismas tiendas (Arquitectura #5). Antes era un
+    `Lock` y a un amigo se le respondía 409 si había otra en curso; con la app abierta a varios,
+    esperan su turno y ven cuántas tienen adelante. Un `Lock` no garantiza el orden de llegada
+    ni dice la posición: por eso la fila es explícita. Solo se entra si hay que salir a la red
+    (`extraer_con_cache`): lo que ya está en la memoria no hace fila.
+    """
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._fila: deque = deque()
+
+    def turno(self, id_busqueda: str) -> "_Turno":
+        return _Turno(self, id_busqueda)
+
+    def posicion(self, id_busqueda: str) -> Optional[int]:
+        """0 = es su turno; N = tiene N adelante; None = no está en la fila."""
+        with self._cond:
+            return self._fila.index(id_busqueda) if id_busqueda in self._fila else None
+
+    def esperando(self) -> int:
+        with self._cond:
+            return max(len(self._fila) - 1, 0)
+
+    def _entrar(self, id_busqueda: str) -> None:
+        with self._cond:
+            self._fila.append(id_busqueda)
+            self._cond.wait_for(lambda: self._fila[0] == id_busqueda)
+
+    def _salir(self, id_busqueda: str) -> None:
+        with self._cond:
+            self._fila.remove(id_busqueda)
+            self._cond.notify_all()
+
+
+class _Turno:
+    def __init__(self, fila: FilaTiendas, id_busqueda: str) -> None:
+        self._fila, self._id = fila, id_busqueda
+
+    def __enter__(self) -> None:
+        self._fila._entrar(self._id)
+
+    def __exit__(self, *_) -> None:
+        self._fila._salir(self._id)
+
+
+_fila_tiendas = FilaTiendas()
 _guardadas: "OrderedDict[str, dict]" = OrderedDict()
 _lock_guardadas = threading.Lock()
 
@@ -90,6 +141,8 @@ class PedidoBusqueda(BaseModel):
     nombre: str = Field(min_length=1, max_length=200)
     # Nombres de `dim_tiendas`. None = todas las activas.
     tiendas: Optional[List[str]] = None
+    # Sin la memoria de la búsqueda: preguntarle de nuevo a cada tienda. Solo el administrador.
+    actualizar: bool = False
 
 
 def _carta_json(carta) -> dict:
@@ -106,12 +159,15 @@ def _carta_json(carta) -> dict:
     }
 
 
-def _extraer_en_hilo(id_busqueda: str, carta, urls: List[str], tasa: float, cache: CacheDatos) -> None:
+def _extraer_en_hilo(
+    id_busqueda: str, carta, urls: List[str], tasa: float, cache: CacheDatos, forzar: bool = False,
+) -> None:
     guardada = _guardadas[id_busqueda]
     extraccion, error = None, None
     try:
-        with _lock_extraccion:
-            extraccion = busqueda_puntual.extraer(carta, urls, tasa)
+        extraccion = busqueda_puntual.extraer_con_cache(
+            carta, urls, tasa, cache.engine, cerrojo=_fila_tiendas.turno(id_busqueda), forzar=forzar,
+        )
     except Exception as e:  # Una búsqueda que revienta se informa, no tumba el servidor.
         logger.error(f"La búsqueda de '{carta.nombre}' falló: {e}", exc_info=True)
         error = f"{type(e).__name__}: {e}"
@@ -141,12 +197,8 @@ def _al_historial(id_busqueda: str, guardada: dict, cache: CacheDatos) -> None:
 @router.post("/busquedas", status_code=202)
 def iniciar_busqueda(pedido: PedidoBusqueda, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     tasa = _tasa_o_409(cache)
-    if not usuario_de(request).admin:
-        # Cada búsqueda recorre todas las tiendas desde este PC: un amigo no las encola (Arquitectura #5).
-        with _lock_guardadas:
-            en_curso = any(g["fin"] is None and g["error"] is None for g in _guardadas.values())
-        if en_curso:
-            raise HTTPException(409, "Hay una búsqueda en curso: espera a que termine (tarda un par de minutos).")
+    usuario = usuario_de(request)
+    persona = persona_de(usuario, None)
     with cache.sesiones() as sesion:
         activas = {t.nombre: normalizar_url(t.url_base) for t in listar_tiendas(sesion, solo_activas=True)}
     elegidas = list(activas) if pedido.tiendas is None else pedido.tiendas
@@ -163,19 +215,36 @@ def iniciar_busqueda(pedido: PedidoBusqueda, request: Request, cache: CacheDatos
     except requests.RequestException as e:
         raise HTTPException(502, f"No se pudo consultar Scryfall: {e}")
 
+    urls = [activas[t] for t in elegidas]
+    forzar = pedido.actualizar and usuario.admin
     id_busqueda = uuid.uuid4().hex[:12]
     with _lock_guardadas:
+        en_curso = [(i, g) for i, g in _guardadas.items() if g["fin"] is None and g["error"] is None]
+        # La misma pregunta ya va camino a las tiendas: se suma a esa en vez de hacer fila.
+        igual = next(
+            (i for i, g in en_curso
+             if (g["carta"].nombre, g["carta"].impresion, g.get("urls")) == (carta.nombre, carta.impresion, urls)),
+            None,
+        )
+        if igual is not None and not forzar:
+            return {"id": igual, "carta": _carta_json(carta), "tiendas": len(elegidas), "unida": True}
+        if not usuario.admin:
+            if any(g.get("persona") == persona for _, g in en_curso):
+                raise HTTPException(429, "Ya tienes una búsqueda en curso: espera a que termine.")
+            if _fila_tiendas.esperando() >= MAXIMO_EN_FILA:
+                raise HTTPException(503, "Hay muchas búsquedas esperando turno: prueba de nuevo en unos minutos.")
         _guardadas[id_busqueda] = {
             "carta": carta, "tasa": tasa, "tiendas": len(elegidas), "extraccion": None, "error": None,
             "inicio": datetime.now(timezone.utc), "fin": None, "origen": "web", "pedido": pedido.nombre.strip(),
+            "urls": urls, "persona": persona,
         }
         while len(_guardadas) > MAXIMO_GUARDADAS:
             _guardadas.popitem(last=False)
     threading.Thread(
-        target=_extraer_en_hilo, args=(id_busqueda, carta, [activas[t] for t in elegidas], tasa, cache),
+        target=_extraer_en_hilo, args=(id_busqueda, carta, urls, tasa, cache, forzar),
         name=f"busqueda-{id_busqueda}", daemon=True,
     ).start()
-    return {"id": id_busqueda, "carta": _carta_json(carta), "tiendas": len(elegidas)}
+    return {"id": id_busqueda, "carta": _carta_json(carta), "tiendas": len(elegidas), "unida": False}
 
 
 def _situacion(fila: pd.Series) -> str:
@@ -358,6 +427,9 @@ def resultado_busqueda(
     if guardada["error"] is not None:
         return {**base, "estado": "fallida"}
     if guardada["extraccion"] is None:
+        posicion = _fila_tiendas.posicion(id_busqueda)
+        if posicion:
+            return {**base, "estado": "en_cola", "posicion": posicion}
         return {**base, "estado": "buscando"}
 
     resultado = busqueda_puntual.medir(
@@ -391,6 +463,9 @@ def resultado_busqueda(
         **base,
         "estado": "lista",
         "fin": valor_json(guardada["fin"]),
+        # De cuándo son los precios: lo más viejo que salió de la memoria (`extraer_con_cache`).
+        "consultada": valor_json(guardada["extraccion"].consultada_utc or guardada["fin"]),
+        "tiendas_en_memoria": guardada["extraccion"].tiendas_en_memoria,
         "mejor": mejor,
         "ofertas": registros(locales, COLUMNAS_OFERTA),
         "referencia": [

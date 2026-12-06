@@ -332,8 +332,9 @@ export function useIniciarBusqueda() {
   const cliente = useQueryClient()
   return useMutation({
     onSuccess: () => cliente.invalidateQueries({ queryKey: ['historial'] }),
-    mutationFn: (pedido: { nombre: string; tiendas: string[] | null }) =>
-      api.post<{ id: string; carta: Busqueda['carta']; tiendas: number }>('/api/busquedas', pedido),
+    // `actualizar` salta la memoria de búsquedas: solo lo respeta para el administrador.
+    mutationFn: (pedido: { nombre: string; tiendas: string[] | null; actualizar?: boolean }) =>
+      api.post<{ id: string; carta: Busqueda['carta']; tiendas: number; unida: boolean }>('/api/busquedas', pedido),
   })
 }
 
@@ -342,8 +343,8 @@ export function useBusqueda(id: string | null, canasta: number, tolerancia: numb
     queryKey: ['busqueda', id, canasta, tolerancia],
     queryFn: () => api.get<Busqueda>(`/api/busquedas/${id}${construirConsulta({ canasta, tolerancia })}`),
     enabled: id !== null,
-    // Mientras sale a las tiendas, se pregunta cada segundo; después, nunca.
-    refetchInterval: (consulta) => (consulta.state.data?.estado === 'buscando' ? 1000 : false),
+    // Mientras espera turno o sale a las tiendas, se pregunta cada segundo; después, nunca.
+    refetchInterval: (consulta) => (['buscando', 'en_cola'].includes(consulta.state.data?.estado ?? '') ? 1000 : false),
     placeholderData: (anterior) => (anterior?.id === id ? anterior : undefined),
     retry: false,
   })

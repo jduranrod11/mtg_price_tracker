@@ -77,7 +77,7 @@ from src.analytics.whatsapp import (
 from src.busqueda import (
     CartaNoEncontrada,
     ResultadoBusqueda,
-    extraer,
+    extraer_con_cache,
     medir,
     registrar_busqueda,
     resolver_carta,
@@ -549,7 +549,9 @@ def buscar_en_tiendas_activas(nombre: str) -> ResultadoBusqueda:
         tiendas = obtener_tiendas_activas(session)
         tasa = obtener_tasa_vigente(session)
     inicio = datetime.now(timezone.utc)
-    extraccion = extraer(carta, tiendas, tasa)
+    # La misma memoria que la app web (`extraer_con_cache`): si alguien buscó la carta hace
+    # poco, no se le vuelve a preguntar a cada tienda.
+    extraccion = extraer_con_cache(carta, tiendas, tasa, engine)
     resultado = medir(carta, extraccion, tasa, engine)
     # Queda en el mismo historial que las búsquedas de la app web, para poder
     # comparar desde ahí. Si guardarla falla, la respuesta igual sale.

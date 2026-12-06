@@ -421,8 +421,13 @@ export interface Busqueda {
   origen?: 'web' | 'telegram' | null
   pedido?: string | null
   tasa?: number
-  estado: 'buscando' | 'lista' | 'fallida'
+  // `en_cola`: espera turno hacia las tiendas (`FilaTiendas`); `posicion` = cuántas tiene adelante.
+  estado: 'en_cola' | 'buscando' | 'lista' | 'fallida'
+  posicion?: number
   fin?: string
+  // De cuándo son los precios y cuántas tiendas salieron de la memoria de búsquedas (6 h).
+  consultada?: string
+  tiendas_en_memoria?: number
   mejor?: {
     tienda: string; precio_total: number; precio: number; idioma: string; estado: string; acabado: string
     edicion: string | null; dolar_efectivo: number | null; ck_usd: number | null; evaluacion: Evaluacion | null; url: string | null

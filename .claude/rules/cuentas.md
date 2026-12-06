@@ -110,7 +110,10 @@ una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
   administrador.
 * **Los mazos importados por amigos crecen la wishlist común** y la corrida diaria: no hay tope
   por persona más allá del largo del texto.
-* **Una búsqueda en curso bloquea a todos los amigos**: es una a la vez, global.
+* ~~Una búsqueda en curso bloquea a todos los amigos~~ (resuelto el 2026-12-06): hacen fila en
+  orden de llegada, una búsqueda igual se suma a la que va en curso y lo consultado hace menos de
+  6 h no vuelve a las tiendas. Cada amigo, una búsqueda a la vez (429); `actualizar` es del
+  administrador. Ver *Memoria y fila* en `busqueda.md`.
 
 ## Archivos de este tema
 

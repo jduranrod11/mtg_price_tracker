@@ -55,7 +55,10 @@ paths:
 * Tablas de **operación**: `dim_ejecucion` (una fila por corrida, con su tasa y su estado),
   `fact_corrida_tienda` (cómo le fue a cada tienda en cada corrida) y `fact_busqueda` (el
   historial de búsquedas puntuales, fuera de la estrella: no alimenta el ranking). La segunda es la que
-  permite descartar un snapshot degradado sin descartar la corrida entera.
+  permite descartar un snapshot degradado sin descartar la corrida entera. `cache_consulta_tienda`
+  (2026-12-06) es una **memoria**, no historia: lo último que trajo cada tienda por cada carta en
+  una búsqueda puntual, una fila por carta y tienda que se reemplaza y se purga a los 2 días
+  (`busqueda.md`, *Memoria y fila*).
 * `dim_tiendas` hace doble papel: es dimensión de `fact_precios` y además configuración, con
   el flag `activa` y la **comisión** (`comision_pct`) que alimenta el `Precio_Total_CLP`
   (Reglas de Negocio #7). Son atributos de la tienda, no de la corrida: cambian cuando la

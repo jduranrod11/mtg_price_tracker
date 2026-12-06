@@ -8,6 +8,8 @@ paths:
   - "tests/test_busqueda.py"
   - "tests/test_api_busqueda.py"
   - "tests/test_veredictos.py"
+  - "tests/test_memoria_busqueda.py"
+  - "src/db/consultas_tienda.py"
 ---
 
 # Búsqueda puntual de una carta
@@ -76,6 +78,39 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
   como `busqueda_puntual` y lo llama por atributo, que es lo que permite a las pruebas
   reemplazar Scryfall y las tiendas.
 
+### Memoria y fila: varias personas buscando a la vez (2026-12-06)
+
+Con la app abierta a amigos, el usuario pidió que las búsquedas no se superpongan ni le manden
+muchas peticiones a la vez a las tiendas. Antes había un `Lock` global y a un amigo se le
+respondía 409 si había cualquier búsqueda en curso; y cada búsqueda salía a todas las tiendas
+aunque la misma carta se hubiera buscado un minuto antes. Ahora (`extraer_con_cache` en
+`src/busqueda.py`, `FilaTiendas` en la ruta):
+
+* **Memoria por carta y tienda** (`cache_consulta_tienda`, `src/db/consultas_tienda.py`): lo que
+  trajo cada tienda para cada carta sirve **6 h** (`HORAS_VIGENCIA_CONSULTA`) a cualquiera, desde
+  la app y desde el bot (vive en la base, así que también sobrevive a un reinicio). Seis horas
+  acotan a cuatro visitas por día cada carta en cada tienda, haya la gente que haya, y siguen
+  siendo "el precio de hoy": los precios de estas tiendas se mueven de un día para otro. Lo que
+  más cambia es el stock, y por eso el resultado dice de cuándo son los precios (`consultada`).
+  - Va **por tienda**, no por búsqueda: si una tienda faltó, solo a esa se le vuelve a preguntar.
+  - **Solo se guarda lo completo** (`Extraccion.incompletas`, `BaseExtractor.quedo_incompleta`):
+    un motor que reventó, un fallo definitivo, una página sin formato o un abandono no se
+    recuerdan como "sin stock" durante 6 h.
+  - La fila responde a una pregunta: si cambian los nombres consultados (`consultas`), no se usa.
+  - **Card Kingdom no pasa por la memoria**: no sale a la red (índice en RAM) y es el benchmark.
+  - El administrador puede saltarla («Consultar de nuevo», `actualizar`); un amigo no.
+  - El historial (`fact_busqueda`) sigue guardando lo usado, venga de la memoria o no.
+* **Fila en orden de llegada** (`FilaTiendas`): una búsqueda a la vez sale a la red, como antes,
+  pero las demás esperan su turno y ven cuántas tienen adelante (`en_cola`, `posicion`), en vez
+  del 409. Un `Lock` no garantiza el orden ni da la posición. **Solo hace fila lo que va a la
+  red**: si todo está en la memoria, responde al momento; y al tocarle el turno vuelve a mirarla,
+  porque la de adelante pudo ser la misma carta.
+* **Una búsqueda igual a una en curso se suma a esa** (misma carta, impresión y tiendas): dos
+  personas buscando lo mismo le preguntan una sola vez a cada tienda.
+* **Topes para amigos**: una búsqueda a la vez por persona (429) y hasta `MAXIMO_EN_FILA` (8)
+  esperando (503). El administrador no tiene tope.
+* No toca la corrida diaria: la búsqueda sigue conviviendo con ella como antes.
+
 ## Archivos de este tema
 
 | Ruta | Rol |
@@ -83,4 +118,5 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
 | `src/busqueda.py` | Búsqueda puntual de una carta en todas las tiendas, sin wishlist y sin escribir en la base |
 | `scripts/buscar_carta.py` | Consola de la búsqueda puntual (`--tienda`, `--todas`, `--canasta`) |
 | `src/db/busquedas.py` | Historial de búsquedas puntuales (`fact_busqueda`): guardar, listar y reabrir |
+| `src/db/consultas_tienda.py` | Memoria de la búsqueda por carta y tienda (`cache_consulta_tienda`): leer lo vigente y reemplazar |
 | `src/db/veredictos.py` | Si una publicación es o no una impresión concreta, según el usuario (`dim_oferta_impresion`) |

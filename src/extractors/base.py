@@ -119,6 +119,10 @@ class BaseExtractor(ABC):
         # `_registrar_redireccion`), y los que ya avisaron que cambiaron de dominio.
         self._redirigidas: Dict[str, str] = {}
         self._dominios_avisados: set = set()
+        # Hosts que perdieron algo en esta instancia (un fallo definitivo, una página sin
+        # formato, un abandono). Lo lee la búsqueda puntual para no guardar en su memoria
+        # una respuesta incompleta como si fuera "sin stock" (`quedo_incompleta`).
+        self._incompletas: set = set()
 
     @staticmethod
     def _host(url: str) -> str:
@@ -143,6 +147,7 @@ class BaseExtractor(ABC):
         """Suma un fallo definitivo a la racha de esta URL."""
         clave = self._clave_racha(url)
         self._fallos_seguidos[clave] = self._fallos_seguidos.get(clave, 0) + 1
+        self._incompletas.add(self._host(url))
 
     def _anotar_exito(self, url: str) -> None:
         """Una respuesta buena reinicia su racha: esa parte de la tienda está viva."""
@@ -160,6 +165,10 @@ class BaseExtractor(ABC):
         return any(
             n >= self.FALLOS_PARA_ABANDONAR for (h, _), n in self._fallos_seguidos.items() if h == host
         )
+
+    def quedo_incompleta(self, tienda: str) -> bool:
+        """True si a esta tienda se le perdió algo en esta instancia: lo que trajo puede no ser todo."""
+        return self._host(tienda) in self._incompletas or self._tienda_caida(tienda)
 
     def _motivo_caida(self, tienda: str) -> str:
         """Por qué se abandonó la tienda, para el log. Un extractor con otro corte lo cambia."""
@@ -229,6 +238,7 @@ class BaseExtractor(ABC):
         """
         clave = (self._host(url), FAMILIA_FORMATO)
         self._fallos_seguidos[clave] = self._fallos_seguidos.get(clave, 0) + 1
+        self._incompletas.add(self._host(url))
         logger.error(
             f"No se reconoce {que} en {url}: la tienda cambió de formato o de plataforma. "
             f"La búsqueda se pierde en esta corrida."
@@ -606,6 +616,7 @@ class BaseExtractor(ABC):
                     f"saltan las {total_cartas - i} cartas restantes. Lo que alcanzó "
                     f"a traer se carga igual, y su cobertura baja queda registrada."
                 )
+                self._incompletas.add(self._host(tienda))
                 break
 
             # Tope de tiempo (`SEGUNDOS_MAXIMOS_POR_CARTA`): una tienda lenta pero
@@ -617,6 +628,7 @@ class BaseExtractor(ABC):
                     f"sobre un tope de {presupuesto / 60:.0f}; se saltan las {total_cartas - i} "
                     f"cartas restantes. Lo que alcanzó a traer se carga igual."
                 )
+                self._incompletas.add(self._host(tienda))
                 break
 
             if i < total_cartas:
