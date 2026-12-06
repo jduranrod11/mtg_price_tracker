@@ -123,12 +123,14 @@ class WooCommerceExtractor(BaseExtractor):
         response = await self._get_with_retry(client, api_url)
 
         if not response or response.status_code != 200:
+            self._marcar_incompleta(api_url)
             return resultados
 
         try:
             productos = response.json()
         except Exception as e:
             logger.error(f"Error decodificando JSON de {api_url}: {e}")
+            self._marcar_incompleta(api_url)
             return resultados
 
         fichas = self._indexar_fichas(productos)

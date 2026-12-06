@@ -291,6 +291,14 @@ def _linea_oferta(o: pd.Series, con_medida: bool) -> str:
     )
 
 
+def nota_memoria(resultado: ResultadoBusqueda, ahora: Optional[datetime] = None) -> Optional[str]:
+    """De cuándo son los precios, si alguna tienda salió de la memoria de búsquedas (hasta 6 h)."""
+    if not resultado.tiendas_en_memoria or resultado.consultada_utc is None:
+        return None
+    minutos = ((ahora or datetime.now(timezone.utc)) - resultado.consultada_utc).total_seconds() / 60
+    return f"<i>Precios de hace {duracion(max(minutos, 1))}: la carta se había buscado hace poco.</i>"
+
+
 def formatear_resultado(resultado: ResultadoBusqueda, pedido_hace_min: Optional[float] = None) -> str:
     """El resultado de una búsqueda como mensaje HTML de Telegram.
 
@@ -306,6 +314,8 @@ def formatear_resultado(resultado: ResultadoBusqueda, pedido_hace_min: Optional[
     partes = [f"🔎 <b>{html.escape(carta.nombre)}</b> — {alcance}"]
     if pedido_hace_min is not None and pedido_hace_min >= MINUTOS_PEDIDO_ATRASADO:
         partes.append(f"<i>Pedida hace {duracion(pedido_hace_min)}: el equipo no estaba despierto.</i>")
+    if nota := nota_memoria(resultado):
+        partes.append(nota)
     for error in resultado.errores:
         partes.append(f"⚠️ {html.escape(error)}")
 
@@ -382,6 +392,8 @@ def leyenda_busqueda(resultado: ResultadoBusqueda) -> str:
         partes.append("Ninguna tienda la tiene en stock.")
     else:
         partes.append("Ninguna oferta de esta impresión en las tiendas.")
+    if nota := nota_memoria(resultado):
+        partes.append(nota)
     return _recortar_leyenda("\n".join(partes))
 
 

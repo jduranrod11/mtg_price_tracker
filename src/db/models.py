@@ -744,7 +744,6 @@ class Busqueda(Base):
     )
 
 
-
 class ConsultaTienda(Base):
     """Lo que trajo **una tienda** para **una carta** en una búsqueda puntual (2026-12-06).
 
@@ -771,6 +770,7 @@ class ConsultaTienda(Base):
     __table_args__ = (
         Index('ix_cache_consulta_tienda_fecha', 'consultada_utc'),
     )
+
 
 class Compra(Base):
     """Una compra registrada con "La compré" desde una oferta (2026-11-21, `compras.md`).

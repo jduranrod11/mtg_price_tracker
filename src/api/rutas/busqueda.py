@@ -100,12 +100,20 @@ class _Turno:
     def __enter__(self) -> None:
         self._fila._entrar(self._id)
 
-    def __exit__(self, *_) -> None:
+    def __exit__(self, *_: object) -> None:
         self._fila._salir(self._id)
 
 
 _fila_tiendas = FilaTiendas()
 _guardadas: "OrderedDict[str, dict]" = OrderedDict()
+
+
+def _recortar_guardadas() -> None:
+    """Deja `MAXIMO_GUARDADAS`, sacando las terminadas más viejas: una que espera turno no se
+    saca nunca (todavía no está en el historial, y su GET daría 404). Con `_lock_guardadas` tomado."""
+    terminadas = [i for i, g in _guardadas.items() if g["fin"] is not None or g["error"] is not None]
+    for i in terminadas[:max(len(_guardadas) - MAXIMO_GUARDADAS, 0)]:
+        del _guardadas[i]
 _lock_guardadas = threading.Lock()
 
 # Cómo se explica cada situación de una oferta. Código estable para el front.
@@ -223,23 +231,24 @@ def iniciar_busqueda(pedido: PedidoBusqueda, request: Request, cache: CacheDatos
         # La misma pregunta ya va camino a las tiendas: se suma a esa en vez de hacer fila.
         igual = next(
             (i for i, g in en_curso
-             if (g["carta"].nombre, g["carta"].impresion, g.get("urls")) == (carta.nombre, carta.impresion, urls)),
+             if (g["carta"].nombre, g["carta"].impresion, sorted(g.get("urls") or [])) == (carta.nombre, carta.impresion, sorted(urls))),
             None,
         )
+        if not usuario.admin and any(persona in g.get("personas", ()) for _, g in en_curso):
+            raise HTTPException(429, "Ya tienes una búsqueda en curso: espera a que termine.")
         if igual is not None and not forzar:
+            # Quien se suma también la tiene en curso: cuenta para su tope de una a la vez.
+            _guardadas[igual].setdefault("personas", set()).add(persona)
             return {"id": igual, "carta": _carta_json(carta), "tiendas": len(elegidas), "unida": True}
         if not usuario.admin:
-            if any(g.get("persona") == persona for _, g in en_curso):
-                raise HTTPException(429, "Ya tienes una búsqueda en curso: espera a que termine.")
             if _fila_tiendas.esperando() >= MAXIMO_EN_FILA:
                 raise HTTPException(503, "Hay muchas búsquedas esperando turno: prueba de nuevo en unos minutos.")
         _guardadas[id_busqueda] = {
             "carta": carta, "tasa": tasa, "tiendas": len(elegidas), "extraccion": None, "error": None,
             "inicio": datetime.now(timezone.utc), "fin": None, "origen": "web", "pedido": pedido.nombre.strip(),
-            "urls": urls, "persona": persona,
+            "urls": urls, "personas": {persona},
         }
-        while len(_guardadas) > MAXIMO_GUARDADAS:
-            _guardadas.popitem(last=False)
+        _recortar_guardadas()
     threading.Thread(
         target=_extraer_en_hilo, args=(id_busqueda, carta, urls, tasa, cache, forzar),
         name=f"busqueda-{id_busqueda}", daemon=True,
@@ -271,8 +280,7 @@ def _guardada_o_404(id_busqueda: str, cache: CacheDatos) -> dict:
         }
     with _lock_guardadas:
         _guardadas[id_busqueda] = guardada
-        while len(_guardadas) > MAXIMO_GUARDADAS:
-            _guardadas.popitem(last=False)
+        _recortar_guardadas()
     return guardada
 
 
@@ -408,6 +416,7 @@ def comparar(
 @router.get("/busquedas/{id_busqueda}")
 def resultado_busqueda(
     id_busqueda: str,
+    request: Request,
     canasta: int = Query(CANASTA_CARTAS, ge=1, le=50),
     tolerancia: float = Query(TOLERANCIA_PREFERENCIA, ge=0, le=1),
     cache: CacheDatos = Depends(obtener_cache),
@@ -421,7 +430,8 @@ def resultado_busqueda(
         "inicio": valor_json(guardada["inicio"]),
         "error": guardada["error"],
         "origen": guardada.get("origen"),
-        "pedido": guardada.get("pedido"),
+        # Lo que se escribió es de quien buscó: a un amigo que se sumó no se le muestra (`cuentas.md`).
+        "pedido": guardada.get("pedido") if usuario_de(request).admin else None,
         "tasa": guardada["tasa"],
     }
     if guardada["error"] is not None:

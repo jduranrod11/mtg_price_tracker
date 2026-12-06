@@ -397,7 +397,8 @@ def test_las_busquedas_de_amigos_hacen_fila_y_la_misma_carta_se_comparte(app, mo
     soltar, preguntas = threading.Event(), []
 
     def extraer_lento(carta, tiendas, tasa):
-        preguntas.append(len(tiendas))
+        if not all('cardkingdom' in u for u in tiendas):
+            preguntas.append(len(tiendas))
         soltar.wait(5)
         return EXTRACCION
 
@@ -409,10 +410,9 @@ def test_las_busquedas_de_amigos_hacen_fila_y_la_misma_carta_se_comparte(app, mo
         de_mari = mari.post("/api/busquedas", json={"nombre": "Dwight Schrute, Hay King"}).json()
         de_adriano = adriano.post("/api/busquedas", json={"nombre": "dwight schrute"}).json()
         assert de_adriano["id"] == de_mari["id"] and de_adriano["unida"]
-        otra = mari.post("/api/busquedas", json={"nombre": "Sol Ring"})
-        assert otra.status_code == 429
-        # Un amigo no puede saltarse la memoria: eso es del administrador.
-        assert mari.post("/api/busquedas", json={"nombre": "x", "actualizar": True}).status_code == 429
+        assert mari.post("/api/busquedas", json={"nombre": "Sol Ring"}).status_code == 429
+        # Quien se sumó también la tiene en curso: cuenta para su tope.
+        assert adriano.post("/api/busquedas", json={"nombre": "Sol Ring"}).status_code == 429
     finally:
         soltar.set()
     limite = time.monotonic() + 10
@@ -420,4 +420,13 @@ def test_las_busquedas_de_amigos_hacen_fila_y_la_misma_carta_se_comparte(app, mo
         assert time.monotonic() < limite
         time.sleep(0.05)
     assert datos["tiendas_en_memoria"] == 0 and datos["consultada"]
-    assert len(preguntas) == 1   # una sola salida a las tiendas para los dos
+    assert datos["pedido"] is None   # lo que escribió quien buscó no se le muestra a un amigo
+    assert len(preguntas) == 1   # una sola salida a las tiendas para los dos (sin Card Kingdom)
+
+    # Un amigo no puede saltarse la memoria: `actualizar` es del administrador.
+    otra = adriano.post("/api/busquedas", json={"nombre": "Dwight Schrute, Hay King", "actualizar": True}).json()
+    limite = time.monotonic() + 10
+    while (datos := adriano.get(f"/api/busquedas/{otra['id']}").json())["estado"] != "lista":
+        assert time.monotonic() < limite
+        time.sleep(0.05)
+    assert datos["tiendas_en_memoria"] == preguntas[0] and len(preguntas) == 1

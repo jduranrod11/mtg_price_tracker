@@ -166,6 +166,11 @@ class BaseExtractor(ABC):
             n >= self.FALLOS_PARA_ABANDONAR for (h, _), n in self._fallos_seguidos.items() if h == host
         )
 
+    def _marcar_incompleta(self, url: str) -> None:
+        """Se perdió algo de esta tienda sin que cuente para el cortacircuitos (un 404, un JSON
+        ilegible, un tope de páginas): la búsqueda puntual no lo guarda como "sin stock"."""
+        self._incompletas.add(self._host(url))
+
     def quedo_incompleta(self, tienda: str) -> bool:
         """True si a esta tienda se le perdió algo en esta instancia: lo que trajo puede no ser todo."""
         return self._host(tienda) in self._incompletas or self._tienda_caida(tienda)
@@ -408,6 +413,10 @@ class BaseExtractor(ABC):
                 # come cupo a la carta siguiente. Los 5xx sí se reintentan.
                 if 400 <= e.response.status_code < 500:
                     logger.debug(f"Sin reintento para HTTP {e.response.status_code} en {url}")
+                    # No es un fallo para el cortacircuitos, pero la respuesta no está: un 404 de un
+                    # `wp-json` movido no es "sin stock" (y donde el 404 es "sin resultados", solo
+                    # se pierde la memoria de esa carta, el lado seguro).
+                    self._marcar_incompleta(url)
                     return None
 
                 if ultimo:

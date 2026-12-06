@@ -71,7 +71,9 @@ def cliente(tmp_path, monkeypatch):
     monkeypatch.setattr(busqueda, "resolver_carta", lambda nombre: _dwight())
 
     def extraer_falso(carta, tiendas, tasa):
-        llamadas.append((carta.consultas, tiendas))
+        # Card Kingdom se resuelve aparte y siempre (`extraer_con_cache`): no es salir a las tiendas.
+        if not all('cardkingdom' in u for u in tiendas):
+            llamadas.append((carta.consultas, tiendas))
         return EXTRACCION
 
     monkeypatch.setattr(busqueda, "extraer", extraer_falso)
@@ -97,7 +99,7 @@ def test_el_nombre_alterno_sale_con_los_dos_nombres_y_pide_confirmar_las_sin_num
 
     consultas, tiendas = llamadas[0]
     assert consultas == ["Heliod, Sun-Crowned", "Dwight Schrute, Hay King"]
-    assert len(tiendas) == 4
+    assert len(tiendas) == 3   # Card Kingdom va aparte
     assert datos["estado"] == "lista"
     assert datos["carta"]["impresion"]["numero"] == "2165"
     assert datos["mejor"]["tienda"] == "catlotus.cl"

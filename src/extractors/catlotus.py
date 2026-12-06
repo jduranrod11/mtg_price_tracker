@@ -75,6 +75,7 @@ class CatLotusExtractor(BaseExtractor):
                 json_response = response.json()
             except Exception as e:
                 logger.error(f"Error decodificando JSON de {url}: {e}")
+                self._marcar_incompleta(url)
                 break
 
             datos = json_response.get("data", [])

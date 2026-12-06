@@ -35,12 +35,12 @@ no es extracción de precios. La extracción sí es la del pipeline, asíncrona.
 import asyncio
 import json
 import re
+import threading
 import time
 import unicodedata
-from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
 from contextlib import nullcontext
-from datetime import timedelta
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta, timezone
 from typing import ContextManager, Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -81,7 +81,6 @@ TIEMPO_LIMITE_SCRYFALL = 20
 # carta tiene más de una impresión en ese set (Heliod tiene la #214 y la #2165
 # en Secret Lair). Puede ser la buscada; no hay cómo saberlo sin abrir el enlace.
 MOTIVO_SIN_NUMERO = "impresión sin confirmar"
-# Abriste el enlace y dijiste que no es (`dim_oferta_impresion`).
 # Cuánto sirve lo que trajo una tienda para una carta (`cache_consulta_tienda`, 2026-12-06).
 # Con la app abierta a amigos, varios buscan la misma carta en la misma tarde: sin memoria,
 # cada búsqueda salía a todas las tiendas. Seis horas acotan las visitas a una tienda por
@@ -92,7 +91,10 @@ MOTIVO_SIN_NUMERO = "impresión sin confirmar"
 HORAS_VIGENCIA_CONSULTA = 6
 # Las filas viejas se borran al guardar: ya no sirven a nadie.
 DIAS_PURGA_CONSULTAS = 2
+# Card Kingdom de a uno dentro del proceso: ver `extraer_con_cache`.
+_cerrojo_benchmark = threading.Lock()
 
+# Abriste el enlace y dijiste que no es (`dim_oferta_impresion`).
 MOTIVO_NO_ES_SEGUN_TU = "otra impresión (según tú)"
 
 
@@ -165,6 +167,9 @@ class ResultadoBusqueda:
     # Motores que reventaron (por ejemplo Card Kingdom sin pricelist): la
     # búsqueda sigue con el resto en vez de perderlo todo.
     errores: List[str] = field(default_factory=list)
+    # De cuándo son los precios, si alguna tienda salió de la memoria (`extraer_con_cache`).
+    consultada_utc: Optional[datetime] = None
+    tiendas_en_memoria: int = 0
 
 
 # --- Scryfall ----------------------------------------------------------------
@@ -563,41 +568,50 @@ def extraer_con_cache(
             return consultas_vigentes(session, carta.nombre, carta.consultas, de_red, desde)
 
     memoria = _memoria()
-    if all(n in memoria for n in de_red):
-        fresca = extraer(carta, benchmark, tasa_usd_clp) if benchmark else Extraccion([])
-        pedidas = {normalizar_url(u) for u in benchmark}
-        frescos = _solo_de(fresca, pedidas)
-    else:
+    red = Extraccion([])
+    if not all(n in memoria for n in de_red):
         with cerrojo or nullcontext():
             memoria = _memoria()   # la búsqueda de adelante pudo traer esta misma carta
-            faltan = [urls[n] for n in de_red if n not in memoria] + benchmark
-            fresca = extraer(carta, faltan, tasa_usd_clp) if faltan else Extraccion([])
-        pedidas = {normalizar_url(u) for u in faltan}
-        nuevas = {}
-        frescos = _solo_de(fresca, pedidas)
-        for n in de_red:
-            if n in memoria or n in fresca.incompletas:
-                continue
-            nuevas[n] = [r for r in frescos if normalizar_url(r["tienda_url"]) == n]
-        if nuevas:
-            try:
-                marca = fresca.consultada_utc or datetime.now(timezone.utc)
-                with Session(engine) as session:
-                    guardar_consultas(
-                        session, carta.nombre, carta.consultas, nuevas, marca,
-                        purgar_antes=marca - timedelta(days=DIAS_PURGA_CONSULTAS),
-                    )
-            except Exception as e:  # La memoria es un extra: si no se guarda, la búsqueda igual sirve.
-                logger.error(f"No se pudo guardar la memoria de '{carta.nombre}': {e}", exc_info=True)
+            faltan = [urls[n] for n in de_red if n not in memoria]
+            if faltan:
+                red = extraer(carta, faltan, tasa_usd_clp)
+                red = replace(red, registros=_solo_de(red, {normalizar_url(u) for u in faltan}))
+                # Dentro del turno: la que espera detrás mira la memoria apenas se suelta.
+                _guardar_memoria(carta, engine, red, [normalizar_url(u) for u in faltan])
+    # Card Kingdom no sale a la red, pero cada instancia carga el pricelist (~65 MB) y, si
+    # venció, lo baja: de a uno, aparte de la fila, para no hacer esperar a quien sale de la memoria.
+    ck = Extraccion([])
+    if benchmark:
+        with _cerrojo_benchmark:
+            ck = extraer(carta, benchmark, tasa_usd_clp)
+        ck = replace(ck, registros=_solo_de(ck, {normalizar_url(u) for u in benchmark}))
 
-    registros = [r for _, (_, filas) in sorted(memoria.items()) for r in filas] + frescos
-    marcas = [m for m, _ in memoria.values()] + ([fresca.consultada_utc] if fresca.consultada_utc else [])
+    registros = [r for _, (_, filas) in sorted(memoria.items()) for r in filas] + red.registros + ck.registros
+    marcas = [m for m, _ in memoria.values()] + [e.consultada_utc for e in (red, ck) if e.consultada_utc]
     return Extraccion(
-        registros, fresca.errores, fresca.benchmark_fecha, fresca.incompletas,
+        registros, red.errores + ck.errores, ck.benchmark_fecha, red.incompletas + ck.incompletas,
         consultada_utc=min(marcas) if marcas else datetime.now(timezone.utc),
         tiendas_en_memoria=len(memoria),
     )
 
+
+def _guardar_memoria(carta: CartaResuelta, engine: Engine, extraccion: Extraccion, preguntadas: List[str]) -> None:
+    """Deja en la memoria lo que cada tienda respondió completo. Un fallo al guardar no tumba la búsqueda."""
+    nuevas = {
+        n: [r for r in extraccion.registros if normalizar_url(r["tienda_url"]) == n]
+        for n in preguntadas if n not in extraccion.incompletas
+    }
+    if not nuevas:
+        return
+    try:
+        marca = extraccion.consultada_utc or datetime.now(timezone.utc)
+        with Session(engine) as session:
+            guardar_consultas(
+                session, carta.nombre, carta.consultas, nuevas, marca,
+                purgar_antes=marca - timedelta(days=DIAS_PURGA_CONSULTAS),
+            )
+    except Exception as e:  # La memoria es un extra: si no se guarda, la búsqueda igual sirve.
+        logger.error(f"No se pudo guardar la memoria de '{carta.nombre}': {e}", exc_info=True)
 
 def medir(
     carta: CartaResuelta,
@@ -619,7 +633,7 @@ def medir(
     if df.empty:
         return ResultadoBusqueda(
             carta, df, None, tasa_usd_clp, extraccion.benchmark_fecha, descartadas,
-            list(extraccion.errores),
+            list(extraccion.errores), extraccion.consultada_utc, extraccion.tiendas_en_memoria,
         )
 
     df = aplicar_entrega_vendedores(df, cargar_entrega_vendedores(engine))
@@ -636,7 +650,7 @@ def medir(
     ofertas = dolar_efectivo_por_oferta(df, tasa_usd_clp, canasta, tolerancia)
     return ResultadoBusqueda(
         carta, ofertas, mejor, tasa_usd_clp, extraccion.benchmark_fecha, descartadas,
-        list(extraccion.errores),
+        list(extraccion.errores), extraccion.consultada_utc, extraccion.tiendas_en_memoria,
     )
 
 

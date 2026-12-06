@@ -294,6 +294,7 @@ class ShopifyExtractor(RitmoDePlataforma, BaseExtractor):
                 f"[{self._nombre_tablero(tienda_url)}] '{carta_nombre}' llegó al tope de "
                 f"{self.MAX_PAGINAS} páginas: puede haber productos sin revisar."
             )
+            self._marcar_incompleta(tienda_url)
 
         resultados = []
         for producto in productos:
