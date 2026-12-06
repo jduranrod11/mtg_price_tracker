@@ -307,3 +307,33 @@ def test_la_verificacion_tolera_unos_segundos_de_diferencia_de_reloj(monkeypatch
     monkeypatch.setattr(id_token, "verify_firebase_token", verificar)
     assert acceso.verificar_token_google("token", "mtg-prueba") == "pepe@ejemplo.cl"
     assert recibido["tolerancia"] >= 10
+
+
+def test_el_login_de_google_corre_en_el_dominio_de_la_app(app, monkeypatch) -> None:
+    """El primer login de Mari en su iPhone (2026-12-06) se quedó en la entrada: "missing initial state".
+    Con `authDomain` en `<proyecto>.firebaseapp.com`, Safari y los navegadores de Telegram aíslan su
+    almacenamiento. Desde fuera del PC el `authDomain` es el dominio de la app, que reenvía `/__/auth/`
+    (y solo eso) a Firebase."""
+    import httpx
+
+    cliente = TestClient(app)
+    local = cliente.get("/api/auth/config").json()["firebase"]["authDomain"]
+    publico = cliente.get("/api/auth/config", headers={"Host": "pepe.tail657337.ts.net",
+                                                       "X-Forwarded-For": "200.1.2.3"}).json()
+    assert local == "mtg-prueba.firebaseapp.com" and publico["firebase"]["authDomain"] == "pepe.tail657337.ts.net"
+
+    pedidos = []
+
+    def get(url, params=None, **kw):
+        pedidos.append((url, params))
+        return httpx.Response(200, content=b"<html>manejador</html>", headers={"content-type": "text/html", "set-cookie": "x=1"})
+
+    monkeypatch.setattr(httpx, "get", get)
+    manejador = cliente.get("/__/auth/handler", params={"apiKey": "k", "authType": "signInViaRedirect"})
+    assert manejador.status_code == 200 and manejador.text == "<html>manejador</html>"
+    assert "set-cookie" not in manejador.headers   # no se reenvían cookies de Firebase
+    assert pedidos == [("https://mtg-prueba.firebaseapp.com/__/auth/handler", {"apiKey": "k", "authType": "signInViaRedirect"})]
+    assert cliente.get("/__/firebase/init.json").status_code == 200
+    # No es un proxy abierto.
+    assert cliente.get("/__/otra/cosa").status_code == 404
+    assert cliente.get("/__/auth/../../secreto").status_code == 404

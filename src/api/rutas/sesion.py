@@ -3,7 +3,10 @@ Entrar y salir (`cuentas.md`). El navegador entra con Google (Firebase Authentic
 el ID token; el servidor lo verifica con Google, busca la persona por su correo y deja una cookie
 de sesión firmada. Sin `auth.env` no hay login: `/api/auth/config` lo dice y el front no lo pide.
 """
+import re
 from typing import Optional
+
+import httpx
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -14,6 +17,8 @@ from src.api.dependencias import obtener_cache
 from src.db.personas import persona_por_correo
 
 router = APIRouter(prefix="/api", tags=["sesion"])
+# Fuera de /api: el login de Firebase pide sus rutas en la raíz del dominio.
+router_firebase = APIRouter(tags=["sesion"])
 
 
 def _config(request: Request) -> Optional[acceso.ConfigAuth]:
@@ -27,8 +32,35 @@ def config_publica(request: Request) -> dict:
     config = _config(request)
     if config is None:
         return {"activo": False}
-    return {"activo": True, "firebase": {"apiKey": config.api_key, "authDomain": config.dominio_auth,
+    # Desde fuera del PC, el login de Google corre en el dominio de la app (`/__/auth/`, que esta app
+    # reenvía a Firebase): con `<proyecto>.firebaseapp.com`, Safari y los navegadores dentro de las
+    # apps (Telegram, WhatsApp) aíslan su almacenamiento y el resultado nunca vuelve ("missing initial
+    # state", el primer login de Mari en su iPhone, 2026-12-06).
+    host = request.headers.get("host") or ""
+    dominio = config.dominio_auth if acceso.es_pedido_local(request) or not host else host
+    return {"activo": True, "firebase": {"apiKey": config.api_key, "authDomain": dominio,
                                          "projectId": config.proyecto}}
+
+
+# Lo que el login de Firebase pide en el dominio del `authDomain`: el manejador y su configuración.
+_RUTAS_DE_FIREBASE = re.compile(r"^(auth/[A-Za-z0-9_./-]*|firebase/init\.json)$")
+
+
+@router_firebase.get("/__/{ruta:path}", include_in_schema=False)
+def proxy_firebase(ruta: str, request: Request) -> Response:
+    """Reenvía `/__/auth/...` a `<proyecto>.firebaseapp.com` (la "opción 3" de Firebase para los
+    navegadores que aíslan el almacenamiento). Solo esas rutas: no es un proxy abierto."""
+    config = _config(request)
+    if config is None or not _RUTAS_DE_FIREBASE.match(ruta) or ".." in ruta:
+        raise HTTPException(404)
+    destino = f"https://{config.proyecto}.firebaseapp.com/__/{ruta}"
+    try:
+        respuesta = httpx.get(destino, params=dict(request.query_params), timeout=15, follow_redirects=False)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Firebase no respondió: {e}")
+    encabezados = {k: v for k, v in respuesta.headers.items()
+                   if k.lower() in ("content-type", "cache-control", "location", "content-security-policy")}
+    return Response(respuesta.content, status_code=respuesta.status_code, headers=encabezados)
 
 
 class Entrada(BaseModel):

@@ -73,6 +73,7 @@ def crear_app(
 
     app.add_middleware(acceso.MiddlewareSesion, config=app.state.auth, buscar_persona=buscar_persona)
     app.include_router(sesion.router)
+    app.include_router(sesion.router_firebase)   # antes del front, que atiende todo lo demás
 
     app.include_router(operacion.router)
     app.include_router(mercado.router)
