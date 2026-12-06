@@ -225,7 +225,12 @@ body {
   width: 50%;
   z-index: 5;
   transform-style: preserve-3d;
-  animation: 0.75s cubic-bezier(0.45, 0.05, 0.3, 1) forwards;
+  /* Por separado y no `animation: 0.75s ... forwards`: ese atajo sin nombre (el nombre lo pone
+     .adelante / .atras) el minificador de CSS de Vite lo reescribe como `animation:none` y bota
+     la duración; la hoja duraba 0 s y la página cambiaba sin girar (2026-12-06). */
+  animation-duration: 0.75s;
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.3, 1);
+  animation-fill-mode: forwards;
 }
 .hoja-que-gira.adelante { left: 50%; transform-origin: left center; animation-name: hoja-adelante; }
 .hoja-que-gira.atras { left: 0; transform-origin: right center; animation-name: hoja-atras; }
