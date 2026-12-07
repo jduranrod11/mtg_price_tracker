@@ -5,6 +5,17 @@
     <link rel="icon" type="image/svg+xml" href="/sello.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <!-- Instalable en el teléfono (Fase 2, 2026-12-07): los amigos la usan desde ahí. Sin service
+         worker a propósito: cada integración cambia el front y un caché viejo serviría la versión
+         anterior. Los colores son los de la paleta «dorso de carta» (app-web.md). -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#efede9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#14110e" media="(prefers-color-scheme: dark)" />
+    <link rel="apple-touch-icon" href="/icono-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="MTG Tracker" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>MTG Price Tracker</title>
   </head>
   <body>

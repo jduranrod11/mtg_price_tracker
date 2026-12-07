@@ -340,10 +340,12 @@ export function useIniciarBusqueda() {
   })
 }
 
-export function useBusqueda(id: string | null, canasta: number, tolerancia: number) {
+/** `version`: la versión elegida ("cualquiera", "uw", "ub", "set:número"); null = la pedida.
+ *  Cambiarla vuelve a medir en el servidor, sin salir a las tiendas. */
+export function useBusqueda(id: string | null, canasta: number, tolerancia: number, version: string | null = null) {
   return useQuery({
-    queryKey: ['busqueda', id, canasta, tolerancia],
-    queryFn: () => api.get<Busqueda>(`/api/busquedas/${id}${construirConsulta({ canasta, tolerancia })}`),
+    queryKey: ['busqueda', id, canasta, tolerancia, version],
+    queryFn: () => api.get<Busqueda>(`/api/busquedas/${id}${construirConsulta({ canasta, tolerancia, version })}`),
     enabled: id !== null,
     // Mientras espera turno o sale a las tiendas, se pregunta cada segundo; después, nunca.
     refetchInterval: (consulta) => (['buscando', 'en_cola'].includes(consulta.state.data?.estado ?? '') ? 1000 : false),
@@ -355,7 +357,7 @@ export function useBusqueda(id: string | null, canasta: number, tolerancia: numb
 export function useVeredicto(id: string | null) {
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: (v: { tienda: string; clave: string; titulo: string | null; es_la_impresion: boolean | null }) =>
+    mutationFn: (v: { tienda: string; clave: string; titulo: string | null; es_la_impresion: boolean | null; version?: string | null }) =>
       api.post<{ ok: boolean }>(`/api/busquedas/${id}/veredictos`, v),
     onSuccess: () => cliente.invalidateQueries({ queryKey: ['busqueda', id] }),
   })

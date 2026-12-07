@@ -44,8 +44,9 @@ describe('Cuentas', () => {
   it('un amigo no ve las secciones del administrador', async () => {
     servidor({ estado: 200, cuerpo: { persona: 'Mari', correo: 'mari@ejemplo.cl', admin: false } })
     montar(<Routes><Route path="*" element={<Layout />} /></Routes>)
-    expect(await screen.findByRole('link', { name: 'Mazos' })).toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: 'Colección' })).toBeInTheDocument()
+    // Arriba en pantalla ancha y en las pestañas de abajo en el teléfono (Fase 2).
+    expect(await screen.findAllByRole('link', { name: 'Mazos' })).toHaveLength(2)
+    expect(screen.getByRole('navigation', { name: 'Secciones' })).toHaveTextContent('Colección')
     await screen.findByText('Mari')
     for (const seccion of ['Actualizar', 'Sondear set', 'Evolución', 'WhatsApp', 'Ajustes']) {
       expect(screen.queryByRole('link', { name: seccion })).not.toBeInTheDocument()

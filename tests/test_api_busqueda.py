@@ -26,8 +26,10 @@ PAYTOWIN = "https://www.paytowin.cl/products/heliod-sun-crowned-secret-lair-drop
 
 def _dwight() -> busqueda.CartaResuelta:
     carta = {"name": "Heliod, Sun-Crowned", "flavor_name": "Dwight Schrute, Hay King",
-             "set": "sld", "set_name": "Secret Lair Drop", "collector_number": "2165"}
-    otra = {"name": "Heliod, Sun-Crowned", "set": "sld", "collector_number": "214"}
+             "set": "sld", "set_name": "Secret Lair Drop", "collector_number": "2165",
+             "promo_types": ["universesbeyond"], "released_at": "2025-06-02"}
+    otra = {"name": "Heliod, Sun-Crowned", "set": "sld", "set_name": "Secret Lair Drop", "collector_number": "214",
+            "released_at": "2019-12-02"}
     return busqueda.carta_desde_scryfall("Dwight Schrute, Hay King", carta, [carta, otra])
 
 
@@ -290,3 +292,37 @@ def test_una_busqueda_fallida_tambien_queda_registrada(cliente, monkeypatch):
     datos = _buscar_y_esperar(c)
     fila = c.get("/api/busquedas/historial").json()[0]
     assert fila["id"] == datos["id"] and fila["estado"] == "fallida"
+
+
+def test_elegir_la_version_mide_de_nuevo_sin_volver_a_las_tiendas(cliente):
+    """Fase 2 (2026-12-07): la versión se elige después de buscar, con `?version=`."""
+    c, Sesion, llamadas = cliente
+    datos = _buscar_y_esperar(c)
+    assert datos["version_pedida"] == datos["version"] == "sld:2165"
+    assert [(v["numero"], v["ub"], v["nombre"]) for v in datos["versiones"]] == [
+        ("2165", True, "Dwight Schrute, Hay King"), ("214", False, None)]
+
+    id_ = datos["id"]
+    cualquiera = c.get(f"/api/busquedas/{id_}", params={"version": "cualquiera"}).json()
+    assert cualquiera["version"] == "cualquiera" and cualquiera["carta"]["impresion"] is None
+    assert not cualquiera["editable"]
+    assert {o["situacion"] for o in cualquiera["ofertas"]} == {"compite"}
+
+    # Solo UB: la #2165 de catlotus dice su número; cardnexus no, y Heliod tiene Secret Lair UB y no UB.
+    ub = c.get(f"/api/busquedas/{id_}", params={"version": "ub"}).json()
+    assert ub["carta"]["grupo"] == "ub"
+    situaciones = {o["tienda"]: o["situacion"] for o in ub["ofertas"]}
+    assert situaciones["catlotus.cl"] == "compite"
+    assert situaciones["cardnexus.cl"] == "sin_confirmar"
+
+    otra = c.get(f"/api/busquedas/{id_}", params={"version": "sld:214"}).json()
+    assert otra["carta"]["impresion"]["numero"] == "214" and otra["editable"]
+    # El veredicto va para la versión que se está mirando.
+    paytowin = next(o for o in otra["ofertas"] if o["tienda"] == "paytowin.cl")
+    c.post(f"/api/busquedas/{id_}/veredictos", json={
+        "tienda": "paytowin.cl", "clave": paytowin["clave"], "es_la_impresion": True, "version": "sld:214"})
+    with Sesion() as sesion:
+        assert [f.numero for f in sesion.query(OfertaImpresion).all()] == ["214"]
+
+    assert c.get(f"/api/busquedas/{id_}", params={"version": "sld:9999"}).status_code == 422
+    assert len(llamadas) == 1

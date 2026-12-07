@@ -6,7 +6,7 @@
 import clsx from 'clsx'
 import { AlertTriangle, ExternalLink, Loader2, RefreshCw, Search } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
@@ -14,6 +14,8 @@ import { useBusqueda, useIniciarBusqueda, useTiendas, useVeredicto } from '../ap
 import { useEsAdmin } from '../lib/sesion'
 import type { Busqueda, OfertaBuscada, Situacion } from '../api/tipos'
 import { Anteriores, ComparacionBusquedas, Historial, fechaHoraBusqueda } from '../componentes/HistorialBusquedas'
+import { BuscadorDeCarta } from '../componentes/BuscadorDeCarta'
+import { ETIQUETA_FAMILIA, SelectorVersion } from '../componentes/SelectorVersion'
 import { CartaQueSeDaVuelta, Dorso } from '../componentes/Dorso'
 import { Impresion, TONO_EVALUACION } from '../componentes/TablaCarrito'
 import { Aviso, Boton, Insignia, Tarjeta } from '../componentes/ui/base'
@@ -34,16 +36,22 @@ const SITUACION: Record<Situacion, { texto: string; tono: 'bueno' | 'medio' | 'm
 
 const OTRAS: Situacion[] = ['no_es_segun_tu', 'otra_impresion', 'rechazada', 'descartada']
 
-/** La impresión pedida si la hay, siempre por `/api/imagen` (Reglas #5): antes la impresión
- *  exacta iba directo a api.scryfall.com desde el navegador. */
+/** La impresión que se está mirando, siempre por `/api/imagen` (Reglas #5): antes la impresión
+ *  exacta iba directo a api.scryfall.com desde el navegador. Con una familia elegida, su impresión
+ *  más reciente; con «todas», la más reciente que no es Universes Beyond (un amigo buscó una carta
+ *  y le salió la de UB, 2026-12-07). */
 export function imagenDe(busqueda: Busqueda): string {
-  const i = busqueda.carta.impresion
+  const { carta } = busqueda
+  const versiones = busqueda.versiones ?? []
+  const i = carta.impresion
+    ?? (carta.grupo ? versiones.find((v) => v.ub === (carta.grupo === 'ub')) : undefined)
+    ?? (versiones.some((v) => v.ub) ? versiones.find((v) => !v.ub) : undefined)
   return i
-    ? urlImagen(busqueda.carta.nombre, i.set_code, 'normal', { id: null, numero: i.numero, idioma: null })
-    : urlImagen(busqueda.carta.nombre)
+    ? urlImagen(carta.nombre, i.set_code, 'normal', { id: null, numero: i.numero, idioma: null })
+    : urlImagen(carta.nombre)
 }
 
-function SelectorVeredicto({ oferta, idBusqueda }: { oferta: OfertaBuscada; idBusqueda: string }) {
+function SelectorVeredicto({ oferta, idBusqueda, version }: { oferta: OfertaBuscada; idBusqueda: string; version?: string }) {
   const veredicto = useVeredicto(idBusqueda)
   const valor = oferta.veredicto === true ? 'si' : oferta.veredicto === false ? 'no' : 'auto'
   return (
@@ -54,9 +62,11 @@ function SelectorVeredicto({ oferta, idBusqueda }: { oferta: OfertaBuscada; idBu
         veredicto.mutate({
           tienda: oferta.tienda, clave: oferta.clave, titulo: oferta.titulo,
           es_la_impresion: e.target.value === 'si' ? true : e.target.value === 'no' ? false : null,
+          version,
         })
       }
       title="Abre el enlace y dilo: manda sobre la clasificación automática y se recuerda para las próximas búsquedas."
+      aria-label="¿Es esta impresión?"
       className="h-8 rounded-md border border-borde bg-superficie px-1.5 text-xs"
     >
       <option value="auto">automático</option>
@@ -66,8 +76,37 @@ function SelectorVeredicto({ oferta, idBusqueda }: { oferta: OfertaBuscada; idBu
   )
 }
 
-function Resultado({ busqueda, alActualizar, actualizando }: {
-  busqueda: Busqueda; alActualizar?: () => void; actualizando?: boolean
+/** Qué se está midiendo, en palabras: la versión elegida explica por qué otras no compiten. */
+function Encabezado({ busqueda }: { busqueda: Busqueda }) {
+  const { carta } = busqueda
+  if (carta.impresion) {
+    const pedida = busqueda.version === busqueda.version_pedida
+    return (
+      <>
+        <h2 className="text-xl font-semibold">{carta.impresion.nombre_alterno ?? carta.nombre}</h2>
+        <p className="text-sm text-suave">
+          {carta.impresion.nombre_alterno && `${carta.nombre} · `}{carta.impresion.set_nombre} ({carta.impresion.set_code.toUpperCase()}) #{carta.impresion.numero}
+        </p>
+        <p className="text-xs text-tenue">
+          {pedida && carta.impresion.nombre_alterno ? 'Pediste esta impresión' : 'Elegiste esta impresión'}: las demás se muestran, pero no compiten.
+        </p>
+      </>
+    )
+  }
+  return (
+    <>
+      <h2 className="text-xl font-semibold">{carta.nombre}</h2>
+      <p className="text-xs text-tenue">
+        {carta.grupo
+          ? `Solo ${ETIQUETA_FAMILIA[carta.grupo]}: compiten esas impresiones; las demás se muestran aparte.`
+          : 'Cualquier impresión: compiten todas, como en el carrito.'}
+      </p>
+    </>
+  )
+}
+
+function Resultado({ busqueda, alActualizar, actualizando, alElegirVersion }: {
+  busqueda: Busqueda; alActualizar?: () => void; actualizando?: boolean; alElegirVersion: (version: string) => void
 }) {
   // El veredicto es de quien lo da desde el 2026-12-07: cada persona decide por la suya.
   const editable = busqueda.editable
@@ -86,22 +125,14 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
   return (
     <div className="space-y-4">
       <Tarjeta className="grid gap-5 p-4 sm:grid-cols-[180px_1fr]">
-        <CartaQueSeDaVuelta src={imagenDe(busqueda)} alt={carta.nombre} className="mx-auto w-[180px]" />
-        <div className="space-y-3">
+        <CartaQueSeDaVuelta src={imagenDe(busqueda)} alt={carta.nombre} className="mx-auto w-[150px] sm:w-[180px]" />
+        <div className="min-w-0 space-y-3">
           <div>
-            {carta.impresion ? (
-              <>
-                <h2 className="text-xl font-semibold">{carta.impresion.nombre_alterno}</h2>
-                <p className="text-sm text-suave">
-                  {carta.nombre} · {carta.impresion.set_nombre} ({carta.impresion.set_code.toUpperCase()}) #{carta.impresion.numero}
-                </p>
-                <p className="text-xs text-tenue">Pediste esta impresión: las demás se muestran, pero no compiten.</p>
-              </>
-            ) : (
-              <>
-                <h2 className="text-xl font-semibold">{carta.nombre}</h2>
-                <p className="text-xs text-tenue">Cualquier impresión: compiten todas, como en el carrito.</p>
-              </>
+            <Encabezado busqueda={busqueda} />
+            {busqueda.versiones && busqueda.version && (
+              <div className="mt-2">
+                <SelectorVersion versiones={busqueda.versiones} version={busqueda.version} alCambiar={alElegirVersion} />
+              </div>
             )}
             <p className="mt-1 text-xs text-tenue">
               Buscada el <span className="cifra">{fechaHoraBusqueda(busqueda.inicio)}</span>
@@ -133,15 +164,15 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
           )}
 
           {mejor ? (
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div>
                 <p className="text-xs text-tenue">Mejor compra</p>
                 <p className="cifra text-xl font-semibold">{clp(mejor.precio_total)}</p>
                 <p className="text-xs text-suave">precio + comisión + entrega</p>
               </div>
-              <div>
+              <div className="col-span-2 min-w-0 sm:order-none sm:col-span-1 max-sm:order-first">
                 <p className="text-xs text-tenue">Dónde</p>
-                <p className="text-lg font-semibold">{tiendaCorta(mejor.tienda)}</p>
+                <p className="text-lg font-semibold break-words">{tiendaCorta(mejor.tienda)}</p>
                 <p className="text-xs text-suave">{mejor.idioma}/{mejor.estado} {mejor.acabado}</p>
               </div>
               <div>
@@ -154,7 +185,9 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
             </div>
           ) : (
             <Aviso tono="info">
-              {carta.impresion ? 'Ninguna oferta de esta impresión en stock (EN/ES, NM/LP).' : 'Ninguna tienda la tiene en stock (EN/ES, NM/LP).'}
+              {carta.impresion || carta.grupo
+                ? 'Ninguna oferta de esta versión en stock (EN/ES, NM/LP): prueba con «Todas».'
+                : 'Ninguna tienda la tiene en stock (EN/ES, NM/LP).'}
             </Aviso>
           )}
         </div>
@@ -167,11 +200,20 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
             {otras.length > 0 && (
               <label className="flex items-center gap-2 text-sm text-suave">
                 <input type="checkbox" checked={verOtras} onChange={(e) => setVerOtras(e.target.checked)} className="accent-[var(--acento)]" />
-                Mostrar las {otras.length} de otras impresiones
+                Mostrar las {otras.length} de otras versiones
               </label>
             )}
           </div>
-          <div className="overflow-x-auto">
+          {/* En el teléfono, una tarjeta por oferta: la tabla pedía desplazarse de lado. */}
+          <ul className="divide-y divide-borde/70 sm:hidden">
+            {visibles.map((o) => (
+              <OfertaEnTarjeta
+                key={`${o.tienda}-${o.clave}-${o.idioma}-${o.estado}-${o.acabado}-${o.precio}`} oferta={o} apagada={orden(o) === 2}
+                veredicto={editable ? <SelectorVeredicto oferta={o} idBusqueda={busqueda.id} version={busqueda.version} /> : null}
+              />
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[760px] text-sm">
               <thead className="text-left text-xs text-tenue">
                 <tr className="border-b border-borde">
@@ -207,7 +249,7 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
                       )}
                     </td>
                     <td className="py-2 pr-2"><Insignia tono={SITUACION[o.situacion].tono}>{SITUACION[o.situacion].texto}</Insignia></td>
-                    {editable && <td className="py-2 pr-2"><SelectorVeredicto oferta={o} idBusqueda={busqueda.id} /></td>}
+                    {editable && <td className="py-2 pr-2"><SelectorVeredicto oferta={o} idBusqueda={busqueda.id} version={busqueda.version} /></td>}
                     <td className="py-2 text-right">
                       {o.url && (
                         <a href={o.url} target="_blank" rel="noreferrer" className="rounded-md p-1.5 text-suave hover:text-acento">
@@ -249,6 +291,40 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
   )
 }
 
+/** Una oferta en el teléfono: tienda y costo arriba, lo demás debajo, sin desplazarse de lado. */
+function OfertaEnTarjeta({ oferta: o, apagada, veredicto }: { oferta: OfertaBuscada; apagada: boolean; veredicto: ReactNode }) {
+  return (
+    <li className={clsx('py-3', apagada && 'text-tenue')}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-medium">{tiendaCorta(o.tienda)}</p>
+          <Impresion edicion={o.edicion} idioma={o.idioma} estado={o.estado} acabado={o.acabado} />
+          {o.marco && <Insignia className="ml-1">{o.marco}</Insignia>}
+        </div>
+        <div className="cifra shrink-0 text-right">
+          <p className="text-lg font-semibold">{clp(o.precio_total ?? o.precio)}</p>
+          {o.precio_total !== null && Math.round(o.precio_total) !== Math.round(o.precio) && (
+            <p className="text-xs text-tenue">{clp(o.precio)} en la tienda</p>
+          )}
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {o.evaluacion && o.dolar_efectivo !== null && (
+          <Insignia tono={TONO_EVALUACION[o.evaluacion]} className="cifra" title="Dólar efectivo: pesos por cada dólar de Card Kingdom">Dólar ef. {entero(o.dolar_efectivo)}</Insignia>
+        )}
+        <Insignia tono={SITUACION[o.situacion].tono}>{SITUACION[o.situacion].texto}</Insignia>
+        {veredicto}
+        {o.url && (
+          <a href={o.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-acento">
+            Ver <ExternalLink className="size-4" />
+          </a>
+        )}
+      </div>
+      {o.titulo && <p className="mt-1 truncate text-xs text-tenue" title={o.titulo}>{o.titulo}</p>}
+    </li>
+  )
+}
+
 export function Buscar() {
   const { parametros } = useParametros()
   const [params, setParams] = useSearchParams()
@@ -262,18 +338,23 @@ export function Buscar() {
   const [tiendasElegidas, setTiendasElegidas] = useState<string[] | null>(null)
   const { data: tiendas } = useTiendas()
   const iniciar = useIniciarBusqueda()
-  const busqueda = useBusqueda(id, parametros.canasta, parametros.tolerancia)
+  // La versión elegida va en la URL (`?v=`): se comparte y sobrevive a recargar. Sin ella, la pedida.
+  const version = params.get('v')
+  const busqueda = useBusqueda(id, parametros.canasta, parametros.tolerancia, version)
 
   const activas = (tiendas ?? []).filter((t) => t.activa).map((t) => t.nombre)
   const seleccion = tiendasElegidas ?? activas
 
-  const buscar = (e: FormEvent) => {
-    e.preventDefault()
-    if (!nombre.trim() || seleccion.length === 0) return
+  const lanzar = (texto: string) => {
+    if (!texto.trim() || seleccion.length === 0) return
     iniciar.mutate(
-      { nombre: nombre.trim(), tiendas: seleccion.length === activas.length ? null : seleccion },
+      { nombre: texto.trim(), tiendas: seleccion.length === activas.length ? null : seleccion },
       { onSuccess: (r) => setParams({ id: r.id }) },
     )
+  }
+  const buscar = (e: FormEvent) => {
+    e.preventDefault()
+    lanzar(nombre)
   }
 
   const datos = busqueda.data
@@ -288,15 +369,10 @@ export function Buscar() {
     <div className="min-w-0 space-y-5">
       <Tarjeta className="p-4">
         <form onSubmit={buscar} className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[240px] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-tenue" />
-            <input
-              autoFocus value={nombre} onChange={(e) => setNombre(e.target.value)}
-              placeholder="Heliod, Sun-Crowned · Dwight Schrute, Hay King"
-              aria-label="Nombre de la carta"
-              className="h-10 w-full rounded-lg border border-borde bg-superficie pr-3 pl-9 text-sm outline-none focus:border-acento"
-            />
-          </div>
+          <BuscadorDeCarta
+            valor={nombre} alCambiar={setNombre} alElegir={lanzar}
+            placeholder="Heliod, Sun-Crowned · Dwight Schrute, Hay King"
+          />
           <SeleccionMultiple
             etiqueta={seleccion.length === activas.length ? 'Todas las tiendas' : 'Tiendas'}
             opciones={activas} seleccion={seleccion.length === activas.length ? [] : seleccion}
@@ -344,6 +420,7 @@ export function Buscar() {
         <>
           <Resultado
             busqueda={datos} actualizando={iniciar.isPending}
+            alElegirVersion={(v) => setParams(v === datos.version_pedida ? { id: datos.id } : { id: datos.id, v })}
             alActualizar={admin ? () => iniciar.mutate(
               { nombre: datos.pedido || datos.carta.nombre, tiendas: null, actualizar: true },
               { onSuccess: (r) => setParams({ id: r.id }) },

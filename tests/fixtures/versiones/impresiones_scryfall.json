@@ -1,0 +1,2567 @@
+{
+ "_origen": "api.scryfall.com/cards/search?unique=prints&include_extras=true, 2026-12-07; solo los campos que lee versiones_de",
+ "data": [
+  {
+   "name": "Ancient Tomb",
+   "set": "uma",
+   "set_name": "Ultimate Masters",
+   "collector_number": "236",
+   "lang": "en",
+   "released_at": "2018-12-07",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo",
+    "arena"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "vma",
+   "set_name": "Vintage Masters",
+   "collector_number": "289",
+   "lang": "en",
+   "released_at": "2014-06-16",
+   "digital": true,
+   "games": [
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "tmp",
+   "set_name": "Tempest",
+   "collector_number": "315",
+   "lang": "en",
+   "released_at": "1997-10-14",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "eos",
+   "set_name": "Edge of Eternities: Stellar Sights",
+   "collector_number": "1",
+   "promo_types": [
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2025-08-01",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo",
+    "arena"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "eos",
+   "set_name": "Edge of Eternities: Stellar Sights",
+   "collector_number": "46",
+   "promo_types": [
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2025-08-01",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "eos",
+   "set_name": "Edge of Eternities: Stellar Sights",
+   "collector_number": "91",
+   "promo_types": [
+    "galaxyfoil",
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2025-08-01",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "eos",
+   "set_name": "Edge of Eternities: Stellar Sights",
+   "collector_number": "136",
+   "promo_types": [
+    "galaxyfoil",
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2025-08-01",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "357",
+   "promo_types": [
+    "boosterfun",
+    "universesbeyond"
+   ],
+   "flavor_name": "Balin's Tomb",
+   "lang": "en",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "387",
+   "promo_types": [
+    "boosterfun",
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "flavor_name": "Balin's Tomb",
+   "lang": "en",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "387z",
+   "promo_types": [
+    "boosterfun",
+    "serialized",
+    "doublerainbow",
+    "universesbeyond"
+   ],
+   "flavor_name": "Balin's Tomb",
+   "lang": "en",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "plst",
+   "set_name": "The List",
+   "collector_number": "TMP-315",
+   "lang": "en",
+   "released_at": "2021-09-25",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "zne",
+   "set_name": "Zendikar Rising Expeditions",
+   "collector_number": "21",
+   "lang": "en",
+   "released_at": "2020-09-25",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "puma",
+   "set_name": "Ultimate Box Topper",
+   "collector_number": "U31",
+   "promo_types": [
+    "boxtopper"
+   ],
+   "lang": "en",
+   "released_at": "2018-12-07",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "exp",
+   "set_name": "Zendikar Expeditions",
+   "collector_number": "36",
+   "lang": "en",
+   "released_at": "2016-01-22",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "v12",
+   "set_name": "From the Vault: Realms",
+   "collector_number": "1",
+   "lang": "en",
+   "released_at": "2012-08-31",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "wc99",
+   "set_name": "World Championship Decks 1999",
+   "collector_number": "kb315",
+   "lang": "en",
+   "released_at": "1999-08-04",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Ancient Tomb",
+   "set": "wc99",
+   "set_name": "World Championship Decks 1999",
+   "collector_number": "mlp315",
+   "lang": "en",
+   "released_at": "1999-08-04",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Greymond, Avacyn's Stalwart",
+   "set": "slx",
+   "set_name": "Universes Within",
+   "collector_number": "18",
+   "lang": "en",
+   "released_at": "2023-09-08",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Greymond, Avacyn's Stalwart",
+   "set": "plst",
+   "set_name": "The List",
+   "collector_number": "SLX-18",
+   "lang": "en",
+   "released_at": "2026-10-19",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Greymond, Avacyn's Stalwart",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "143",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "printed_name": "Rick, Steadfast Leader",
+   "lang": "en",
+   "released_at": "2020-10-13",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "cmm",
+   "set_name": "Commander Masters",
+   "collector_number": "108",
+   "lang": "en",
+   "released_at": "2023-08-04",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "ncc",
+   "set_name": "New Capenna Commander",
+   "collector_number": "227",
+   "lang": "en",
+   "released_at": "2022-04-29",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "bbd",
+   "set_name": "Battlebond",
+   "collector_number": "122",
+   "lang": "en",
+   "released_at": "2018-06-08",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "c15",
+   "set_name": "Commander 2015",
+   "collector_number": "14",
+   "lang": "en",
+   "released_at": "2015-11-13",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "mar",
+   "set_name": "Marvel Universe",
+   "collector_number": "12",
+   "promo_types": [
+    "sourcematerial",
+    "universesbeyond",
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2025-09-26",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo",
+    "arena"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "omb",
+   "set_name": "Through the Omenpaths Bonus Sheet",
+   "collector_number": "12",
+   "lang": "en",
+   "released_at": "2025-09-23",
+   "digital": true,
+   "games": [
+    "arena",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "cmm",
+   "set_name": "Commander Masters",
+   "collector_number": "492",
+   "promo_types": [
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2023-08-04",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "193",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "tsr",
+   "set_name": "Time Spiral Remastered",
+   "collector_number": "312",
+   "lang": "en",
+   "released_at": "2021-03-19",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "plst",
+   "set_name": "The List",
+   "collector_number": "BBD-122",
+   "lang": "en",
+   "released_at": "2019-11-07",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "j16",
+   "set_name": "Judge Gift Cards 2016",
+   "collector_number": "5",
+   "promo_types": [
+    "judgegift"
+   ],
+   "lang": "en",
+   "released_at": "2016-01-01",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Mystic Confluence",
+   "set": "pz1",
+   "set_name": "Legendary Cube Prize Pack",
+   "collector_number": "30",
+   "lang": "en",
+   "released_at": "2015-11-18",
+   "digital": true,
+   "games": [
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "trc",
+   "set_name": "Star Trek Commander",
+   "collector_number": "499",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-11-13",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "frc",
+   "set_name": "Reality Fracture Commander",
+   "collector_number": "21",
+   "lang": "en",
+   "released_at": "2026-10-02",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "msc",
+   "set_name": "Marvel Super Heroes Commander",
+   "collector_number": "211",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-06-26",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "msc",
+   "set_name": "Marvel Super Heroes Commander",
+   "collector_number": "212",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-06-26",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "msc",
+   "set_name": "Marvel Super Heroes Commander",
+   "collector_number": "213",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-06-26",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "msc",
+   "set_name": "Marvel Super Heroes Commander",
+   "collector_number": "214",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-06-26",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "soc",
+   "set_name": "Secrets of Strixhaven Commander",
+   "collector_number": "128",
+   "lang": "en",
+   "released_at": "2026-04-24",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "tmc",
+   "set_name": "Teenage Mutant Ninja Turtles Eternal",
+   "collector_number": "59",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-03-06",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ecc",
+   "set_name": "Lorwyn Eclipsed Commander",
+   "collector_number": "57",
+   "lang": "en",
+   "released_at": "2026-01-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ecc",
+   "set_name": "Lorwyn Eclipsed Commander",
+   "collector_number": "58",
+   "lang": "en",
+   "released_at": "2026-01-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "eoc",
+   "set_name": "Edge of Eternities Commander",
+   "collector_number": "57",
+   "lang": "en",
+   "released_at": "2025-08-01",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "tdc",
+   "set_name": "Tarkir: Dragonstorm Commander",
+   "collector_number": "106",
+   "lang": "en",
+   "released_at": "2025-04-11",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "dsc",
+   "set_name": "Duskmourn: House of Horror Commander",
+   "collector_number": "94",
+   "lang": "en",
+   "released_at": "2024-09-27",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "otc",
+   "set_name": "Outlaws of Thunder Junction Commander",
+   "collector_number": "267",
+   "lang": "en",
+   "released_at": "2024-04-19",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "mkc",
+   "set_name": "Murders at Karlov Manor Commander",
+   "collector_number": "237",
+   "lang": "en",
+   "released_at": "2024-02-09",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "lcc",
+   "set_name": "The Lost Caverns of Ixalan Commander",
+   "collector_number": "313",
+   "lang": "en",
+   "released_at": "2023-11-17",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cmm",
+   "set_name": "Commander Masters",
+   "collector_number": "410",
+   "lang": "en",
+   "released_at": "2023-08-04",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "moc",
+   "set_name": "March of the Machine Commander",
+   "collector_number": "381",
+   "lang": "en",
+   "released_at": "2023-04-21",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "dmc",
+   "set_name": "Dominaria United Commander",
+   "collector_number": "190",
+   "lang": "en",
+   "released_at": "2022-09-09",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "clb",
+   "set_name": "Commander Legends: Battle for Baldur's Gate",
+   "collector_number": "871",
+   "lang": "en",
+   "released_at": "2022-06-10",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ncc",
+   "set_name": "New Capenna Commander",
+   "collector_number": "379",
+   "lang": "en",
+   "released_at": "2022-04-29",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "nec",
+   "set_name": "Neon Dynasty Commander",
+   "collector_number": "161",
+   "lang": "en",
+   "released_at": "2022-02-18",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cc2",
+   "set_name": "Commander Collection: Black",
+   "collector_number": "7",
+   "lang": "en",
+   "released_at": "2022-01-28",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "voc",
+   "set_name": "Crimson Vow Commander",
+   "collector_number": "168",
+   "lang": "en",
+   "released_at": "2021-11-19",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "mic",
+   "set_name": "Midnight Hunt Commander",
+   "collector_number": "162",
+   "lang": "en",
+   "released_at": "2021-09-24",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "afc",
+   "set_name": "Forgotten Realms Commander",
+   "collector_number": "215",
+   "lang": "en",
+   "released_at": "2021-07-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "c21",
+   "set_name": "Commander 2021",
+   "collector_number": "263",
+   "lang": "en",
+   "released_at": "2021-04-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "khc",
+   "set_name": "Kaldheim Commander",
+   "collector_number": "104",
+   "lang": "en",
+   "released_at": "2021-02-05",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cc1",
+   "set_name": "Commander Collection: Green",
+   "collector_number": "7",
+   "lang": "en",
+   "released_at": "2020-12-04",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cmr",
+   "set_name": "Commander Legends",
+   "collector_number": "472",
+   "lang": "en",
+   "released_at": "2020-11-20",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "znc",
+   "set_name": "Zendikar Rising Commander",
+   "collector_number": "120",
+   "lang": "en",
+   "released_at": "2020-09-25",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "c20",
+   "set_name": "Commander 2020",
+   "collector_number": "252",
+   "lang": "en",
+   "released_at": "2020-04-17",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "c19",
+   "set_name": "Commander 2019",
+   "collector_number": "221",
+   "lang": "en",
+   "released_at": "2019-08-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "c18",
+   "set_name": "Commander 2018",
+   "collector_number": "222",
+   "lang": "en",
+   "released_at": "2018-08-10",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cm2",
+   "set_name": "Commander Anthology Volume II",
+   "collector_number": "217",
+   "lang": "en",
+   "released_at": "2018-06-08",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "c17",
+   "set_name": "Commander 2017",
+   "collector_number": "223",
+   "lang": "en",
+   "released_at": "2017-08-25",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cma",
+   "set_name": "Commander Anthology",
+   "collector_number": "231",
+   "lang": "en",
+   "released_at": "2017-06-09",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "c16",
+   "set_name": "Commander 2016",
+   "collector_number": "272",
+   "lang": "en",
+   "released_at": "2016-11-11",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "c15",
+   "set_name": "Commander 2015",
+   "collector_number": "268",
+   "lang": "en",
+   "released_at": "2015-11-13",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "c14",
+   "set_name": "Commander 2014",
+   "collector_number": "270",
+   "lang": "en",
+   "released_at": "2014-11-07",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "vma",
+   "set_name": "Vintage Masters",
+   "collector_number": "283",
+   "lang": "en",
+   "released_at": "2014-06-16",
+   "digital": true,
+   "games": [
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "c13",
+   "set_name": "Commander 2013",
+   "collector_number": "259",
+   "lang": "en",
+   "released_at": "2013-11-01",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cmd",
+   "set_name": "Commander 2011",
+   "collector_number": "261",
+   "lang": "en",
+   "released_at": "2011-06-17",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "me4",
+   "set_name": "Masters Edition IV",
+   "collector_number": "227",
+   "lang": "en",
+   "released_at": "2011-01-10",
+   "digital": true,
+   "games": [
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sum",
+   "set_name": "Summer Magic / Edgar",
+   "collector_number": "274",
+   "lang": "en",
+   "released_at": "1994-06-21",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "3ed",
+   "set_name": "Revised Edition",
+   "collector_number": "274",
+   "lang": "en",
+   "released_at": "1994-04-11",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "2ed",
+   "set_name": "Unlimited Edition",
+   "collector_number": "270",
+   "lang": "en",
+   "released_at": "1993-12-01",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "leb",
+   "set_name": "Limited Edition Beta",
+   "collector_number": "270",
+   "lang": "en",
+   "released_at": "1993-10-04",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "lea",
+   "set_name": "Limited Edition Alpha",
+   "collector_number": "269",
+   "lang": "en",
+   "released_at": "1993-08-05",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "pw26",
+   "set_name": "Wizards Play Network 2026",
+   "collector_number": "25",
+   "promo_types": [
+    "wizardsplaynetwork"
+   ],
+   "lang": "en",
+   "released_at": "2026-12-11",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "slp",
+   "set_name": "Secret Lair Promo",
+   "collector_number": "59",
+   "promo_types": [
+    "poster"
+   ],
+   "lang": "en",
+   "released_at": "2026-12-04",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "fdc",
+   "set_name": "Foundations Commander",
+   "collector_number": "286",
+   "lang": "en",
+   "released_at": "2026-10-02",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2132",
+   "lang": "en",
+   "released_at": "2026-09-28",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2783",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-09-14",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "slz",
+   "set_name": "The Zeta Set",
+   "collector_number": "114",
+   "lang": "en",
+   "released_at": "2026-09-02",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "slz",
+   "set_name": "The Zeta Set",
+   "collector_number": "235",
+   "lang": "en",
+   "released_at": "2026-09-02",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "slz",
+   "set_name": "The Zeta Set",
+   "collector_number": "356",
+   "lang": "en",
+   "released_at": "2026-09-02",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2560",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-08-17",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "plst",
+   "set_name": "The List",
+   "collector_number": "BLC-129",
+   "lang": "en",
+   "released_at": "2026-08-10",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2807",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-07-27",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2683",
+   "lang": "en",
+   "released_at": "2026-07-20",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2672",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-06-15",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2417",
+   "promo_types": [
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2026-05-18",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2539",
+   "lang": "en",
+   "released_at": "2026-04-27",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "soc",
+   "set_name": "Secrets of Strixhaven Commander",
+   "collector_number": "427",
+   "lang": "en",
+   "released_at": "2026-04-24",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "IFIYW-5",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-04-01",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "IFIYW-10",
+   "promo_types": [
+    "dazzlefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-04-01",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2467",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2026-01-26",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "913",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-12-01",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "tle",
+   "set_name": "Avatar: The Last Airbender Eternal",
+   "collector_number": "316",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-11-21",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "slc",
+   "set_name": "Secret Lair Countdown",
+   "collector_number": "19",
+   "promo_types": [
+    "poster"
+   ],
+   "lang": "en",
+   "released_at": "2025-11-03",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "slc",
+   "set_name": "Secret Lair Countdown",
+   "collector_number": "46",
+   "promo_types": [
+    "halofoil",
+    "poster"
+   ],
+   "lang": "en",
+   "released_at": "2025-11-03",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "912",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-10-27",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2315",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-10-13",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2330",
+   "promo_types": [
+    "universesbeyond",
+    "confettifoil"
+   ],
+   "lang": "en",
+   "released_at": "2025-10-13",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1988",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-09-22",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1993",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-09-22",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2093",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-07-14",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "2063",
+   "lang": "en",
+   "released_at": "2025-06-16",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "fic",
+   "set_name": "Final Fantasy Commander",
+   "collector_number": "356",
+   "promo_types": [
+    "surgefoil",
+    "ffvi",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-06-13",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "fic",
+   "set_name": "Final Fantasy Commander",
+   "collector_number": "357",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond",
+    "ffvii"
+   ],
+   "lang": "en",
+   "released_at": "2025-06-13",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "fic",
+   "set_name": "Final Fantasy Commander",
+   "collector_number": "358",
+   "promo_types": [
+    "surgefoil",
+    "ffx",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-06-13",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "fic",
+   "set_name": "Final Fantasy Commander",
+   "collector_number": "359",
+   "promo_types": [
+    "ffxiv",
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2025-06-13",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1905",
+   "promo_types": [
+    "rainbowfoil"
+   ],
+   "lang": "en",
+   "released_at": "2025-05-12",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "drc",
+   "set_name": "Aetherdrift Commander",
+   "collector_number": "56",
+   "lang": "en",
+   "released_at": "2025-02-14",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "drc",
+   "set_name": "Aetherdrift Commander",
+   "collector_number": "57",
+   "lang": "en",
+   "released_at": "2025-02-14",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "910",
+   "lang": "en",
+   "released_at": "2025-02-10",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1833",
+   "promo_types": [
+    "rainbowfoil"
+   ],
+   "lang": "en",
+   "released_at": "2024-12-02",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "pfdn",
+   "set_name": "Foundations Promos",
+   "collector_number": "1",
+   "promo_types": [
+    "doublerainbow",
+    "buyabox"
+   ],
+   "lang": "en",
+   "released_at": "2024-11-15",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "fdc",
+   "set_name": "Foundations Commander",
+   "collector_number": "2",
+   "promo_types": [
+    "startercollection"
+   ],
+   "lang": "en",
+   "released_at": "2024-11-15",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1734",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2024-11-04",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "blc",
+   "set_name": "Bloomburrow Commander",
+   "collector_number": "129",
+   "lang": "en",
+   "released_at": "2024-08-02",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "mb2",
+   "set_name": "Mystery Booster 2",
+   "collector_number": "233",
+   "lang": "en",
+   "released_at": "2024-08-02",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1664",
+   "lang": "en",
+   "released_at": "2024-07-29",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1604",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2024-06-24",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "m3c",
+   "set_name": "Modern Horizons 3 Commander",
+   "collector_number": "305",
+   "promo_types": [
+    "ripplefoil"
+   ],
+   "lang": "en",
+   "released_at": "2024-06-14",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "pip",
+   "set_name": "Fallout",
+   "collector_number": "239",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2024-03-08",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "pip",
+   "set_name": "Fallout",
+   "collector_number": "359",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2024-03-08",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "pip",
+   "set_name": "Fallout",
+   "collector_number": "767",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2024-03-08",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "pip",
+   "set_name": "Fallout",
+   "collector_number": "887",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2024-03-08",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1696",
+   "lang": "en",
+   "released_at": "2024-02-26",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1494",
+   "lang": "en",
+   "released_at": "2023-12-06",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1494★",
+   "promo_types": [
+    "galaxyfoil"
+   ],
+   "lang": "en",
+   "released_at": "2023-12-06",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1074",
+   "lang": "en",
+   "released_at": "2023-11-06",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "who",
+   "set_name": "Doctor Who",
+   "collector_number": "245",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2023-10-13",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "who",
+   "set_name": "Doctor Who",
+   "collector_number": "836",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond",
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2023-10-13",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "woc",
+   "set_name": "Wilds of Eldraine Commander",
+   "collector_number": "149",
+   "lang": "en",
+   "released_at": "2023-09-08",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cmm",
+   "set_name": "Commander Masters",
+   "collector_number": "703",
+   "promo_types": [
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2023-08-04",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "284",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "408",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "printed_name": " ",
+   "lang": "qya",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "408z",
+   "promo_types": [
+    "boosterfun",
+    "serialized",
+    "doublerainbow",
+    "universesbeyond"
+   ],
+   "printed_name": " ",
+   "lang": "qya",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "409",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "printed_name": " ",
+   "lang": "qya",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "409z",
+   "promo_types": [
+    "boosterfun",
+    "serialized",
+    "doublerainbow",
+    "universesbeyond"
+   ],
+   "printed_name": " ",
+   "lang": "qya",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "410",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "printed_name": " ",
+   "lang": "qya",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ltc",
+   "set_name": "Tales of Middle-earth Commander",
+   "collector_number": "410z",
+   "promo_types": [
+    "boosterfun",
+    "serialized",
+    "doublerainbow",
+    "universesbeyond"
+   ],
+   "printed_name": " ",
+   "lang": "qya",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "plst",
+   "set_name": "The List",
+   "collector_number": "CMD-261",
+   "lang": "en",
+   "released_at": "2023-05-08",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "onc",
+   "set_name": "Phyrexia: All Will Be One Commander",
+   "collector_number": "140",
+   "lang": "en",
+   "released_at": "2023-02-10",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "scd",
+   "set_name": "Starter Commander Decks",
+   "collector_number": "276",
+   "lang": "en",
+   "released_at": "2022-12-02",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "brc",
+   "set_name": "The Brothers' War Commander",
+   "collector_number": "160",
+   "lang": "en",
+   "released_at": "2022-11-18",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "40k",
+   "set_name": "Warhammer 40,000 Commander",
+   "collector_number": "249",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2022-10-07",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "40k",
+   "set_name": "Warhammer 40,000 Commander",
+   "collector_number": "249★",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2022-10-07",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "40k",
+   "set_name": "Warhammer 40,000 Commander",
+   "collector_number": "250",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2022-10-07",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "40k",
+   "set_name": "Warhammer 40,000 Commander",
+   "collector_number": "250★",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2022-10-07",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "40k",
+   "set_name": "Warhammer 40,000 Commander",
+   "collector_number": "251",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2022-10-07",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "40k",
+   "set_name": "Warhammer 40,000 Commander",
+   "collector_number": "251★",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2022-10-07",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "40k",
+   "set_name": "Warhammer 40,000 Commander",
+   "collector_number": "252",
+   "promo_types": [
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2022-10-07",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "40k",
+   "set_name": "Warhammer 40,000 Commander",
+   "collector_number": "252★",
+   "promo_types": [
+    "surgefoil",
+    "universesbeyond"
+   ],
+   "lang": "en",
+   "released_at": "2022-10-07",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "plg22",
+   "set_name": "Love Your LGS 2022",
+   "collector_number": "1",
+   "lang": "en",
+   "released_at": "2022-07-01",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1011",
+   "lang": "en",
+   "released_at": "2022-05-04",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "plst",
+   "set_name": "The List",
+   "collector_number": "C21-263",
+   "lang": "en",
+   "released_at": "2021-11-29",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "249",
+   "lang": "en",
+   "released_at": "2021-02-22",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "prm",
+   "set_name": "Magic Online Promos",
+   "collector_number": "86124",
+   "lang": "en",
+   "released_at": "2020-12-15",
+   "digital": true,
+   "games": [
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cmr",
+   "set_name": "Commander Legends",
+   "collector_number": "700",
+   "promo_types": [
+    "boosterfun"
+   ],
+   "lang": "en",
+   "released_at": "2020-11-20",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "plst",
+   "set_name": "The List",
+   "collector_number": "C18-222",
+   "lang": "en",
+   "released_at": "2019-11-07",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "pf19",
+   "set_name": "MagicFest 2019",
+   "collector_number": "7",
+   "lang": "en",
+   "released_at": "2019-01-01",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "mps",
+   "set_name": "Kaladesh Inventions",
+   "collector_number": "24",
+   "lang": "en",
+   "released_at": "2016-09-30",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "pz1",
+   "set_name": "Legendary Cube Prize Pack",
+   "collector_number": "129",
+   "lang": "en",
+   "released_at": "2015-11-18",
+   "digital": true,
+   "games": [
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "prm",
+   "set_name": "Magic Online Promos",
+   "collector_number": "35944",
+   "lang": "en",
+   "released_at": "2013-01-11",
+   "digital": true,
+   "games": [
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "v10",
+   "set_name": "From the Vault: Relics",
+   "collector_number": "12",
+   "lang": "en",
+   "released_at": "2010-08-27",
+   "digital": false,
+   "games": [
+    "paper",
+    "mtgo"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "g05",
+   "set_name": "Judge Gift Cards 2005",
+   "collector_number": "3",
+   "promo_types": [
+    "judgegift"
+   ],
+   "lang": "en",
+   "released_at": "2005-01-01",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "fbb",
+   "set_name": "Foreign Black Border",
+   "collector_number": "274",
+   "printed_name": "Anneau solaire",
+   "lang": "fr",
+   "released_at": "1994-04-11",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "30a",
+   "set_name": "30th Anniversary Edition",
+   "collector_number": "131",
+   "lang": "en",
+   "released_at": "2022-11-28",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "30a",
+   "set_name": "30th Anniversary Edition",
+   "collector_number": "266",
+   "lang": "en",
+   "released_at": "2022-11-28",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "30a",
+   "set_name": "30th Anniversary Edition",
+   "collector_number": "428",
+   "lang": "en",
+   "released_at": "2022-11-28",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "30a",
+   "set_name": "30th Anniversary Edition",
+   "collector_number": "563",
+   "lang": "en",
+   "released_at": "2022-11-28",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "cei",
+   "set_name": "Intl. Collectors' Edition",
+   "collector_number": "270",
+   "lang": "en",
+   "released_at": "1993-12-10",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring",
+   "set": "ced",
+   "set_name": "Collectors' Edition",
+   "collector_number": "270",
+   "lang": "en",
+   "released_at": "1993-12-10",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring // Sol Ring",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "collector_number": "1512",
+   "lang": "en",
+   "released_at": "2024-01-22",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring // Sol Ring",
+   "set": "acmm",
+   "set_name": "Commander Masters Art Series",
+   "collector_number": "70",
+   "lang": "en",
+   "released_at": "2023-08-04",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  },
+  {
+   "name": "Sol Ring // Sol Ring",
+   "set": "altr",
+   "set_name": "Tales of Middle-earth Art Series",
+   "collector_number": "76",
+   "promo_types": [
+    "universesbeyond",
+    "stamped"
+   ],
+   "lang": "en",
+   "released_at": "2023-06-23",
+   "digital": false,
+   "games": [
+    "paper"
+   ]
+  }
+ ]
+}

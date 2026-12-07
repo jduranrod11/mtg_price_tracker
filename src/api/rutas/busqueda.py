@@ -164,6 +164,7 @@ def _carta_json(carta) -> dict:
     return {
         "nombre": carta.nombre,
         "consultas": carta.consultas,
+        "grupo": carta.grupo,
         "impresion": None if impresion is None else {
             "set_code": impresion.set_code,
             "set_nombre": impresion.set_nombre,
@@ -419,19 +420,41 @@ def comparar(
     }
 
 
+def _con_version(carta, version: Optional[str]):
+    """La carta con la versión elegida en el front (Fase 2, 2026-12-07); 422 si no es suya."""
+    try:
+        return busqueda_puntual.carta_para_version(carta, version)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+def _versiones_json(carta) -> List[dict]:
+    return [
+        {"set_code": v.set_code, "set_nombre": v.set_nombre, "numero": v.numero, "ub": v.ub,
+         "nombre": v.nombre, "lanzada": v.lanzada}
+        for v in carta.versiones
+    ]
+
+
 @router.get("/busquedas/{id_busqueda}")
 def resultado_busqueda(
     id_busqueda: str,
     request: Request,
     canasta: int = Query(CANASTA_CARTAS, ge=1, le=50),
     tolerancia: float = Query(TOLERANCIA_PREFERENCIA, ge=0, le=1),
+    # "cualquiera", "uw", "ub" o "set:número". Sin ella, la que se pidió al buscar.
+    version: Optional[str] = Query(None, max_length=40),
     cache: CacheDatos = Depends(obtener_cache),
 ) -> dict:
     guardada = _guardada_o_404(id_busqueda, cache)
-    carta = guardada["carta"]
+    pedida = guardada["carta"]
+    carta = _con_version(pedida, version)
     base = {
         "id": id_busqueda,
         "carta": _carta_json(carta),
+        "versiones": _versiones_json(pedida),
+        "version": busqueda_puntual.codigo_version(carta),
+        "version_pedida": busqueda_puntual.codigo_version(pedida),
         "tiendas": guardada["tiendas"],
         "inicio": valor_json(guardada["inicio"]),
         "error": guardada["error"],
@@ -506,6 +529,8 @@ class Veredicto(BaseModel):
     titulo: Optional[str] = None
     # True = es esta impresión, False = no es, None = volver a automático.
     es_la_impresion: Optional[bool] = None
+    # La versión que se está mirando ("set:número"), si no es la pedida al buscar.
+    version: Optional[str] = Field(None, max_length=40)
 
 
 def _quien_mira(request: Request) -> Optional[str]:
@@ -519,7 +544,7 @@ def anotar_veredicto(
 ) -> Dict[str, bool]:
     """Lo que dice la persona manda sobre la clasificación **para ella** (`dim_oferta_impresion`,
     de cada persona desde el 2026-12-07)."""
-    carta = _guardada_o_404(id_busqueda, cache)["carta"]
+    carta = _con_version(_guardada_o_404(id_busqueda, cache)["carta"], veredicto.version)
     if carta.impresion is None:
         raise HTTPException(409, "Se pidió cualquier impresión: no hay una impresión que confirmar.")
     with cache.sesiones() as sesion:

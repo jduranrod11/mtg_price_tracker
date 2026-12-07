@@ -1,0 +1,805 @@
+{
+ "_origen": "fact_busqueda (Buscar carta), 2026-12-07: títulos y URLs reales de las tiendas, sin repetidos",
+ "Mystic Confluence": [
+  {
+   "tienda_url": "https://cardnexus.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Tales of Middle-earth Commander] - Inglés NM No Foil",
+   "precio_clp": 1190.0,
+   "url_oferta": "https://cardnexus.cl/product/mystic-confluence-2/"
+  },
+  {
+   "tienda_url": "https://cardnexus.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters] - Inglés NM Foil",
+   "precio_clp": 2690.0,
+   "url_oferta": "https://cardnexus.cl/product/mystic-confluence/"
+  },
+  {
+   "tienda_url": "https://cardnexus.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters] - Inglés NM No Foil",
+   "precio_clp": 1390.0,
+   "url_oferta": "https://cardnexus.cl/product/mystic-confluence/"
+  },
+  {
+   "tienda_url": "https://rhysticbazaar.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Tales of Middle-earth Commander] - Near Mint Normal English Instant Rara Brawl Commander Duel Commander Historic Legacy Oathbreaker Timeless Vintage Blue",
+   "precio_clp": 1000.0,
+   "url_oferta": "https://rhysticbazaar.cl/product/mystic-confluence-near-mint/"
+  },
+  {
+   "tienda_url": "https://www.cartaslafortaleza.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [CMM] - Inglés NM No Foil",
+   "precio_clp": 1500.0,
+   "url_oferta": "https://www.cartaslafortaleza.cl/mystic-confluence-ingles-nm-cmm"
+  },
+  {
+   "tienda_url": "https://www.cartaslafortaleza.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [BBD] - Inglés NM No Foil",
+   "precio_clp": 1800.0,
+   "url_oferta": "https://www.cartaslafortaleza.cl/mystic-confluence-ingles-nm-bbd"
+  },
+  {
+   "tienda_url": "https://gamequest.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [PLST] - Inglés NM No Foil",
+   "precio_clp": 1900.0,
+   "url_oferta": "https://gamequest.cl/mystic-confluence-ingles-nm-plst"
+  },
+  {
+   "tienda_url": "https://gamequest.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [MAR] - Español NM No Foil Borderless",
+   "precio_clp": 2700.0,
+   "url_oferta": "https://gamequest.cl/mystic-confluence-borderless-espanol-nm-mar"
+  },
+  {
+   "tienda_url": "https://gamequest.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [TSR] - Inglés NM No Foil Retro Frame",
+   "precio_clp": 1400.0,
+   "url_oferta": "https://gamequest.cl/mystic-confluence-retro-frame-ingles-nm-tsr"
+  },
+  {
+   "tienda_url": "https://www.cartasmagicsur.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [J16] - Inglés NM Foil",
+   "precio_clp": 9560.0,
+   "url_oferta": "https://www.cartasmagicsur.cl/carta/j16-5-mystic-confluence?finish=Foil"
+  },
+  {
+   "tienda_url": "https://www.catlotus.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Time Spiral Remastered] - Inglés NM Foil",
+   "precio_clp": 35000.0,
+   "url_oferta": null
+  },
+  {
+   "tienda_url": "https://www.oasisgames.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Judge Gift Cards 2016] - Near Mint Foil",
+   "precio_clp": 8920.0,
+   "url_oferta": "https://www.oasisgames.cl/products/mtg-mystic-confluencejudge-gift-cards-2016?variant=31009649328214"
+  },
+  {
+   "tienda_url": "https://www.oasisgames.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Judge Gift Cards 2016] - Lightly Played Foil",
+   "precio_clp": 8030.0,
+   "url_oferta": "https://www.oasisgames.cl/products/mtg-mystic-confluencejudge-gift-cards-2016?variant=31009649885270"
+  },
+  {
+   "tienda_url": "https://www.oasisgames.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Judge Gift Cards 2016] - Heavily Played Foil",
+   "precio_clp": 6250.0,
+   "url_oferta": "https://www.oasisgames.cl/products/mtg-mystic-confluencejudge-gift-cards-2016?variant=31009650802774"
+  },
+  {
+   "tienda_url": "https://www.oasisgames.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence (Timeshifted) [Time Spiral Remastered] - Near Mint Foil",
+   "precio_clp": 23410.0,
+   "url_oferta": "https://www.oasisgames.cl/products/mystic-confluence-time-spiral-remastered?variant=39275440373846"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander 2015] - Near Mint",
+   "precio_clp": 2600.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-commander-2015?variant=39299488546989"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander 2015] - Lightly Played",
+   "precio_clp": 2400.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-commander-2015?variant=39299488645293"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Battlebond] - Near Mint",
+   "precio_clp": 2600.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-battlebond?variant=39304234926253"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Battlebond] - Lightly Played",
+   "precio_clp": 2400.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-battlebond?variant=39304234959021"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Battlebond] - Moderately Played",
+   "precio_clp": 2200.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-battlebond?variant=39304235057325"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Judge Gift Cards 2016] - Lightly Played Foil",
+   "precio_clp": 9000.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-judge-gift-cards-2016?variant=39304593670317"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Mystery Booster] - Near Mint",
+   "precio_clp": 2600.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-mystery-booster?variant=39306746921133"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Mystery Booster] - Lightly Played",
+   "precio_clp": 2400.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-mystery-booster?variant=39306747019437"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence (Timeshifted) [Time Spiral Remastered] - Near Mint",
+   "precio_clp": 2600.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-time-spiral-remastered?variant=39313160274093"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Streets of New Capenna Commander] - Near Mint",
+   "precio_clp": 2600.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-streets-of-new-capenna-commander?variant=41499882750125"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [The Lord of the Rings: Tales of Middle-Earth Commander] - Near Mint",
+   "precio_clp": 2600.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-the-lord-of-the-rings-tales-of-middle-earth-commander?variant=42231666770093"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters] - Near Mint",
+   "precio_clp": 2600.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-commander-masters?variant=42283111317677"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters] - Lightly Played Foil",
+   "precio_clp": 2700.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-commander-masters?variant=42283111514285"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence (Borderless) [Marvel Universe: Eternal-Legal] - Near Mint Foil",
+   "precio_clp": 8300.0,
+   "url_oferta": "https://www.paytowin.cl/products/mystic-confluence-borderless-marvels-spider-man-eternal-legal?variant=44882796183725"
+  },
+  {
+   "tienda_url": "https://www.tiendalacomarca.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [LIST - 122] - Near Mint / English / Normal",
+   "precio_clp": 1700.0,
+   "url_oferta": "https://www.tiendalacomarca.cl/products/mystic-confluence-list-122?variant=67580410298653"
+  },
+  {
+   "tienda_url": "https://www.tiendalacomarca.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [CMM - 108] - Near Mint / English / Normal",
+   "precio_clp": 1700.0,
+   "url_oferta": "https://www.tiendalacomarca.cl/products/mystic-confluence-cmm-108?variant=67604545110301"
+  },
+  {
+   "tienda_url": "https://www.tiendalacomarca.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [CMM - 108] - Near Mint / English / Foil",
+   "precio_clp": 3450.0,
+   "url_oferta": "https://www.tiendalacomarca.cl/products/mystic-confluence-cmm-108?variant=67604545143069"
+  },
+  {
+   "tienda_url": "https://www.tiendalacomarca.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [CMM - 108] - Lightly Played / English / Normal",
+   "precio_clp": 1700.0,
+   "url_oferta": "https://www.tiendalacomarca.cl/products/mystic-confluence-cmm-108?variant=67668919615773"
+  },
+  {
+   "tienda_url": "https://marketplace.scry.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [LTC] - Inglés NM No Foil",
+   "precio_clp": 900.0,
+   "url_oferta": "https://marketplace.scry.cl/mtgpox/mystic-confluence-ltc-193-en-nm?publicacion=134004"
+  },
+  {
+   "tienda_url": "https://marketplace.scry.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [BBD] - Inglés NM No Foil",
+   "precio_clp": 1032.0,
+   "url_oferta": "https://marketplace.scry.cl/junkyard-cards/mystic-confluence-bbd-122-en-nm?publicacion=104628"
+  },
+  {
+   "tienda_url": "https://marketplace.scry.cl",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [TSR] - Inglés NM No Foil",
+   "precio_clp": 1900.0,
+   "url_oferta": "https://marketplace.scry.cl/ineko-card-shop/mystic-confluence-tsr-312-en-nm?publicacion=318798"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander 2015] - EN NM No Foil",
+   "precio_clp": 1432.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/commander-2015/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander 2015] - EN LP No Foil",
+   "precio_clp": 1144.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/commander-2015/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Promotional] - EN NM Foil",
+   "precio_clp": 7992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/promotional/mystic-confluence-judge-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Promotional] - EN LP Foil",
+   "precio_clp": 6392.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/promotional/mystic-confluence-judge-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Battlebond] - EN NM No Foil",
+   "precio_clp": 1432.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/battlebond/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Battlebond] - EN LP No Foil",
+   "precio_clp": 1144.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/battlebond/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Battlebond] - EN NM Foil",
+   "precio_clp": 3192.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/battlebond/mystic-confluence-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Battlebond] - EN LP Foil",
+   "precio_clp": 2552.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/battlebond/mystic-confluence-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Mystery Booster/The List] - EN NM No Foil",
+   "precio_clp": 1432.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/mystery-booster-the-list/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Mystery Booster/The List] - EN LP No Foil",
+   "precio_clp": 1144.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/mystery-booster-the-list/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Time Spiral Remastered] - EN NM No Foil",
+   "precio_clp": 1032.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/time-spiral-remastered/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Time Spiral Remastered] - EN LP No Foil",
+   "precio_clp": 824.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/time-spiral-remastered/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Time Spiral Remastered] - EN NM Foil",
+   "precio_clp": 30392.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/time-spiral-remastered/mystic-confluence-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Time Spiral Remastered] - EN LP Foil",
+   "precio_clp": 24312.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/time-spiral-remastered/mystic-confluence-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Streets of New Capenna Commander Decks] - EN NM No Foil",
+   "precio_clp": 1192.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/streets-of-new-capenna-commander-decks/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Streets of New Capenna Commander Decks] - EN LP No Foil",
+   "precio_clp": 952.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/streets-of-new-capenna-commander-decks/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [The Lord of the Rings: Tales of Middle-earth Commander Decks] - EN NM No Foil",
+   "precio_clp": 1032.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/the-lord-of-the-rings-tales-of-middle-earth-commander-decks/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [The Lord of the Rings: Tales of Middle-earth Commander Decks] - EN LP No Foil",
+   "precio_clp": 824.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/the-lord-of-the-rings-tales-of-middle-earth-commander-decks/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters] - EN NM No Foil",
+   "precio_clp": 1192.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/commander-masters/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters] - EN LP No Foil",
+   "precio_clp": 952.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/commander-masters/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters Variants] - EN NM Foil",
+   "precio_clp": 8792.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/commander-masters-variants/mystic-confluence-foil-etched-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters Variants] - EN LP Foil",
+   "precio_clp": 7031.999999999999,
+   "url_oferta": "https://www.cardkingdom.com/mtg/commander-masters-variants/mystic-confluence-foil-etched-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters] - EN NM Foil",
+   "precio_clp": 2392.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/commander-masters/mystic-confluence-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Commander Masters] - EN LP Foil",
+   "precio_clp": 1912.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/commander-masters/mystic-confluence-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Marvel Eternal-Legal] - EN NM No Foil",
+   "precio_clp": 1992.0000000000002,
+   "url_oferta": "https://www.cardkingdom.com/mtg/marvel-eternal-legal/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Marvel Eternal-Legal] - EN LP No Foil",
+   "precio_clp": 1592.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/marvel-eternal-legal/mystic-confluence"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Marvel Eternal-Legal] - EN NM Foil",
+   "precio_clp": 7192.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/marvel-eternal-legal/mystic-confluence-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Mystic Confluence",
+   "titulo_tienda": "Mystic Confluence [Marvel Eternal-Legal] - EN LP Foil",
+   "precio_clp": 5752.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/marvel-eternal-legal/mystic-confluence-foil"
+  }
+ ],
+ "Ancient Tomb": [
+  {
+   "tienda_url": "https://cardnexus.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Inglés LP No Foil",
+   "precio_clp": 156990.0,
+   "url_oferta": "https://cardnexus.cl/product/ancient-tomb-5/"
+  },
+  {
+   "tienda_url": "https://cardnexus.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Zendikar Rising Expeditions] - Inglés NM No Foil",
+   "precio_clp": 151990.0,
+   "url_oferta": "https://cardnexus.cl/product/ancient-tomb-3/"
+  },
+  {
+   "tienda_url": "https://cardnexus.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Ultimate Masters] - Inglés NM No Foil",
+   "precio_clp": 151990.0,
+   "url_oferta": "https://cardnexus.cl/product/ancient-tomb-4/"
+  },
+  {
+   "tienda_url": "https://cardnexus.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Edge of Eternities: Stellar Sights] - Inglés NM Foil",
+   "precio_clp": 643990.0,
+   "url_oferta": "https://cardnexus.cl/product/ancient-tomb/"
+  },
+  {
+   "tienda_url": "https://rhysticbazaar.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Slightly Played Normal English Land Infrecuente Commander Legacy Oathbreaker Predh Premodern Timeless Vintage Land",
+   "precio_clp": 145800.0,
+   "url_oferta": "https://rhysticbazaar.cl/product/ancient-tomb-slightly-played/"
+  },
+  {
+   "tienda_url": "https://rhysticbazaar.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Moderately Played Normal English Land Infrecuente Commander Legacy Oathbreaker Predh Premodern Timeless Vintage Land",
+   "precio_clp": 129600.0,
+   "url_oferta": "https://rhysticbazaar.cl/product/ancient-tomb-moderately-played/"
+  },
+  {
+   "tienda_url": "https://www.magic4ever.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb - Inglés NM No Foil Retro Frame",
+   "precio_clp": 35200.0,
+   "url_oferta": "https://www.magic4ever.cl/ancient-tomb-retro-frame-1"
+  },
+  {
+   "tienda_url": "https://www.magic4ever.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb - Inglés MP No Foil Retro Frame",
+   "precio_clp": 50000.0,
+   "url_oferta": "https://www.magic4ever.cl/ancient-tomb-retro-frame"
+  },
+  {
+   "tienda_url": "https://gameofmagicsingles.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Ultimate Masters] - Lightly Played",
+   "precio_clp": 139320.0,
+   "url_oferta": "https://gameofmagicsingles.cl/products/ancient-tomb-ultimate-masters?variant=46744338792758"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Lightly Played",
+   "precio_clp": 150500.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-tempest?variant=39296270991533"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Moderately Played",
+   "precio_clp": 138000.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-tempest?variant=39296271024301"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Heavily Played",
+   "precio_clp": 125400.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-tempest?variant=39296271057069"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Near Mint Spanish",
+   "precio_clp": 163100.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-tempest?variant=46127093219501"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Heavily Played Spanish",
+   "precio_clp": 125500.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-tempest?variant=46127093317805"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Lightly Played Japanese",
+   "precio_clp": 150600.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-tempest?variant=46772728758445"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - Moderately Played Japanese",
+   "precio_clp": 138000.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-tempest?variant=46772728791213"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Ultimate Masters] - Near Mint",
+   "precio_clp": 159100.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-ultimate-masters?variant=39304759410861"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb (Kai Budde) [World Championship Decks 1999] - Lightly Played",
+   "precio_clp": 63100.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-1999-kai-budde-tmp-world-championship-decks?variant=39305519104173"
+  },
+  {
+   "tienda_url": "https://www.paytowin.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb (Kai Budde) [World Championship Decks 1999] - Damaged",
+   "precio_clp": 42100.0,
+   "url_oferta": "https://www.paytowin.cl/products/ancient-tomb-1999-kai-budde-tmp-world-championship-decks?variant=39305519661229"
+  },
+  {
+   "tienda_url": "https://marketplace.scry.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [World Championship Decks 1999] - Inglés NM No Foil",
+   "precio_clp": 72000.0,
+   "url_oferta": "https://marketplace.scry.cl/grafitos/ancient-tomb-wc99-mlp315-en-nm?publicacion=333628"
+  },
+  {
+   "tienda_url": "https://marketplace.scry.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [The List] - Inglés NM No Foil",
+   "precio_clp": 111992.0,
+   "url_oferta": "https://marketplace.scry.cl/el-magias/ancient-tomb-plst-TMP-315-en-nm?publicacion=374813"
+  },
+  {
+   "tienda_url": "https://marketplace.scry.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [TMP] - Inglés MP No Foil",
+   "precio_clp": 125000.0,
+   "url_oferta": "https://marketplace.scry.cl/grafitos/ancient-tomb-tmp-315-en-g?publicacion=371157"
+  },
+  {
+   "tienda_url": "https://marketplace.scry.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [TMP] - Inglés NM No Foil",
+   "precio_clp": 127992.0,
+   "url_oferta": "https://marketplace.scry.cl/bazar-de-waldosky/ancient-tomb-tmp-315-en-nm?publicacion=93785"
+  },
+  {
+   "tienda_url": "https://marketplace.scry.cl",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [UMA] - Inglés NM No Foil",
+   "precio_clp": 135000.0,
+   "url_oferta": "https://marketplace.scry.cl/grafitos/ancient-tomb-uma-236-en-nm?publicacion=407998"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - EN NM No Foil",
+   "precio_clp": 143992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/tempest/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Tempest] - EN LP No Foil",
+   "precio_clp": 129592.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/tempest/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [From the Vault: Realms] - EN NM Foil",
+   "precio_clp": 143992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/from-the-vault-realms/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [From the Vault: Realms] - EN LP Foil",
+   "precio_clp": 129592.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/from-the-vault-realms/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Masterpiece Series: Expeditions] - EN NM Foil",
+   "precio_clp": 479992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/masterpiece-series-expeditions/ancient-tomb-ogw-expeditions-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Masterpiece Series: Expeditions] - EN LP Foil",
+   "precio_clp": 431992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/masterpiece-series-expeditions/ancient-tomb-ogw-expeditions-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Ultimate Masters] - EN NM No Foil",
+   "precio_clp": 127992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/ultimate-masters/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Ultimate Masters] - EN LP No Foil",
+   "precio_clp": 115192.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/ultimate-masters/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Ultimate Box Topper] - EN NM Foil",
+   "precio_clp": 159992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/ultimate-box-topper/ancient-tomb-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Ultimate Box Topper] - EN LP Foil",
+   "precio_clp": 143992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/ultimate-box-topper/ancient-tomb-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Ultimate Masters] - EN NM Foil",
+   "precio_clp": 143992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/ultimate-masters/ancient-tomb-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Ultimate Masters] - EN LP Foil",
+   "precio_clp": 115192.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/ultimate-masters/ancient-tomb-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Zendikar Rising Expeditions] - EN NM No Foil",
+   "precio_clp": 127992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/zendikar-rising-expeditions/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Zendikar Rising Expeditions] - EN LP No Foil",
+   "precio_clp": 115192.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/zendikar-rising-expeditions/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Zendikar Rising Expeditions] - EN NM Foil",
+   "precio_clp": 239992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/zendikar-rising-expeditions/ancient-tomb-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Zendikar Rising Expeditions] - EN LP Foil",
+   "precio_clp": 191992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/zendikar-rising-expeditions/ancient-tomb-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Mystery Booster/The List] - EN NM No Foil",
+   "precio_clp": 127992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/mystery-booster-the-list/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Mystery Booster/The List] - EN LP No Foil",
+   "precio_clp": 115192.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/mystery-booster-the-list/ancient-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [The Lord of the Rings: Tales of Middle-earth Commander Decks Variants] - EN NM No Foil",
+   "precio_clp": 199992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/the-lord-of-the-rings-tales-of-middle-earth-commander-decks-variants/ancient-tomb-0357-balins-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [The Lord of the Rings: Tales of Middle-earth Commander Decks Variants] - EN LP No Foil",
+   "precio_clp": 179992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/the-lord-of-the-rings-tales-of-middle-earth-commander-decks-variants/ancient-tomb-0357-balins-tomb"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [The Lord of the Rings: Tales of Middle-earth Commander Decks Variants] - EN NM Foil",
+   "precio_clp": 719992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/the-lord-of-the-rings-tales-of-middle-earth-commander-decks-variants/ancient-tomb-0387-surge-foil-balins-tomb-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [The Lord of the Rings: Tales of Middle-earth Commander Decks Variants] - EN LP Foil",
+   "precio_clp": 575992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/the-lord-of-the-rings-tales-of-middle-earth-commander-decks-variants/ancient-tomb-0387-surge-foil-balins-tomb-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Edge of Eternities Stellar Sights] - EN NM No Foil",
+   "precio_clp": 143992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/edge-of-eternities-stellar-sights/ancient-tomb-0001-borderless"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Edge of Eternities Stellar Sights] - EN LP No Foil",
+   "precio_clp": 129592.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/edge-of-eternities-stellar-sights/ancient-tomb-0001-borderless"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Edge of Eternities Stellar Sights] - EN NM Foil",
+   "precio_clp": 239992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/edge-of-eternities-stellar-sights/ancient-tomb-0001-borderless-foil"
+  },
+  {
+   "tienda_url": "https://www.cardkingdom.com",
+   "carta_nombre": "Ancient Tomb",
+   "titulo_tienda": "Ancient Tomb [Edge of Eternities Stellar Sights] - EN LP Foil",
+   "precio_clp": 191992.0,
+   "url_oferta": "https://www.cardkingdom.com/mtg/edge-of-eternities-stellar-sights/ancient-tomb-0001-borderless-foil"
+  }
+ ]
+}

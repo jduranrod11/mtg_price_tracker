@@ -39,7 +39,7 @@ import threading
 import time
 import unicodedata
 from contextlib import nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import ContextManager, Dict, List, Optional, Tuple
 
@@ -111,6 +111,30 @@ class ImpresionBuscada:
     nombre_alterno: Optional[str] = None
 
 
+# Qué versión de la carta se quiere (Fase 2 del feedback de los amigos, 2026-12-07). Se elige
+# **después** de buscar: no cambia qué se le pregunta a las tiendas (`consultas`), solo cómo se
+# clasifica cada oferta, así que se mide de nuevo sin volver a la red.
+VERSION_CUALQUIERA = "cualquiera"
+VERSION_UW = "uw"   # Universes Within: las que no son Universes Beyond
+VERSION_UB = "ub"   # Universes Beyond (`promo_types` de Scryfall)
+
+
+@dataclass(frozen=True)
+class VersionCarta:
+    """Una impresión de papel de la carta, con lo que hace falta para elegirla y reconocerla."""
+    set_code: str
+    set_nombre: str
+    numero: str
+    # Universes Beyond según Scryfall: `promo_types` trae "universesbeyond". Es la marca fiable:
+    # el sello triangular (`security_stamp`) no lo llevan las comunes de Spider-Man (SPM) y sí lo
+    # lleva una Secret Lair que no es UB (medido el 2026-12-07).
+    ub: bool
+    # El nombre impreso cuando no es el de Oracle ("Rick, Steadfast Leader" es la Secret Lair
+    # de Greymond; "Rhilex the Accursed", la de Through the Omenpaths de Agent Venom).
+    nombre: Optional[str] = None
+    lanzada: Optional[str] = None
+
+
 @dataclass
 class CartaResuelta:
     """Qué carta es, con qué nombres se la busca y, si aplica, qué impresión."""
@@ -124,6 +148,10 @@ class CartaResuelta:
     # Números de coleccionista de la carta en el set de la impresión buscada,
     # sin el suyo: un "SLD-214" es Heliod en Secret Lair, pero no Dwight.
     otros_numeros: Tuple[str, ...] = ()
+    # Todas sus impresiones de papel, la más reciente primero: para elegir la versión.
+    versiones: Tuple[VersionCarta, ...] = ()
+    # `VERSION_UW` o `VERSION_UB`: compiten solo las ofertas de ese grupo (`clasificar_version`).
+    grupo: Optional[str] = None
 
     @property
     def consultas(self) -> List[str]:
@@ -199,7 +227,9 @@ def _impresiones(sesion: requests.Session, carta: dict) -> List[dict]:
     oracle_id = carta.get("oracle_id")
     consulta = f"oracleid:{oracle_id}" if oracle_id else f'!"{carta["name"]}"'
     impresiones: List[dict] = []
-    pagina = _pedir(sesion, "/cards/search", {"q": consulta, "unique": "prints"})
+    # Con los extras: sin ellos faltan impresiones que las tiendas venden, como las de los
+    # World Championship Decks (Ancient Tomb de Kai Budde, medido el 2026-12-07).
+    pagina = _pedir(sesion, "/cards/search", {"q": consulta, "unique": "prints", "include_extras": "true"})
     while pagina:
         impresiones.extend(pagina.get("data", []))
         if not pagina.get("has_more"):
@@ -240,12 +270,13 @@ def carta_desde_scryfall(pedido: str, carta: dict, impresiones: List[dict]) -> C
 
     # Se pidió una impresión si lo tipeado se parece más al nombre alterno que
     # al de Oracle. `fuzzy` ya tolera errores, así que la comparación es plana.
+    versiones = versiones_de(nombre, impresiones)
     alterno = carta.get("flavor_name")
     pidio_alterno = bool(alterno) and _plano(pedido) != _plano(nombre) and (
         _plano(pedido) == _plano(alterno) or _plano(nombre) not in _plano(pedido)
     )
     if not pidio_alterno:
-        return CartaResuelta(nombre=nombre, nombres_alternos=alternos)
+        return CartaResuelta(nombre=nombre, nombres_alternos=alternos, versiones=versiones)
 
     impresion = ImpresionBuscada(
         set_code=carta.get("set", ""),
@@ -260,13 +291,90 @@ def carta_desde_scryfall(pedido: str, carta: dict, impresiones: List[dict]) -> C
         and str(i.get("collector_number")) != impresion.numero
     )
     return CartaResuelta(
-        nombre=nombre, nombres_alternos=alternos, impresion=impresion, otros_numeros=otros
+        nombre=nombre, nombres_alternos=alternos, impresion=impresion, otros_numeros=otros,
+        versiones=versiones,
     )
+
+
+def versiones_de(nombre: str, impresiones: List[dict]) -> Tuple[VersionCarta, ...]:
+    """Las impresiones de papel de la carta, la más reciente primero. Pura, para probarla."""
+    versiones = []
+    for i in impresiones:
+        if i.get("digital") or "paper" not in (i.get("games") or ["paper"]):
+            continue
+        impreso = i.get("flavor_name") or (i.get("printed_name") if i.get("lang", "en") == "en" else None)
+        versiones.append(VersionCarta(
+            set_code=(i.get("set") or "").lower(),
+            set_nombre=i.get("set_name") or "",
+            numero=str(i.get("collector_number") or ""),
+            ub="universesbeyond" in (i.get("promo_types") or []),
+            nombre=impreso if impreso and _plano(impreso) != _plano(nombre) else None,
+            lanzada=i.get("released_at"),
+        ))
+    return tuple(sorted(versiones, key=lambda v: (v.lanzada or "", v.set_code, v.numero), reverse=True))
+
+
+def codigo_version(carta: CartaResuelta) -> str:
+    """El código de la versión de `carta`: "cualquiera", "uw", "ub" o "set:número"."""
+    if carta.impresion is not None:
+        return f"{carta.impresion.set_code}:{carta.impresion.numero}"
+    return carta.grupo or VERSION_CUALQUIERA
+
+
+def carta_para_version(carta: CartaResuelta, version: Optional[str]) -> CartaResuelta:
+    """La carta con la versión elegida. None deja la pedida (el nombre alterno pide su impresión).
+
+    Levanta `ValueError` si la versión no es de esta carta."""
+    if not version:
+        return carta
+    if version == VERSION_CUALQUIERA:
+        return replace(carta, impresion=None, otros_numeros=(), grupo=None)
+    if version in (VERSION_UW, VERSION_UB):
+        return replace(carta, impresion=None, otros_numeros=(), grupo=version)
+    set_code, _, numero = version.partition(":")
+    elegida = next((v for v in carta.versiones if v.set_code == set_code.lower() and v.numero == numero), None)
+    if elegida is None:
+        raise ValueError(f"'{version}' no es una impresión de {carta.nombre}.")
+    impresion = ImpresionBuscada(
+        set_code=elegida.set_code, set_nombre=elegida.set_nombre, numero=elegida.numero,
+        nombre_alterno=elegida.nombre,
+    )
+    otros = tuple(v.numero for v in carta.versiones if v.set_code == elegida.set_code and v.numero != elegida.numero)
+    return replace(carta, impresion=impresion, otros_numeros=otros, grupo=None)
 
 
 # --- Qué impresión es cada oferta ------------------------------------------------
 
 def _edicion_calza(edicion: Optional[str], impresion: ImpresionBuscada) -> bool:
+    return _edicion_calza_set(edicion, impresion.set_code, impresion.set_nombre)
+
+
+# Lo que las tiendas le agregan al nombre del set, ya normalizado. Card Kingdom escribe
+# "Universes Beyond: Warhammer 40,000", "... Commander Decks Variants" y "Marvel Eternal-Legal";
+# paytowin, "Marvel Universe: Eternal-Legal" (medido el 2026-12-07 con Mystic Confluence y
+# Ancient Tomb). Sin quitarlo, su edición no calzaba con la de Scryfall y la versión quedaba
+# sin confirmar.
+_PREFIJOS_EDICION = ("universesbeyond",)
+_SUFIJOS_EDICION = ("variants", "decks", "eternallegal")
+# Un nombre de set así de largo dentro de la edición de la tienda la identifica: "The Lord of
+# the Rings: Tales of Middle-earth Commander" contiene "Tales of Middle-earth Commander".
+_LARGO_PARA_CONTENER = 12
+
+
+def _sin_adornos(normalizada: str) -> str:
+    for prefijo in _PREFIJOS_EDICION:
+        if normalizada.startswith(prefijo) and len(normalizada) > len(prefijo):
+            normalizada = normalizada[len(prefijo):]
+    cambio = True
+    while cambio:
+        cambio = False
+        for sufijo in _SUFIJOS_EDICION:
+            if normalizada.endswith(sufijo) and len(normalizada) > len(sufijo):
+                normalizada, cambio = normalizada[: -len(sufijo)], True
+    return normalizada
+
+
+def _edicion_calza_set(edicion: Optional[str], set_code: str, set_nombre: str) -> bool:
     """Si la edición que publicó la tienda es el set de la impresión.
 
     Cada tienda nombra Secret Lair distinto: "SLD" (marketplace), "Secret Lair"
@@ -278,10 +386,14 @@ def _edicion_calza(edicion: Optional[str], impresion: ImpresionBuscada) -> bool:
     propia = normalizar_edicion(edicion)
     if not propia:
         return False
-    if propia == normalizar_edicion(impresion.set_code):
+    if propia == normalizar_edicion(set_code):
         return True
-    del_set = normalizar_edicion(impresion.set_nombre)
-    return bool(del_set) and (propia.startswith(del_set) or del_set.startswith(propia))
+    propia = _sin_adornos(propia)
+    del_set = normalizar_edicion(set_nombre)
+    if not del_set:
+        return False
+    return (propia.startswith(del_set) or del_set.startswith(propia)
+            or (len(del_set) >= _LARGO_PARA_CONTENER and del_set in propia))
 
 
 def _menciona_numero(texto: str, numero: str, set_code: str, con_set: bool) -> bool:
@@ -334,6 +446,36 @@ def clasificar_impresion(
     if del_set:
         return MOTIVO_SIN_NUMERO
     return MOTIVO_SIN_EDICION if not (edicion or "").strip() else MOTIVO_IMPRESION
+
+
+def clasificar_version(
+    titulo: str, edicion: Optional[str], url: Optional[str], carta: CartaResuelta
+) -> str:
+    """Motivo por el que la oferta NO es del grupo pedido (`carta.grupo`); "" si lo es.
+
+    Se buscan las impresiones de la carta que la oferta puede ser, de la evidencia más fuerte
+    a la más débil: el nombre impreso en el título o la URL, el set con su número, el set
+    solo. Si todas son del grupo, compite; si ninguna, es otra versión; si hay de los dos (una
+    Secret Lair sin número, cuando la carta tiene Secret Lair UB y no UB) o no se sabe cuál es,
+    queda sin confirmar y se muestra aparte, como una impresión sin número (`clasificar_impresion`).
+    """
+    quiere_ub = carta.grupo == VERSION_UB
+    texto = f"{titulo or ''} {url or ''}"
+    plano = _plano(texto)
+    candidatas = [v for v in carta.versiones if v.nombre and _plano(v.nombre) in plano]
+    if not candidatas:
+        del_set = [v for v in carta.versiones if _edicion_calza_set(edicion, v.set_code, v.set_nombre)]
+        if del_set:
+            con_numero = [v for v in del_set if _menciona_numero(texto, v.numero, v.set_code, con_set=False)]
+            candidatas = con_numero or del_set
+        else:
+            candidatas = [v for v in carta.versiones if _menciona_numero(texto, v.numero, v.set_code, con_set=True)]
+    if not candidatas:
+        return MOTIVO_SIN_EDICION if not (edicion or "").strip() else MOTIVO_SIN_NUMERO
+    grupos = {v.ub for v in candidatas}
+    if grupos == {quiere_ub}:
+        return ""
+    return MOTIVO_IMPRESION if quiere_ub not in grupos else MOTIVO_SIN_NUMERO
 
 
 # --- Extracción y armado -----------------------------------------------------------
@@ -448,8 +590,22 @@ def marcar_impresion(
     """
     resultado = df.copy()
     resultado["Veredicto"] = None
-    if resultado.empty or carta.impresion is None:
+    if resultado.empty:
         return resultado
+    # Card Kingdom sin confirmar: el set calza pero no dice el número (o es una Secret Lair de
+    # las dos familias). Ver `_referencia_aproximada`.
+    ck_sin_confirmar: List = []
+    if carta.impresion is None:
+        if carta.grupo and carta.versiones:
+            for indice, fila in resultado.iterrows():
+                if not fila["Elegible"]:
+                    continue
+                motivo = clasificar_version(fila["Titulo"], fila["Edicion"], fila["URL_Oferta"], carta)
+                if motivo:
+                    resultado.loc[indice, ["Elegible", "Motivo_Descarte"]] = [False, motivo]
+                    if motivo == MOTIVO_SIN_NUMERO and _es_card_kingdom(fila["Tienda"]):
+                        ck_sin_confirmar.append(indice)
+        return _referencia_aproximada(resultado, ck_sin_confirmar)
 
     veredictos = veredictos or {}
     for indice, fila in resultado.iterrows():
@@ -465,7 +621,31 @@ def marcar_impresion(
             motivo = clasificar_impresion(fila["Titulo"], fila["Edicion"], fila["URL_Oferta"], carta)
         if motivo:
             resultado.loc[indice, ["Elegible", "Motivo_Descarte"]] = [False, motivo]
-    return resultado
+            if motivo == MOTIVO_SIN_NUMERO and _es_card_kingdom(fila["Tienda"]):
+                ck_sin_confirmar.append(indice)
+    return _referencia_aproximada(resultado, ck_sin_confirmar)
+
+
+def _es_card_kingdom(tienda) -> bool:
+    return "cardkingdom" in str(tienda).lower()
+
+
+def _referencia_aproximada(df: pd.DataFrame, ck_sin_confirmar: List) -> pd.DataFrame:
+    """Si ninguna fila de Card Kingdom quedó confirmada, vuelven las del set sin número.
+
+    Card Kingdom casi nunca publica el número de coleccionista: elegir "Commander Masters #108"
+    dejaba la búsqueda sin Dólar Efectivo, porque sus filas de Commander Masters quedaban sin
+    confirmar (medido el 2026-12-07 con Mystic Confluence). Una tienda sin confirmar sigue sin
+    competir; para la referencia, el set correcto sin número es mejor que nada. La publicación de
+    otro número (`otros_numeros`) o de otra familia sigue fuera, y si hay una fila confirmada (el
+    nombre alterno en su URL, como Dwight), manda esa.
+    """
+    if not ck_sin_confirmar:
+        return df
+    if (df["Tienda"].map(_es_card_kingdom) & df["Elegible"].astype(bool)).any():
+        return df
+    df.loc[ck_sin_confirmar, ["Elegible", "Motivo_Descarte"]] = [True, ""]
+    return df
 
 
 # Lo que `calcular_benchmark_dolar_efectivo` agrega a cada oferta y se muestra.
@@ -690,6 +870,7 @@ def carta_a_dict(carta: CartaResuelta) -> dict:
         "nombre": carta.nombre,
         "nombres_alternos": list(carta.nombres_alternos),
         "otros_numeros": list(carta.otros_numeros),
+        "versiones": [asdict(v) for v in carta.versiones],
         "impresion": None if impresion is None else {
             "set_code": impresion.set_code, "set_nombre": impresion.set_nombre,
             "numero": impresion.numero, "nombre_alterno": impresion.nombre_alterno,
@@ -704,6 +885,7 @@ def carta_desde_dict(datos: dict) -> CartaResuelta:
         nombres_alternos=list(datos.get("nombres_alternos") or []),
         impresion=ImpresionBuscada(**impresion) if impresion else None,
         otros_numeros=tuple(datos.get("otros_numeros") or ()),
+        versiones=tuple(VersionCarta(**v) for v in datos.get("versiones") or ()),
     )
 
 

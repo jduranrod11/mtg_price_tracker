@@ -391,6 +391,19 @@ export interface CartaBuscada {
   nombre: string
   consultas: string[]
   impresion: { set_code: string; set_nombre: string; numero: string; nombre_alterno: string | null } | null
+  // Solo una de las dos familias compite: 'ub' Universes Beyond, 'uw' Universes Within (lo que no es UB).
+  grupo?: 'ub' | 'uw' | null
+}
+
+/** Una impresión de papel de la carta, para elegir la versión (la más reciente primero). */
+export interface VersionCarta {
+  set_code: string
+  set_nombre: string
+  numero: string
+  ub: boolean
+  // El nombre impreso cuando no es el de Oracle ("Rick, Steadfast Leader").
+  nombre: string | null
+  lanzada: string | null
 }
 
 export interface OfertaBuscada {
@@ -443,6 +456,10 @@ export interface Busqueda {
   benchmark_viejo?: boolean
   descartadas_idioma_estado?: number
   editable?: boolean
+  // La versión que se está midiendo ("cualquiera", "uw", "ub" o "set:número") y la que se pidió.
+  versiones?: VersionCarta[]
+  version?: string
+  version_pedida?: string
 }
 
 export interface EntradaHistorial {
