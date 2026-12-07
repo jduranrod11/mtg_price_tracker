@@ -5,13 +5,17 @@
 import { Check, KeyRound, X } from 'lucide-react'
 import { useState } from 'react'
 
-import { type SolicitudAcceso, useResolverSolicitud } from '../api/consultas'
+import { type SolicitudAcceso, usePersonas, useResolverSolicitud } from '../api/consultas'
 import { Boton } from './ui/base'
 
 function Solicitud({ s }: { s: SolicitudAcceso }) {
   // El primer nombre de la cuenta de Google como sugerencia: el nombre de la app es corto.
   const [nombre, setNombre] = useState(s.nombre_google?.split(' ')[0] ?? '')
   const resolver = useResolverSolicitud()
+  // El nombre sugerido lo trae Google (lo controla quien pide): si coincide con alguien que ya
+  // existe, aprobar le entrega lo suyo. Se dice antes del clic, no después.
+  const { data: personas } = usePersonas()
+  const existente = personas?.personas.find((p) => p.nombre.toLowerCase() === nombre.trim().toLowerCase())
   return (
     <li className="space-y-1.5 rounded-md bg-superficie-2/60 p-2">
       <p className="truncate text-sm" title={s.correo}>
@@ -26,7 +30,7 @@ function Solicitud({ s }: { s: SolicitudAcceso }) {
           className="h-8 min-w-0 flex-1 rounded-md border border-borde bg-fondo px-2 text-sm"
         />
         <Boton tamano="sm" variante="primario" icono={<Check className="size-4" />} cargando={resolver.isPending}
-               disabled={!nombre.trim()} title={`Darle acceso como ${nombre.trim() || '…'}`}
+               disabled={!nombre.trim() || !!existente?.correo} title={`Darle acceso como ${nombre.trim() || '…'}`}
                onClick={() => resolver.mutate({ id: s.id, nombre: nombre.trim() })}>
           Aprobar
         </Boton>
@@ -35,6 +39,13 @@ function Solicitud({ s }: { s: SolicitudAcceso }) {
                  aria-label={`Rechazar a ${s.correo}`} onClick={() => resolver.mutate({ id: s.id, nombre: null })} />
         )}
       </div>
+      {existente && (
+        <p className="text-xs text-medio">
+          {existente.correo
+            ? `${existente.nombre} ya tiene su cuenta: elige otro nombre.`
+            : `${existente.nombre} ya existe: esta cuenta verá y editará sus mazos y su colección.`}
+        </p>
+      )}
       {resolver.error && <p role="alert" className="text-xs text-malo">{resolver.error.message}</p>}
     </li>
   )

@@ -40,6 +40,8 @@ paths:
   `dim_tienda_entrega` (cómo llega la carta y cuánto cuesta, una fila por modalidad),
   `dim_entrega_persona` (con qué modalidad recibe cada persona, salvo el administrador, desde el
   2026-12-07; ver `costos-compra.md`),
+  `dim_solicitud_acceso` (quien entró con Google sin cuenta y espera la aprobación del
+  administrador, desde el 2026-12-07; ver `cuentas.md`),
   `dim_persona` (quiénes usan el sistema: nombre y correo opcional; las columnas `dueno` de las
   demás tablas **siguen siendo texto**, porque una FK obligaba a reconstruir `dim_wishlist` y
   `dim_mazo`, que tienen FK apuntándoles; ver `compras.md`),

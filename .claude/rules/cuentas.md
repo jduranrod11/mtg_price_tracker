@@ -24,7 +24,8 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
 * **Cada amigo ve solo lo suyo**: su colección, sus mazos, sus compras y el carrito de las cartas
   que le faltan. Los precios, la búsqueda de una carta (una a la vez para amigos) y las imágenes
   son comunes.
-* Son pocos amigos, conocidos: por eso la sesión dura 30 días y no hay registro abierto.
+* Son pocos amigos, conocidos: por eso la sesión dura 30 días y no hay registro abierto (desde el
+  2026-12-07 cualquiera puede *pedir* entrar, pero solo entra con aprobación: *Registro con aprobación*).
 
 ## Cómo funciona
 
@@ -32,7 +33,8 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   `verify_firebase_token` (`google-auth`) exige audiencia = el proyecto, `email_verified` y
   `sign_in_provider == google.com`. Los certificados de Google se cachean 1 h; si no se pueden
   bajar (`TransportError`) responde **503**, no 401.
-* **Persona**: el correo se busca en `dim_persona.correo`. Solo entra quien está registrado.
+* **Persona**: el correo se busca en `dim_persona.correo`. Solo entra quien está registrado; el resto
+  queda como solicitud pendiente.
 * **Cookie** `mtg_sesion`: correo + vencimiento (30 días) firmados con HMAC-SHA256 y el secreto
   de `auth.env`. `HttpOnly`, `SameSite=Lax`, `Secure` salvo pedido local. La firma se compara en
   bytes (`hmac.compare_digest`).
@@ -144,7 +146,12 @@ dirección es pública y cada mazo importado alarga la corrida diaria del PC).
   tendrá (sugiere el primero de su cuenta de Google, `nombre_del_token`, leído de un token ya
   verificado): si es el de un dueño sin correo (como Adriano antes de las cuentas), la cuenta pasa a
   ser la suya y ve lo que tenía; si es el de otra cuenta, 422 (no se le roba el acceso a nadie).
-* **Una rechazada no entra ni vuelve a avisar**, y queda en la lista por si fue un error.
+* **Si el nombre ya existe, el menú lo dice antes del clic**: «ya existe: esta cuenta verá y editará
+  lo suyo», o «ya tiene su cuenta» (y no deja aprobar). El nombre sugerido lo controla quien pide.
+* **Una rechazada no entra ni vuelve a avisar**, y queda en la lista por si fue un error (el menú
+  muestra las 5 más recientes). Una pendiente cuyo correo se registró a mano se cierra sola.
+* Aprobar es un solo commit (persona + solicitud); dos primeros intentos simultáneos del mismo
+  correo no dan 500; el nombre de Google se guarda sin caracteres de control; las fechas van en UTC.
 * **Tope de 20 pendientes** (`MAXIMO_PENDIENTES`, 429): la dirección es pública.
 * Registrar a mano sigue sirviendo (`configurar_cuentas.py`, o «Agregar persona» con correo en el
   menú: así entró Matías el 2026-12-07).
@@ -181,7 +188,8 @@ El administrador también agrega personas con correo desde el menú «quién soy
 
 ## Medido (2026-12-06)
 
-1650 pytest (19 de cuentas) y 98 de Vitest; con «Ver como» (2026-12-07), 1670 y 101; con lo
+1650 pytest (19 de cuentas) y 98 de Vitest; con el registro con aprobación (2026-12-07), 13 pruebas en
+`tests/test_solicitudes.py`; con «Ver como» (2026-12-07), 1670 y 101; con lo
 del propio mazo en *Mazos* (2026-12-07), 1698 (36 de cuentas) y 105. Probado en el navegador con un `auth.env` de prueba
 sobre una copia de la base: 401 sin sesión, pantalla de entrada en oscuro y a 390 px, vista de
 una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.

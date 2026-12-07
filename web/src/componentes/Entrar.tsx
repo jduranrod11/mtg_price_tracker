@@ -35,6 +35,8 @@ export function Entrar({ firebase: config }: { firebase: ConfigFirebase }) {
   const { entrar } = useSesion()
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Un 403 no es una falla: quedó pidiendo acceso (o el administrador no se lo dio). Va sin rojo.
+  const [esAviso, setEsAviso] = useState(false)
 
   // Al volver de Google por redirección: el resultado espera en la página.
   useEffect(() => {
@@ -50,7 +52,10 @@ export function Entrar({ firebase: config }: { firebase: ConfigFirebase }) {
       } catch (e) {
         // Un navegador que no admite el almacenamiento de Firebase no tiene nada pendiente: sin aviso.
         const codigo = (e as { code?: string })?.code ?? ''
-        if (vivo && !SIN_VENTANA.has(codigo)) setError(mensajeDe(e))
+        if (vivo && !SIN_VENTANA.has(codigo)) {
+          setEsAviso(e instanceof ErrorApi && e.estado === 403)
+          setError(mensajeDe(e))
+        }
       } finally {
         if (vivo) setOcupado(false)
       }
@@ -77,6 +82,7 @@ export function Entrar({ firebase: config }: { firebase: ConfigFirebase }) {
     } catch (e) {
       const codigo = (e as { code?: string })?.code ?? ''
       // El 403 trae el correo que no tiene acceso; cerrar la ventana de Google no es un error.
+      setEsAviso(e instanceof ErrorApi && e.estado === 403)
       setError(CANCELADA.has(codigo) ? null : mensajeDe(e))
     } finally {
       setOcupado(false)
@@ -98,7 +104,7 @@ export function Entrar({ firebase: config }: { firebase: ConfigFirebase }) {
           Entrar con Google
         </Boton>
         {/* Pedir acceso no es un error: se dice con el tono de un aviso, no en rojo. */}
-        {error && <p role="alert" className={error.includes('pidió acceso') ? 'text-sm text-texto' : 'text-sm text-malo'}>{error}</p>}
+        {error && <p role="alert" className={esAviso ? 'text-sm text-texto' : 'text-sm text-malo'}>{error}</p>}
         <p className="text-xs text-tenue">
           ¿Primera vez? Entra con tu cuenta de Google: quedas pidiendo acceso y el administrador te aprueba.
         </p>

@@ -4,17 +4,20 @@ el ID token; el servidor lo verifica con Google, busca la persona por su correo 
 de sesión firmada. Sin `auth.env` no hay login: `/api/auth/config` lo dice y el front no lo pide.
 """
 import re
+from datetime import datetime, timezone
 from typing import Optional
 
 import httpx
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from src.api import acceso
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.db import solicitudes as db_solicitudes
+from src.db.models import SolicitudAcceso
 from src.db.personas import es_persona, persona_por_correo
 from src.utils.logger import get_logger
 
@@ -104,7 +107,7 @@ def entrar(pedido: Entrada, request: Request, respuesta: Response,
     return _usuario_json(acceso.Usuario(correo=correo, persona=persona, admin=correo in config.administradores))
 
 
-def _pedir_acceso(request: Request, sesion, correo: str, nombre: Optional[str]) -> None:
+def _pedir_acceso(request: Request, sesion: Session, correo: str, nombre: Optional[str]) -> None:
     """Una cuenta de Google sin acceso queda como solicitud (2026-12-07): el administrador la aprueba
     o la rechaza desde su menú, y la primera vez le llega un aviso. Siempre termina en 403 (o 429)."""
     try:
@@ -180,10 +183,16 @@ def dejar_de_ver_como(respuesta: Response) -> dict:
 
 # --- Solicitudes de acceso (2026-12-07): solo el administrador (`RUTAS_DE_ADMINISTRADOR`) --------
 
-def _solicitud_json(s) -> dict:
+def _utc(valor: Optional[datetime]) -> Optional[str]:
+    """SQLite devuelve las fechas sin zona: son UTC (`base-de-datos.md`), y así lo dice el JSON."""
+    if valor is None:
+        return None
+    return (valor.replace(tzinfo=timezone.utc) if valor.tzinfo is None else valor).isoformat()
+
+
+def _solicitud_json(s: SolicitudAcceso) -> dict:
     return {"id": s.id, "correo": s.correo, "nombre_google": s.nombre_google, "estado": s.estado,
-            "creada": s.creada_utc.isoformat() if s.creada_utc else None,
-            "ultimo_intento": s.ultimo_intento_utc.isoformat() if s.ultimo_intento_utc else None}
+            "creada": _utc(s.creada_utc), "ultimo_intento": _utc(s.ultimo_intento_utc)}
 
 
 @router.get("/solicitudes")

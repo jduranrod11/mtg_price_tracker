@@ -113,3 +113,62 @@ def test_el_nombre_de_google_sale_del_token_ya_verificado() -> None:
     cuerpo = base64.urlsafe_b64encode(json.dumps({"name": "Matías R", "email": "x@y.cl"}).encode()).decode().rstrip("=")
     assert acceso.nombre_del_token(f"cabeza.{cuerpo}.firma") == "Matías R"
     assert acceso.nombre_del_token("no-es-un-jwt") is None
+
+
+def test_las_fechas_salen_en_utc_con_zona(app) -> None:  # noqa: F811
+    TestClient(app).post("/api/sesion", json={"token": EXTRANO})
+    [s] = _entrar(app, "pepe").get("/api/solicitudes").json()["solicitudes"]
+    assert s["creada"].endswith("+00:00") and s["ultimo_intento"].endswith("+00:00")
+
+
+def test_una_pendiente_registrada_a_mano_se_cierra_sola(app, base) -> None:  # noqa: F811
+    """Como Matías (2026-12-07): el administrador lo agregó con su correo desde el menú."""
+    _, Sesion, _ = base
+    TestClient(app).post("/api/sesion", json={"token": EXTRANO})
+    with Sesion() as sesion:
+        sesion.add(Persona(nombre="Matías", correo="extrano@ejemplo.cl"))
+        sesion.commit()
+    assert _entrar(app, "pepe").get("/api/solicitudes").json()["solicitudes"] == []
+    with Sesion() as sesion:
+        fila = sesion.query(SolicitudAcceso).one()
+        assert (fila.estado, fila.persona) == ("aprobada", "Matías")
+
+
+def test_el_nombre_sin_caracteres_de_control(base) -> None:  # noqa: F811
+    _, Sesion, _ = base
+    with Sesion() as sesion:
+        fila, nueva = db_solicitudes.registrar_solicitud(sesion, "X@Y.cl", "Ana\nFALSO: aprobada\x07")
+        assert nueva and fila.correo == "x@y.cl" and fila.nombre_google == "AnaFALSO: aprobada"
+
+
+def test_el_aviso_de_telegram_va_escapado(monkeypatch) -> None:
+    import threading
+
+    from src import alertas
+    from src.api import app as modulo_app
+
+    enviados: list = []
+    monkeypatch.setattr(alertas, "leer_config", lambda: object())
+    monkeypatch.setattr(alertas, "enviar_telegram", lambda config, texto: enviados.append(texto))
+    hilos: list = []
+    original = threading.Thread
+
+    class HiloInmediato(original):  # type: ignore[misc, valid-type]
+        def start(self) -> None:
+            hilos.append(self)
+            self.run()
+
+    monkeypatch.setattr(threading, "Thread", HiloInmediato)
+    modulo_app.avisar_solicitud_por_telegram("a@b.cl", '<b>x</b><a href="https://malo">y</a>')
+    assert hilos and len(enviados) == 1
+    assert "<b>x</b>" not in enviados[0] and "&lt;b&gt;x&lt;/b&gt;" in enviados[0]
+    assert 'href="https://malo"' not in enviados[0]
+
+
+def test_las_pruebas_no_pueden_avisar_por_telegram(base) -> None:  # noqa: F811
+    """Con su propio motor (todas las pruebas), la app no enchufa el aviso real: la suite corre
+    también en producción, donde está `telegram.env`."""
+    from src.api import crear_app
+
+    engine, Sesion, _ = base
+    assert crear_app(engine=engine, sesiones=Sesion, vigilar=False, web_dist=None).state.avisar_solicitud is None

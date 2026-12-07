@@ -73,7 +73,7 @@ export function SelectorPersona() {
         <span className="sr-only sm:not-sr-only sm:max-w-[9rem] sm:truncate">{activa}</span>
         <ChevronDown className="hidden size-3.5 text-tenue sm:block" />
         {pendientes > 0 && (
-          <span className="grid size-5 place-items-center rounded-full bg-acento text-xs font-medium text-fondo"
+          <span className="grid size-5 place-items-center rounded-full bg-acento text-xs font-medium text-acento-texto"
                 title={`${pendientes} ${pendientes === 1 ? 'persona pide' : 'personas piden'} entrar`}>
             {pendientes}
           </span>
