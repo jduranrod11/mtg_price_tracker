@@ -139,7 +139,7 @@ def test_sin_tasa_el_carrito_responde_409_y_no_revienta(base, entorno):
     assert "tasa" in respuesta.json()["detail"].lower()
 
 
-def test_una_carta_desactivada_no_se_ofrece_para_comprar(base, entorno):
+def test_una_carta_que_ya_tiene_su_dueno_no_se_ofrece_para_comprar(base, entorno):
     # Desde el 2026-12-07 "ya no la busco" de una carta de mazo es de su dueño ("ya la tengo"):
     # el interruptor de la wishlist no decide por los mazos.
     from src.db.wishlist import marcar_en_coleccion

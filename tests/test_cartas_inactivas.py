@@ -174,3 +174,52 @@ def test_desactivar_una_carta_no_la_anuncia_como_agotada(base, monkeypatch, desa
     if desactivada:
         # "N de M con oferta": M son las activas, y N ya no cuenta a la desactivada.
         assert resultado.mercado.cartas_con_oferta <= resultado.mercado.cartas_seguidas
+
+
+def test_el_predicado_de_python_y_el_de_sql_dicen_lo_mismo(tmp_path):
+    """`se_busca` y la columna `Activa` son la misma regla (2026-12-07): una carta de mazo se
+    busca si le falta a alguien en un mazo encendido, esté como esté su interruptor; una suelta
+    o un token, según su interruptor. Lo destapó `revisor-reglas`: tras el cambio ninguna prueba
+    llevaba al SQL una carta de mazo apagada."""
+    from src.db.models import MazoCarta
+    from src.db.wishlist import TIPO_TOKEN, desactivar_carta, listar_wishlist
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'paridad.db'}")
+    Base.metadata.create_all(engine)
+    Sesion = sessionmaker(bind=engine)
+    with Sesion() as s:
+        for url in (TIENDA, CK):
+            registrar_tienda(s, url)
+        s.add(TasaCambio(fecha_vigencia=date(2026, 1, 1), valor_clp=800.0))
+        s.commit()
+        agregar_a_wishlist(s, "SueltaOn")
+        agregar_a_wishlist(s, "SueltaOff")
+        desactivar_carta(s, "SueltaOff")
+        agregar_a_wishlist(s, "MazoOff", "M1", dueno="Mari")
+        desactivar_carta(s, "MazoOff")
+        agregar_a_wishlist(s, "MazoOn", "M1", dueno="Mari")
+        agregar_a_wishlist(s, "SalioOn", "M1", dueno="Mari")
+        agregar_a_wishlist(s, "SalioOff", "M1", dueno="Mari")
+        desactivar_carta(s, "SalioOff")
+        s.query(MazoCarta).filter(MazoCarta.carta_nombre.in_(["SalioOn", "SalioOff"])).update(
+            {"en_mazo": False}, synchronize_session=False)
+        agregar_a_wishlist(s, "PausadoOff", "M2", dueno="Mari")
+        desactivar_carta(s, "PausadoOff")
+        cambiar_mazo_activo(s, "M2", False)
+        agregar_a_wishlist(s, "TieneOff", "M1", dueno="Mari")
+        desactivar_carta(s, "TieneOff")
+        marcar_en_coleccion(s, "Mari", "TieneOff", True)
+        agregar_a_wishlist(s, "Bird", tipo=TIPO_TOKEN)
+        agregar_a_wishlist(s, "Elk", tipo=TIPO_TOKEN)
+        desactivar_carta(s, "Elk Token")
+        s.commit()
+        nombres = [w.carta_nombre for w in listar_wishlist(s)] + ["SinFila"]
+        sincronizar_dimensiones(s, [TIENDA, CK], {n: None for n in nombres})
+        en_python = {w.carta_nombre for w in listar_wishlist(s, solo_activas=True)}
+    _corrida(Sesion, "20260915_120000", [
+        _oferta(url, n, precio) for n in nombres for url, precio in ((TIENDA, 500.0), (CK, 1600.0))
+    ])
+
+    en_sql = cargar_precios_vigentes(engine).groupby("Carta")["Activa"].first().to_dict()
+    assert {n for n, v in en_sql.items() if v == 1} == en_python
+    assert en_python == {"SueltaOn", "MazoOff", "MazoOn", "Bird Token"}

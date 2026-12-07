@@ -90,9 +90,11 @@ def test_agregarla_a_otro_mazo_la_deja_en_los_dos_sin_duplicar(session):
 
 
 def test_reactivar_una_carta_desactivada(session):
-    agregar_a_wishlist(session, "Fog", "The Unbeatable Squirrel Girl")
+    # Suelta: el interruptor solo decide por las cartas sin mazo (2026-12-07).
+    agregar_a_wishlist(session, "Fog")
     desactivar_carta(session, "Fog")
-    agregar_a_wishlist(session, "Fog", "The Unbeatable Squirrel Girl", activa=True)
+    assert "Fog" not in {w.carta_nombre for w in listar_wishlist(session, solo_activas=True)}
+    agregar_a_wishlist(session, "Fog", activa=True)
 
     assert "Fog" in obtener_wishlist_activa(session)
 

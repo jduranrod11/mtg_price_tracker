@@ -79,9 +79,11 @@ también las necesitaba. El modelo separa tres cosas:
   2026-12-07): volver a importar un mazo que las trae las **reactiva solas** (`reactivadas` en
   el resultado, visible solo para el administrador). Antes quedaban apagadas en silencio, y con
   los amigos borrando sus mazos eso dejaba sin buscar el mazo que Mari reimportara. Lo apagado
-  a mano (interruptor de *Ajustes*, `desactivar_carta`) no se marca y no lo enciende un mazo;
-  cualquier interruptor a mano limpia la marca. Una carta que ya estaba apagada a mano no se
-  marca al borrar.
+  a mano (interruptor de *Ajustes*, `desactivar_carta`) no se marca; cualquier interruptor a mano
+  limpia la marca. Una carta que ya estaba apagada a mano no se marca al borrar. **Desde el
+  2026-12-07 casi no cambia nada**: una carta de mazo se busca esté como esté `activa` (queda
+  latente y vuelve a contar solo si la carta se queda sin mazos), así que reactivarla solo deja
+  la wishlist como estaba antes de borrar.
 * `activa` quedó como "seguir la carta", y **desde el 2026-12-07 solo para las cartas sin mazo
   (sueltas y tokens)**. Decisión del usuario con la app abierta a amigos: «mis decisiones en
   ajustes no debieran afectar la experiencia de los usuarios». Medido ese día: 35 cartas de los
@@ -228,7 +230,7 @@ completo* de Administración deja elegir. Desde la F3 (`coleccion-mazos.md`) se 
 el mazo entero, con básicas, cantidades e impresión, en `dim_mazo_entrada`. Reglas que conviene no deshacer:
 * **Una carta que ya estaba queda también en este mazo** (2026-11-08; antes se dejaba con el
   suyo para no "robársela", y se perdía que el mazo nuevo la necesitaba). No se toca su
-  `activa`: si está apagada para todos, el resultado lo dice. Se elige el **dueño** del mazo, y
+  `activa`, que no decide por los mazos (2026-12-07). Se elige el **dueño** del mazo, y
   el resultado avisa las cartas que **también le faltan a otra persona**.
 * **Volver a importar sincroniza**: el mazo se reconoce por su URL (o por su nombre, si no
   tiene; así los mazos de antes de la migración se vinculan al importarlos una vez). Lo nuevo

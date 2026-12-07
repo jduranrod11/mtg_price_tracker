@@ -18,8 +18,10 @@ Revises: f2a7c4d81b36
 Create Date: 2026-12-07 19:30:00.000000
 
 """
+from datetime import datetime, timezone
 from typing import Sequence, Union
 
+import sqlalchemy as sa
 from alembic import op
 
 
@@ -35,9 +37,11 @@ DUENO = "Pepe"
 
 def upgrade() -> None:
     """Upgrade schema."""
-    op.execute(f"""
+    # El mismo formato con que SQLAlchemy guarda un DateTime en SQLite (como `b7e4c2d9f150`).
+    ahora = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
+    op.execute(sa.text(f"""
         INSERT INTO dim_coleccion (dueno, carta_nombre, desde_utc)
-        SELECT '{DUENO}', w.carta_nombre, strftime('%Y-%m-%d %H:%M:%S', 'now')
+        SELECT '{DUENO}', w.carta_nombre, :ahora
         FROM dim_wishlist w
         WHERE w.activa = 0
           AND EXISTS (SELECT 1 FROM dim_mazo_carta mc JOIN dim_mazo m ON m.id = mc.mazo_id
@@ -47,7 +51,7 @@ def upgrade() -> None:
           AND NOT EXISTS (SELECT 1 FROM dim_copia k
                           WHERE k.dueno = '{DUENO}' AND k.carta_nombre = w.carta_nombre
                             AND k.proxy = 0 AND k.cantidad > 0)
-    """)
+    """).bindparams(ahora=ahora))
 
 
 def downgrade() -> None:

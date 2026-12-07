@@ -132,7 +132,7 @@ def test_un_amigo_importa_su_mazo_a_su_nombre_y_ve_su_carrito(app) -> None:
     # Sin datos de la wishlist común: Pepe también pide Defile y Sol Ring, y eso no se le cuenta a Mari.
     resultado = importado.json()
     assert sorted(resultado["agregadas"]) == ["Defile", "Sol Ring"]
-    assert resultado["compartidas"] == [] and resultado["ya_estaban"] == [] and resultado["apagadas"] == []
+    assert resultado["compartidas"] == [] and resultado["ya_estaban"] == []
     mazos = mari.get("/api/mazos").json()["mazos"]
     assert [(m["nombre"], m["dueno"]) for m in mazos] == [("Mazo de Mari", "Mari")]   # pidió "Pepe": queda suyo
     carrito = mari.get("/api/carrito").json()
@@ -180,7 +180,7 @@ def test_un_amigo_que_actualiza_su_mazo_ve_solo_lo_nuevo_en_su_mazo(app, monkeyp
     assert reimportado.status_code == 200, reimportado.text
     r = reimportado.json()
     assert r["agregadas"] == ["Swords to Plowshares"] and r["salieron"] == ["Defile"]
-    assert r["ya_estaban"] == [] and r["compartidas"] == [] and r["apagadas"] == []
+    assert r["ya_estaban"] == [] and r["compartidas"] == []
     # El administrador sigue viendo la wishlist común.
     pepe = _entrar(app, "pepe")
     r_pepe = pepe.post(f"/api/mazos/{mazo_id}/reimportar").json()
@@ -597,18 +597,27 @@ def test_borrar_un_mazo_y_volver_a_importarlo_reactiva_sus_cartas(app, base) -> 
     assert "Sol Ring" in {c["carta"] for c in _entrar(app, "pepe").get("/api/carrito").json()["cartas"]}
     _mazo_de_mari(app, extra="Brainstorm")
     assert _wishlist(Sesion, "Brainstorm") == (True, False)
+    from src.db.wishlist import obtener_wishlist_activa
+    with Sesion() as sesion:
+        assert "Brainstorm" in obtener_wishlist_activa(sesion)
 
 
-def test_lo_apagado_a_mano_no_lo_reactiva_un_mazo(app, base) -> None:  # noqa: F811
-    from src.db.wishlist import desactivar_carta
+def test_lo_apagado_a_mano_igual_se_busca_si_un_mazo_lo_pide(app, base) -> None:  # noqa: F811
+    """Decisión del usuario (2026-12-07): el interruptor no decide por los mazos de nadie. Si el
+    administrador apagó una carta suelta y después Mari la trae en su mazo, se busca para ella;
+    el interruptor queda como estaba (vuelve a contar solo si la carta se queda sin mazos)."""
+    from src.db.wishlist import desactivar_carta, obtener_wishlist_activa
     _, Sesion, _ = base
     mari, id_mari = _mazo_de_mari(app, extra="Brainstorm")
     mari.delete(f"/api/mazos/{id_mari}")
     with Sesion() as sesion:
-        desactivar_carta(sesion, "Brainstorm")   # alguien la apaga a mano: manda su decisión
+        desactivar_carta(sesion, "Brainstorm")
+        assert "Brainstorm" not in obtener_wishlist_activa(sesion)
     assert _wishlist(Sesion, "Brainstorm") == (False, False)
     _mazo_de_mari(app, extra="Brainstorm")
     assert _wishlist(Sesion, "Brainstorm") == (False, False)
+    with Sesion() as sesion:
+        assert "Brainstorm" in obtener_wishlist_activa(sesion)
 
 
 def test_un_amigo_no_borra_un_mazo_que_no_existe(app, base) -> None:  # noqa: F811

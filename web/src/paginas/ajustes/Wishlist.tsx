@@ -1,8 +1,9 @@
 // La wishlist: lo que el pipeline sale a buscar. Una carta puede estar en varios
 // mazos, de varias personas (2026-11-08), y se busca mientras a alguien le
 // falte. "Ya la tengo" es de cada persona: marcar tu copia no apaga la que
-// necesita el mazo de un amigo. El interruptor de la carta es "no seguirla",
-// para todos. Nada se borra: el historial de precios queda.
+// necesita el mazo de un amigo. El interruptor es "no seguirla" y existe solo para
+// las cartas sueltas y los tokens (2026-12-07): no decide por los mazos de nadie.
+// Nada se borra: el historial de precios queda.
 
 import { Check, Download, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
@@ -31,7 +32,7 @@ interface FilaWishlist {
   // Quiénes ya la tienen.
   la_tienen: string[]
   generado_por: string
-  // Seguirla o no, para todos.
+  // Seguirla o no: solo cuenta para las cartas sin mazo.
   activa: boolean
   // Si de verdad se busca: activa y pendiente para alguien (o sin mazos).
   buscada: boolean
@@ -67,7 +68,6 @@ interface ResultadoImportacion {
   omitidas: string[]
   salieron: string[]
   volvieron: string[]
-  apagadas: string[]
   reactivadas?: string[]
   compartidas: string[]
 }
@@ -289,11 +289,6 @@ export function ImportarMazo({ abierto, alCerrar, duenos, duenoFijo }: {
                 Vuelven a buscarse (las había apagado un mazo borrado): {r.reactivadas?.join(' · ')}
               </p>
             )}
-            {!duenoFijo && r && r.apagadas.length > 0 && (
-              <p className="text-xs text-suave">
-                Apagadas para todos (no se buscan aunque este mazo las pida): {r.apagadas.join(' · ')}
-              </p>
-            )}
           </div>
         )}
       </div>
@@ -481,7 +476,7 @@ export function Wishlist() {
   return (
     <Bloque
       titulo="Wishlist"
-      descripcion="Lo que el pipeline sale a buscar. Una carta puede estar en mazos de varias personas y se busca mientras a alguien le falte: marca «la tiene» a quien ya la compró y deja de pedirse por sus mazos, pero no por los de los demás. El interruptor de la carta la deja de seguir para todos; su historial de precios queda. Apagar un mazo saca todas sus cartas de una vez."
+      descripcion="Lo que el pipeline sale a buscar. Una carta puede estar en mazos de varias personas y se busca mientras a alguien le falte: marca «la tiene» a quien ya la compró y deja de pedirse por sus mazos, pero no por los de los demás. El interruptor existe solo para las cartas sueltas y los tokens: una carta de mazo se busca por sus mazos. Nada se borra: su historial de precios queda. Apagar un mazo saca todas sus cartas de una vez."
       accion={<Boton icono={<Download className="size-4" />} onClick={() => setImportando(true)}>Importar un mazo</Boton>}
     >
       {data && <Alta mazos={data.mazos} duenos={data.duenos} />}

@@ -267,15 +267,15 @@ def es_de_administrador(metodo: str, ruta: str) -> bool:
 def recortar_importacion(usuario: Usuario, datos: dict) -> dict:
     """El resultado de importar un mazo tal como lo ve un amigo: solo su mazo.
 
-    La wishlist es común: qué cartas ya estaban en ella, quién más las pide o cuáles están
-    apagadas para todos no le sirve a un amigo y deja entrever los mazos de los demás
+    La wishlist es común: qué cartas ya estaban en ella o quién más las pide no le sirve a un
+    amigo y deja entrever los mazos de los demás
     (`cuentas.md`). Para él, "agregadas" son las cartas nuevas en su mazo.
     """
     if usuario.admin:
         return datos
     datos = dict(datos)
     datos["agregadas"] = sorted(datos.get("nuevas_en_mazo", []))
-    datos["ya_estaban"], datos["compartidas"], datos["apagadas"] = [], [], []
+    datos["ya_estaban"], datos["compartidas"] = [], []
     datos["reactivadas"] = []
     return datos
 

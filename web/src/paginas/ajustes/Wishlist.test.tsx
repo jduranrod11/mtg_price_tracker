@@ -117,4 +117,17 @@ describe('Wishlist con mazos de varias personas', () => {
 
     expect(await screen.findByText('compartida')).toBeInTheDocument()
   })
+
+  it('una carta de mazo no tiene interruptor y una suelta sí (2026-12-07)', async () => {
+    const conSuelta = structuredClone(datos) as typeof datos & { cartas: Array<Record<string, unknown>> }
+    conSuelta.cartas.push({
+      id: 8, carta_nombre: 'Brainstorm', tipo: 'carta', mazo: '', generado_por: '', activa: true,
+      buscada: true, ficha: null, la_tienen: [], mazos: [],
+    })
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(conSuelta), { status: 200 }))))
+    renderizar(<Wishlist />)
+
+    expect(await screen.findByText('por sus mazos')).toBeInTheDocument()
+    expect(screen.getAllByRole('switch', { name: 'Dejar de seguir' })).toHaveLength(1)
+  })
 })

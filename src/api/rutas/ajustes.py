@@ -122,8 +122,8 @@ def _fila_wishlist(
         # Quiénes ya la tienen (el "ya la compré" de cada persona).
         "la_tienen": sorted((coleccion or {}).get(w.carta_nombre, set())),
         "generado_por": w.generado_por or "", "activa": bool(w.activa), "ficha": w.ficha,
-        # `activa` es el interruptor de la carta para todos; aunque esté
-        # encendida puede no buscarse (comprada por todos, mazos apagados).
+        # `activa` es el interruptor de las cartas sueltas y los tokens (2026-12-07): una de
+        # mazo se busca mientras a alguien le falte, esté como esté (`se_busca`).
         "buscada": se_busca(w, suyas),
     }
 

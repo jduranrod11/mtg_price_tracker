@@ -80,8 +80,9 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
     tiene **solo** por una marca a mano (`marcada`, `marcas_de`: sin una copia que cuente); la que
     tiene por una copia se quita desde la colección. Antes un amigo solo podía armar el mazo entero, importar ManaBox o cargar cada
     carta como suelta (lo hizo evidente borrar las 35 marcas viejas de Adriano).
-  Lo demás de *Ajustes* sigue siendo del administrador porque afecta a todos: el interruptor de una
-  carta, cambiar el dueño de un mazo, rechazos, tiendas, entrega, vendedores y tasa.
+  Lo demás de *Ajustes* sigue siendo del administrador porque afecta a todos: el interruptor de las
+  cartas sueltas y los tokens (las de mazo no tienen, 2026-12-07), cambiar el dueño de un mazo,
+  qué tiendas se recorren, sus costos, vendedores y tasa.
 
 * **«Ver como»** (2026-12-07, pedido del usuario: «ver exactamente lo que ve Mari, Adriano, o bien
   Pepe pero no como admin»). Se eligió esto y no un segundo Gmail para Pepe o un interruptor

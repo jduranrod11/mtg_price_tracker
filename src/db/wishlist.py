@@ -284,10 +284,11 @@ def agregar_a_wishlist(
 
 
 def desactivar_carta(session: Session, carta_nombre: str) -> bool:
-    """Deja de seguir la carta para todos, sin borrar su historial.
+    """Deja de seguir una carta suelta (o un token), sin borrar su historial.
 
-    Para una carta de mazo, "ya la compré" es `marcar_en_coleccion`: apagarla
-    acá la saca también del mazo de cualquier otra persona.
+    Desde el 2026-12-07 no decide por los mazos: una carta de mazo se busca mientras a alguien
+    le falte (`se_busca`), y el interruptor vuelve a contar solo si se queda sin mazos. "Ya la
+    compré" de una carta de mazo es `marcar_en_coleccion`, de cada persona.
 
     Devuelve False si la carta no estaba en la wishlist.
     """

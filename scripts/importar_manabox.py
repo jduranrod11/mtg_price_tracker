@@ -77,7 +77,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         apagadas = sorted(set(resultado.ya_no_le_faltan) - set(resultado.dejan_de_buscarse)
                           - set(resultado.siguen_buscandose))
         if apagadas:
-            print(f"  Ya no se buscaban: estaban apagadas a mano en la wishlist ({len(apagadas)})")
+            print(f"  Ya no se buscaban: sus mazos están en pausa ({len(apagadas)})")
         if not args.guardar:
             print("Nada se guardó. Para importar, repetir con --guardar.")
         return 0
