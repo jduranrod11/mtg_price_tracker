@@ -466,16 +466,17 @@ const CLAVES_DE_MAZOS = ['mazos', 'mazo', 'coleccion', 'carrito', 'optimizador',
 interface OpcionesInvalidar {
   /** No refrescar el análisis del mazo (curva, roles, bracket): no depende de quién tiene qué. */
   sinAnalisis?: boolean
-  /** Un mazo que ya no existe: se saca del caché en vez de refrescarlo (que daría 404). */
+  /** Un mazo que ya no existe: no se refresca (daría 404). Tampoco se saca del caché: su página
+   *  sigue montada hasta que navega a la lista, y sacarlo la haría pedirlo de nuevo. */
   borrado?: number
 }
 
 function invalidarMazos(cliente: ReturnType<typeof useQueryClient>, opciones: OpcionesInvalidar = {}) {
-  if (opciones.borrado !== undefined) cliente.removeQueries({ queryKey: ['mazo', opciones.borrado] })
   for (const clave of CLAVES_DE_MAZOS) {
     cliente.invalidateQueries({
       queryKey: [clave],
-      predicate: clave === 'mazo' && opciones.sinAnalisis ? (q) => q.queryKey[2] !== 'analisis' : undefined,
+      predicate: clave !== 'mazo' ? undefined : (q) =>
+        !(opciones.sinAnalisis && q.queryKey[2] === 'analisis') && q.queryKey[1] !== opciones.borrado,
     })
   }
 }

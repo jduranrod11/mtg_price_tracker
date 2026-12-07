@@ -138,7 +138,7 @@ El administrador también agrega personas con correo desde el menú «quién soy
 ## Medido (2026-12-06)
 
 1650 pytest (19 de cuentas) y 98 de Vitest; con «Ver como» (2026-12-07), 1670 y 101; con lo
-del propio mazo en *Mazos* (2026-12-07), 1677 (35 de cuentas) y 105. Probado en el navegador con un `auth.env` de prueba
+del propio mazo en *Mazos* (2026-12-07), 1698 (36 de cuentas) y 105. Probado en el navegador con un `auth.env` de prueba
 sobre una copia de la base: 401 sin sesión, pantalla de entrada en oscuro y a 390 px, vista de
 una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 

@@ -647,3 +647,24 @@ def test_deshacer_solo_se_ofrece_si_la_marca_es_lo_unico(app, base) -> None:  # 
         agregar_copia(sesion, "Mari", copia)
     fila = {e["carta_nombre"]: e for e in mari.get(f"/api/mazos/{id_mari}").json()["entradas"]}["Sol Ring"]
     assert fila["la_tiene"] and not fila["marcada"]
+
+
+def test_el_interruptor_a_mano_limpia_la_marca_y_otro_mazo_tambien_reactiva(app, base) -> None:  # noqa: F811
+    """Lo que promete `catalogo.md`: cualquier interruptor a mano limpia `apagada_por_mazo`, y la
+    reactivación no es solo del mismo mazo: cualquier mazo que traiga la carta la enciende."""
+    from src.db.wishlist import aplicar_cambios_activa
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app, extra="Brainstorm")
+    mari.delete(f"/api/mazos/{id_mari}")
+    assert _wishlist(Sesion, "Brainstorm") == (False, True)
+    with Sesion() as sesion:
+        aplicar_cambios_activa(sesion, {0: {"activa": True}}, [{"carta_nombre": "Brainstorm"}])
+    assert _wishlist(Sesion, "Brainstorm") == (True, False)
+
+    mari, id_mari = _mazo_de_mari(app, extra="Brainstorm")
+    mari.delete(f"/api/mazos/{id_mari}")
+    adriano = _entrar(app, "adriano")
+    cargado = adriano.post("/api/ajustes/mazos", json={"texto": "1 Brainstorm", "nombre": "Mazo de Adriano"})
+    adriano.post(f"/api/ajustes/mazos/{cargado.json()['id']}/importar",
+                 json={"secciones": ["mainboard"], "nombre_mazo": "Mazo de Adriano"})
+    assert _wishlist(Sesion, "Brainstorm") == (True, False)
