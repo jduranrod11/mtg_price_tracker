@@ -201,9 +201,9 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
                     <td className="py-2 pr-2 text-right">
                       {o.evaluacion && o.dolar_efectivo !== null
                         ? <Insignia tono={TONO_EVALUACION[o.evaluacion]} className="cifra">{entero(o.dolar_efectivo)}</Insignia>
-                        : <span className="text-tenue" title={o.comparabilidad ?? undefined}>—</span>}
-                      {o.dolar_efectivo === null && o.comparabilidad?.endsWith('sin precio en Card Kingdom') && (
-                        <p className="text-xs text-tenue">sin referencia de su marco</p>
+                        : <span className="text-tenue">—</span>}
+                      {o.dolar_efectivo !== null && o.comparabilidad?.includes('sin marco equivalente') && (
+                        <p className="text-xs text-tenue" title="Card Kingdom no tiene ese marco: se mide contra la más barata">aprox., otro marco</p>
                       )}
                     </td>
                     <td className="py-2 pr-2"><Insignia tono={SITUACION[o.situacion].tono}>{SITUACION[o.situacion].texto}</Insignia></td>
@@ -241,7 +241,7 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
           </ul>
           <p className="mt-2 text-xs text-tenue">
             La más barata por acabado y estado: es contra la que se mide el Dólar Efectivo. Una oferta Showcase,
-            Borderless, Extended Art o Retro se mide contra la de su mismo marco.
+            Borderless, Extended Art o Retro se mide contra la de su mismo marco, si Card Kingdom la tiene.
           </p>
         </Tarjeta>
       )}

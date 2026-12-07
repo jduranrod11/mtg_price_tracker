@@ -30,6 +30,7 @@ from src.analytics.dolar_efectivo import (  # noqa: E402
     MOTIVO_IMPRESION,
     TOLERANCIA_PREFERENCIA,
 )
+from src.utils.parsers import marco_de  # noqa: E402
 from src.busqueda import (  # noqa: E402
     MOTIVO_SIN_NUMERO,
     CartaNoEncontrada,
@@ -111,21 +112,22 @@ def imprimir(resultado: ResultadoBusqueda, todas: bool) -> None:
     es_ck = df["Tienda"].str.contains("cardkingdom", case=False)
     elegible = df["Elegible"].astype(bool)
 
-    # La más barata por acabado y estado: es contra la que mide el benchmark
-    # (`_emparejar_benchmark`), y listar las 30 impresiones de CK es ruido.
+    # La más barata por acabado, estado y marco: es contra la que mide el benchmark
+    # (`_emparejar_benchmark`, una Showcase contra la Showcase), y listar las 30 impresiones de CK es ruido.
     ck = (
-        df[es_ck & elegible].sort_values("Precio_CLP")
-        .drop_duplicates(["Acabado", "Estado"]).sort_values(["Acabado", "Estado"])
+        df[es_ck & elegible].assign(Marco=lambda d: d["Variantes"].map(marco_de) if "Variantes" in d else "")
+        .sort_values("Precio_CLP")
+        .drop_duplicates(["Acabado", "Estado", "Marco"]).sort_values(["Marco", "Acabado", "Estado"])
     )
-    print("\nReferencia Card Kingdom (benchmark, la más barata por acabado y estado):")
+    print("\nReferencia Card Kingdom (benchmark, la más barata por acabado, estado y marco):")
     if ck.empty:
         print("  sin precio para esta impresión.")
     else:
         print(_tabla(
-            [[o["Acabado"], o["Estado"], f"US${o['Precio_CLP'] / resultado.tasa_usd_clp:,.2f}",
+            [[o["Marco"] or "—", o["Acabado"], o["Estado"], f"US${o['Precio_CLP'] / resultado.tasa_usd_clp:,.2f}",
               _pesos(o["Precio_CLP"]), "—" if pd.isna(o["Stock"]) else int(o["Stock"])]
              for _, o in ck.iterrows()],
-            ["Acabado", "Estado", "USD", "CLP", "Stock"],
+            ["Marco", "Acabado", "Estado", "USD", "CLP", "Stock"],
         ))
 
     locales = df[~es_ck]

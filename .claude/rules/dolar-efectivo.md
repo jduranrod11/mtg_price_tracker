@@ -190,10 +190,25 @@ paths:
    * Una oferta **con marco** se mide contra Card Kingdom **del mismo marco**, en las dos
      pasadas (equivalente y respaldo). **Sin marco declarado, como siempre**: muchas tiendas no
      lo publican, y "no lo dice" no es "es la normal".
-   * **Un marco que Card Kingdom no tiene deja la oferta sin referencia, con el motivo**
-     (`Comparabilidad` = "Borderless sin precio en Card Kingdom"): medirla contra otro marco es
-     medir otra carta. No se borra (Regla #4); *Buscar carta* y el detalle lo dicen.
-   * La *Referencia Card Kingdom* de *Buscar carta* lista también el marco.
+   * **Si Card Kingdom no tiene ese marco, se mide como siempre y se declara** (`Comparabilidad`
+     "sin marco equivalente", como el idioma). La primera versión la dejaba sin referencia y
+     `revisor-reglas` midió el daño: Card Kingdom muchas veces **sí tiene la carta pero no
+     escribe el marco** (toda la edición lo tiene, o lo llama distinto: Secret Lair, BRC, los
+     sets de marco antiguo que las tiendas llaman "Retro", la Showcase de ONE que CK llama
+     "Ichor"). 170 ofertas de 80 cartas perdían la referencia y 5 ganadoras salían del ranking
+     (Mox Diamond de Stronghold "Retro" en magic4ever, Dimir Signet BRC, Comeuppance...).
+   * **La historia no salta**: las corridas viejas de CK no traen marco, así que sus ofertas con
+     marco caen a la comparación de siempre (declarada). Lo que cambia, desde la próxima corrida,
+     son las que ahora tienen con qué medirse exacto: en el snapshot de ese día, 6 ganadoras
+     mejoran (Undercity Sewers 921 → 552 y Foundry Inspector 886 → 707 pasan a Conveniente,
+     Tergrid 834 → 744). El snapshot de CK sube ~1,2% (~106 filas): `OfertaMasBarata` ya
+     separaba por `Variantes`, y sin eso la Japan Showcase colapsaba con la Extended Art.
+   * **Sin marco declarado se mide contra cualquier marco**, el mínimo de siempre, aunque sea
+     una fila con marco más barata que la normal (medido: 36 de 1.256 llaves de CK; 4 ganadoras
+     ese día, entre ellas Cryptolith Rite y Esper Sentinel). Asimetría a sabiendas: "no lo dice"
+     no es "es la normal".
+   * La *Referencia Card Kingdom* de *Buscar carta*, del bot y de `buscar_carta.py` lista
+     también el marco.
 
    **La serie histórica no agrega un criterio de decisión: los umbrales son estáticos por
    definición.** `src/analytics/historico.py` responde "¿y comparado con lo que ha costado?",
@@ -235,6 +250,12 @@ paths:
      el otro.
 
 ## Deuda conocida (actualizar al resolverla)
+
+* **Lo que las tiendas llaman marco y cómo lo nombra Card Kingdom no siempre calzan** (benchmark
+  por marco, 2026-12-07): CK no escribe "Retro" en los sets de marco antiguo ni en BRC, llama
+  "Ichor" a la Showcase de ONE, y "Anime" e "Invisible Ink Dossier" no se leen como marco. Esas
+  ofertas se miden como siempre, declaradas ("sin marco equivalente"). Una tabla de alias por
+  edición lo cerraría.
 
 * **"En su mínimo de 30 días" tiene dos umbrales**: el front usa 0,5% (`enSuMinimo` en
   `TablaCarrito.tsx`: la insignia "mínimo" y el foil de Comprar) y las alertas 2%

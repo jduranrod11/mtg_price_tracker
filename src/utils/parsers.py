@@ -71,7 +71,8 @@ def parsear_atributos_carta(titulo_tienda: str) -> dict:
     if "SHOWCASE" in titulo_upper: variantes.append("Showcase")
     if "TIMESHIFTED" in titulo_upper: variantes.append("Timeshifted")
     if "PROMO" in titulo_upper: variantes.append("Promo")
-    if "RETRO" in titulo_upper: variantes.append("Retro")
+    # Palabra entera: «Retrofitter Foundry» o «Retromancer» no son el marco retro (revisor-reglas, 2026-12-07).
+    if re.search(r'\bRETRO\b', titulo_upper): variantes.append("Retro")
     if "BORDERLESS" in titulo_upper: variantes.append("Borderless")
     if "EXTENDED ART" in titulo_upper: variantes.append("Extended Art")
     

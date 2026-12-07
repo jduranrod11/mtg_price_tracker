@@ -61,6 +61,7 @@ from src.analytics.historico import UMBRAL_MOVIMIENTO
 from src.busqueda import MOTIVO_SIN_NUMERO, ResultadoBusqueda
 from src.db.ejecuciones import SELECCION as MODO_ACOTADO
 from src.utils.logger import get_logger
+from src.utils.parsers import marco_de
 
 logger = get_logger(__name__)
 
@@ -676,11 +677,12 @@ def separar_ofertas(resultado: ResultadoBusqueda) -> Dict[str, pd.DataFrame]:
         "candidatas": locales[elegible[~es_ck]].sort_values("Precio_Total_CLP"),
         "dudosas": locales[locales["Motivo_Descarte"] == MOTIVO_SIN_NUMERO].sort_values("Precio_CLP"),
         "otras": locales[~elegible[~es_ck] & (locales["Motivo_Descarte"] != MOTIVO_SIN_NUMERO)],
-        # La más barata por acabado y estado (contra esa mide el benchmark),
-        # primero la normal y la NM.
+        # La más barata por acabado, estado y marco (contra esa mide el benchmark: una Showcase
+        # contra la Showcase, Reglas #4), primero la normal y la NM.
         "ck": (
-            df[es_ck & elegible].sort_values("Precio_CLP")
-            .drop_duplicates(["Acabado", "Estado"])
+            df[es_ck & elegible].assign(Marco=lambda d: d["Variantes"].map(marco_de) if "Variantes" in d else "")
+            .sort_values("Precio_CLP")
+            .drop_duplicates(["Acabado", "Estado", "Marco"])
             .sort_values(["Acabado", "Estado"], key=lambda c: c.map(_ORDEN_REFERENCIA).fillna(9))
         ),
     }
@@ -696,7 +698,8 @@ def con_decimales(valor: float) -> str:
 
 def referencias_ck(resultado: ResultadoBusqueda, ck: pd.DataFrame) -> str:
     return " · ".join(
-        f"{'Foil ' if o['Acabado'] == 'Foil' else ''}{o['Estado']} US${con_decimales(o['Precio_CLP'] / resultado.tasa_usd_clp)}"
+        f"{o['Marco'] + ' ' if o.get('Marco') else ''}{'Foil ' if o['Acabado'] == 'Foil' else ''}{o['Estado']} "
+        f"US${con_decimales(o['Precio_CLP'] / resultado.tasa_usd_clp)}"
         for _, o in ck.iterrows()
     )
 

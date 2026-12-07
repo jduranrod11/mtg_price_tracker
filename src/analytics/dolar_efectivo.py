@@ -19,10 +19,9 @@ from sqlalchemy.orm import Session
 from src.db.entregas import entregas_por_tienda, es_del_administrador
 from src.db.exclusiones import clave_oferta, claves_excluidas
 from src.db.impresiones import alias_locales_por_token, alias_por_token
-from src.utils.parsers import marco_de
 from src.db.models import Tienda
 from src.db.wishlist import SEPARADOR_MAZOS
-from src.utils.parsers import normalizar_edicion
+from src.utils.parsers import marco_de, normalizar_edicion
 
 # Umbrales de evaluación del Dólar Efectivo (CLAUDE.md #4): fuente única para
 # dashboard y reportes. La tasa CLP/USD contra la que se compara NO vive acá:
@@ -883,13 +882,10 @@ def _comparabilidad(df: pd.DataFrame, uso_respaldo: pd.Series) -> pd.Series:
     """
     salvedades = []
     sin_marco = df['_sin_marco'] if '_sin_marco' in df else pd.Series(False, index=df.index)
-    for distinto_idioma, respaldo, falta_marco, marco in zip(
-            df['Idioma'] != IDIOMA_BENCHMARK, uso_respaldo, sin_marco, df.get('_marco', pd.Series("", index=df.index))):
-        if falta_marco:
-            # Sin referencia a propósito: medirla contra otro marco es medir otra carta (Reglas #4).
-            salvedades.append(f"{marco} sin precio en Card Kingdom")
-            continue
+    for distinto_idioma, respaldo, falta_marco in zip(df['Idioma'] != IDIOMA_BENCHMARK, uso_respaldo, sin_marco):
         notas = []
+        if falta_marco:
+            notas.append("sin marco equivalente")
         if respaldo:
             notas.append("sin impresión equivalente")
         if distinto_idioma:
@@ -1055,10 +1051,16 @@ def _emparejar_benchmark(df_local_min: pd.DataFrame, df_ck: pd.DataFrame) -> pd.
     que declara Showcase, Borderless, Extended Art o Retro se mide contra Card
     Kingdom **del mismo marco**, en las dos pasadas. Antes una Icetill Explorer
     Showcase foil se medía contra la normal foil (US$34,99 contra US$149,99 de su
-    marco) y parecía un sobreprecio de cuatro veces. Si Card Kingdom no tiene
-    ese marco, la oferta queda **sin referencia, con el motivo**: medirla contra
-    otro marco es medir otra carta. Sin marco declarado (muchas tiendas no lo
-    publican), como siempre: contra cualquiera.
+    marco) y parecía un sobreprecio de cuatro veces. Sin marco declarado (muchas
+    tiendas no lo publican), como siempre: contra cualquiera.
+
+    **Si Card Kingdom no tiene ese marco, se mide como siempre y se declara**
+    ("sin marco equivalente"). La primera versión la dejaba sin referencia, y
+    `revisor-reglas` midió que Card Kingdom muchas veces sí tiene la carta pero
+    no escribe el marco (toda la edición lo tiene, o lo llama de otra forma):
+    170 ofertas de 80 cartas perdían la referencia y 5 ganadoras salían del
+    ranking, entre ellas una Mox Diamond de Stronghold "Retro" que CK publica
+    como Stronghold a secas. Perder la referencia es peor (como con el idioma).
     """
     columnas_llave = ['Carta', 'Acabado', 'Estado']
 
@@ -1097,13 +1099,13 @@ def _emparejar_benchmark(df_local_min: pd.DataFrame, df_ck: pd.DataFrame) -> pd.
     df_benchmark = df_benchmark.merge(equivalente_marco, on=columnas_llave + ['_marco'], how='left')
     df_benchmark = df_benchmark.merge(respaldo_marco, on=['Carta', '_marco'], how='left')
 
-    con_marco = df_benchmark['_marco'] != ""
+    # Con marco y Card Kingdom con ese marco: contra él. Si no lo tiene, como siempre, declarado.
+    con_marco = (df_benchmark['_marco'] != "") & df_benchmark['_ck_marco_respaldo'].notna()
+    df_benchmark['_sin_marco'] = (df_benchmark['_marco'] != "") & ~con_marco & df_benchmark['_ck_respaldo'].notna()
     exacto = df_benchmark['Precio_CK_CLP'].where(~con_marco, df_benchmark['_ck_marco'])
     aproximado = df_benchmark['_ck_respaldo'].where(~con_marco, df_benchmark['_ck_marco_respaldo'])
     uso_respaldo = exacto.isna() & aproximado.notna()
     df_benchmark['Precio_CK_CLP'] = exacto.fillna(aproximado)
-    # Card Kingdom tiene la carta pero no en ese marco: sin referencia, con su motivo.
-    df_benchmark['_sin_marco'] = con_marco & df_benchmark['Precio_CK_CLP'].isna() & df_benchmark['_ck_respaldo'].notna()
     df_benchmark['Comparabilidad'] = _comparabilidad(df_benchmark, uso_respaldo)
 
     return df_benchmark.drop(columns=['_ck_respaldo', '_ck_marco', '_ck_marco_respaldo', '_marco', '_sin_marco'])

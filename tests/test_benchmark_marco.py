@@ -63,10 +63,27 @@ def test_sin_marco_declarado_se_mide_como_siempre() -> None:
     assert _medir(_fila("paytowin.cl", 40_000, "Normal"))["CK_USD"] == 34.99
 
 
-def test_un_marco_que_card_kingdom_no_tiene_queda_sin_referencia_con_su_motivo() -> None:
+def test_un_marco_que_card_kingdom_no_tiene_se_mide_como_siempre_y_lo_declara() -> None:
+    """La primera versión la dejaba sin referencia: `revisor-reglas` midió 5 ganadoras que salían del
+    ranking porque Card Kingdom tiene la carta pero no escribe el marco."""
     medida = _medir(_fila("paytowin.cl", 60_000, "Borderless"))
-    assert pd.isna(medida["Precio_CK_CLP"]) and pd.isna(medida["Dolar_Efectivo"])
-    assert medida["Comparabilidad"] == "Borderless sin precio en Card Kingdom"
+    assert medida["CK_USD"] == 34.99 and medida["Comparabilidad"] == "sin marco equivalente"
+
+
+def test_mox_diamond_retro_de_stronghold_no_pierde_su_referencia() -> None:
+    # magic4ever la publica "Retro" (es el marco antiguo de Stronghold); Card Kingdom, Stronghold a secas.
+    ck = {"Carta": "Mox Diamond", "Mazo": "Mazo", "Tienda": "cardkingdom.com", "Edicion": "Stronghold",
+          "Acabado": "Normal", "Idioma": "EN", "Estado": "NM", "Variantes": "Normal", "Precio_CLP": 1_599_990.0,
+          "Comision_Pct": 0.0, "Costo_Entrega": 0.0, "Entrega_Gratis_Desde": None}
+    local = {**ck, "Tienda": "magic4ever.cl", "Edicion": "STH", "Variantes": "Retro", "Precio_CLP": 1_253_000.0}
+    medida = calcular_benchmark_dolar_efectivo(pd.DataFrame([local, ck]), tasa_ref=TASA).iloc[0]
+    assert medida["CK_USD"] == 1599.99 and medida["Comparabilidad"] == "sin marco equivalente"
+
+
+def test_el_marco_compuesto_y_retro_como_palabra() -> None:
+    assert marco_de("Promo, Borderless, Showcase") == "Borderless + Showcase"
+    assert parsear_atributos_carta("Retrofitter Foundry [Mirrodin Besieged] - EN NM")["variantes"] == "Normal"
+    assert parsear_atributos_carta("Damn [Modern Horizons 2] - EN NM Foil Retro")["variantes"] == "Retro"
 
 
 def test_el_marco_tambien_manda_en_el_respaldo() -> None:

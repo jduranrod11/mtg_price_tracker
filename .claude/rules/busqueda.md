@@ -115,6 +115,15 @@ aunque la misma carta se hubiera buscado un minuto antes. Ahora (`extraer_con_ca
   esperando (503). El administrador no tiene tope.
 * No toca la corrida diaria: la búsqueda sigue conviviendo con ella como antes.
 
+## El marco de cada oferta (2026-12-07)
+
+Con el benchmark por marco (Reglas #4, `dolar-efectivo.md`), cada oferta trae `marco` (Showcase,
+Borderless, Extended Art, Retro o "") y `comparabilidad`; la tabla muestra el marco junto a la
+impresión y "aprox., otro marco" cuando Card Kingdom no lo tiene. La *Referencia Card Kingdom*
+agrupa por acabado, estado **y marco**: es contra lo que se mide. Lo mismo el bot
+(`imagenes_telegram.py`) y `scripts/buscar_carta.py`. Lo destapó un amigo con una Icetill
+Explorer Showcase foil medida contra la normal.
+
 ## Deuda conocida (actualizar al resolverla)
 
 * **El historial no guarda de dónde salieron los precios.** `fact_busqueda` no tiene

@@ -271,6 +271,6 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
 | `src/extractors/base.py` | Clase base: red, reintentos, normalización y filtro de nombres |
 | `src/extractors/*.py` | Un extractor por tecnología de tienda + `factory.py` |
 | `src/extractors/plataforma.py` | `RitmoDePlataforma`: intervalo y pausa compartidos por las tiendas de una plataforma (Jumpseller, Shopify) |
-| `src/utils/parsers.py` | Extracción de edición/idioma/acabado/estado desde el título de tienda, y `titulo_canonico` (el formato inverso) |
+| `src/utils/parsers.py` | Extracción de edición/idioma/acabado/estado desde el título de tienda, `titulo_canonico` (el formato inverso) y el marco (`marco_de`, `marcos_en_texto`: benchmark por marco, `dolar-efectivo.md`) |
 | `tests/fixtures/` | Respuestas reales de tiendas, recortadas, para las pruebas de parseo (TCGField; WooCommerce de huntercardtcg) |
 | `src/utils/tokens.py` | Tokens y emblemas: convención de nombres de la wishlist y su filtro de coincidencia |

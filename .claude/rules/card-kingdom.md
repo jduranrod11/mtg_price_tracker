@@ -169,6 +169,15 @@ está en el índice, `_fetch_single_card` busca la primera cara (igualdad exacta
 `_nombre_coincide`). La cara de atrás nunca. Prueba con publicaciones reales del pricelist en
 `tests/test_cartas_dobles.py`.
 
+## El marco en el título (2026-12-07)
+
+El título que arma `_fetch_single_card` lleva al final **la palabra del marco** de la
+`variation` (Showcase, Borderless, Extended Art, Retro; `marcos_en_texto`), para el benchmark por
+marco (Reglas #4, `dolar-efectivo.md`). La `variation` entera no: "0362 - Japan Showcase" se
+leería como japonesa. Medido ese día sobre el pricelist: 16.321 de 152.490 publicaciones legales
+traen marco, sin falsos positivos ("Retro" es siempre "Retro Frame"), y agregarlo no cambia
+idioma, estado, acabado ni edición en ninguno de los ~32.600 títulos.
+
 ## Deuda conocida (actualizar al resolverla)
 
 * **Lista manual de ediciones vetadas** (opcional): el usuario prefirió por ahora solo la
@@ -178,7 +187,8 @@ está en el índice, `_fetch_single_card` busca la primera cara (igualdad exacta
   2026-11-15, al revisar la F2b de `coleccion-mazos.md`). El pricelist marca los dos con
   `is_foil = "true"` y los separa por la `variation` ("Foil Etched"), pero `_fetch_single_card`
   arma el título solo con `is_foil`: Damn MH2 Retro Frame da dos ofertas con el mismo título
-  "... - EN NM Foil", una a US$4,99 (foil) y otra a US$3,99 (etched). Choca con "el benchmark
+  "... - EN NM Foil" (desde el 2026-12-07, "... Foil Retro" las dos), una a US$4,99 (foil) y otra
+  a US$3,99 (etched). Choca con "el benchmark
   es del mismo acabado" (Reglas #4). El valor de la colección (`valor_coleccion._acabado_ck`)
   ya los separa; el pipeline no se tocó. Arreglarlo cambia el benchmark: pide autorización.
 

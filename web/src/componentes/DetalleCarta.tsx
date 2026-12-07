@@ -202,9 +202,8 @@ export function FichaCarta({ carta, canasta, datos: data, cargando: isLoading, a
           <Desglose carta={carta} canasta={canasta} />
           {carta.comparabilidad !== 'exacta' && (
             <p className="text-xs text-medio">
-              {carta.comparabilidad.endsWith('sin precio en Card Kingdom')
-                ? `Sin referencia: ${carta.comparabilidad}, y medirla contra otro marco sería medir otra carta.`
-                : `Comparación ${carta.comparabilidad}: el pricelist de Card Kingdom es solo en inglés o no tiene la impresión equivalente.`}
+              Comparación {carta.comparabilidad}: el pricelist de Card Kingdom es solo en inglés, o no tiene la
+              impresión o el marco (Showcase, Borderless...) equivalente.
             </p>
           )}
           {carta.url && (

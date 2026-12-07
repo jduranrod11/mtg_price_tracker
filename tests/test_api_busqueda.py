@@ -107,6 +107,9 @@ def test_el_nombre_alterno_sale_con_los_dos_nombres_y_pide_confirmar_las_sin_num
     assert situaciones["cardnexus.cl"] == "sin_confirmar"
     assert situaciones["paytowin.cl"] == "sin_confirmar"
     assert datos["referencia"] and datos["referencia"][0]["usd"] == pytest.approx(34.99)
+    # Benchmark por marco (2026-12-07): cada oferta dice su marco y contra qué se midió.
+    assert all(o["marco"] == "" and o["comparabilidad"] for o in datos["ofertas"] if o["dolar_efectivo"] is not None)
+    assert datos["referencia"][0]["marco"] == ""
 
 
 def test_un_veredicto_cambia_la_mejor_compra_sin_volver_a_las_tiendas(cliente):
