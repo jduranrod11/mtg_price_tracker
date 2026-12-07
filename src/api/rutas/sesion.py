@@ -14,7 +14,11 @@ from pydantic import BaseModel, Field
 from src.api import acceso
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
+from src.db import solicitudes as db_solicitudes
 from src.db.personas import es_persona, persona_por_correo
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api", tags=["sesion"])
 # Fuera de /api: el login de Firebase pide sus rutas en la raíz del dominio.
@@ -88,8 +92,8 @@ def entrar(pedido: Entrada, request: Request, respuesta: Response,
         raise HTTPException(503, str(e))
     with cache.sesiones() as sesion:
         persona = persona_por_correo(sesion, correo)
-    if persona is None:
-        raise HTTPException(403, f"{correo} no tiene acceso: pídeselo al administrador.")
+        if persona is None:
+            _pedir_acceso(request, sesion, correo, acceso.nombre_del_token(pedido.token))
     # Secure siempre, salvo en este PC por http (http://127.0.0.1): ahí el navegador no la mandaría.
     respuesta.set_cookie(acceso.COOKIE, acceso.firmar_sesion(correo, config.secreto),
                          max_age=acceso.DURACION_SESION, httponly=True, secure=not acceso.es_pedido_local(request),
@@ -98,6 +102,25 @@ def entrar(pedido: Entrada, request: Request, respuesta: Response,
     # de sesión) no se hereda (lo encontró `revisor-reglas`).
     respuesta.delete_cookie(acceso.COOKIE_VER_COMO)
     return _usuario_json(acceso.Usuario(correo=correo, persona=persona, admin=correo in config.administradores))
+
+
+def _pedir_acceso(request: Request, sesion, correo: str, nombre: Optional[str]) -> None:
+    """Una cuenta de Google sin acceso queda como solicitud (2026-12-07): el administrador la aprueba
+    o la rechaza desde su menú, y la primera vez le llega un aviso. Siempre termina en 403 (o 429)."""
+    try:
+        solicitud, nueva = db_solicitudes.registrar_solicitud(sesion, correo, nombre)
+    except db_solicitudes.DemasiadasSolicitudes:
+        raise HTTPException(429, "Hay demasiadas solicitudes esperando. Avísale al administrador.")
+    if solicitud.estado == db_solicitudes.RECHAZADA:
+        raise HTTPException(403, f"El administrador no le dio acceso a {correo}.")
+    avisar = getattr(request.app.state, "avisar_solicitud", None)
+    if nueva and avisar is not None:
+        try:
+            avisar(correo, solicitud.nombre_google)
+        except Exception as e:   # el aviso es un extra: la solicitud ya quedó anotada
+            logger.warning(f"No se pudo avisar la solicitud de {correo}: {e}")
+    raise HTTPException(403, f"Listo, {correo} pidió acceso. Cuando el administrador lo apruebe, "
+                             "vuelve a entrar con Google.")
 
 
 @router.get("/sesion")
@@ -152,4 +175,45 @@ def dejar_de_ver_como(respuesta: Response) -> dict:
     """Vuelve a la vista propia (de administrador). Pide sesión, como todo `/api`, pero no permisos:
     solo borra una cookie."""
     respuesta.delete_cookie(acceso.COOKIE_VER_COMO)
+    return {"ok": True}
+
+
+# --- Solicitudes de acceso (2026-12-07): solo el administrador (`RUTAS_DE_ADMINISTRADOR`) --------
+
+def _solicitud_json(s) -> dict:
+    return {"id": s.id, "correo": s.correo, "nombre_google": s.nombre_google, "estado": s.estado,
+            "creada": s.creada_utc.isoformat() if s.creada_utc else None,
+            "ultimo_intento": s.ultimo_intento_utc.isoformat() if s.ultimo_intento_utc else None}
+
+
+@router.get("/solicitudes")
+def solicitudes(cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    with cache.sesiones() as sesion:
+        return {"solicitudes": [_solicitud_json(s) for s in db_solicitudes.listar_solicitudes(sesion)]}
+
+
+class Aprobacion(BaseModel):
+    nombre: str = Field(min_length=1, max_length=40)
+
+
+@router.post("/solicitudes/{id_solicitud}/aprobar")
+def aprobar(id_solicitud: int, pedido: Aprobacion, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Le da acceso con este nombre: desde su próximo «Entrar con Google» ve lo suyo."""
+    with cache.sesiones() as sesion:
+        try:
+            persona = db_solicitudes.aprobar_solicitud(sesion, id_solicitud, pedido.nombre)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        nombre = persona.nombre
+    cache.invalidar()
+    return {"ok": True, "persona": nombre}
+
+
+@router.post("/solicitudes/{id_solicitud}/rechazar")
+def rechazar(id_solicitud: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    with cache.sesiones() as sesion:
+        if not db_solicitudes.rechazar_solicitud(sesion, id_solicitud):
+            raise HTTPException(404, "Esa solicitud ya no está pendiente.")
     return {"ok": True}

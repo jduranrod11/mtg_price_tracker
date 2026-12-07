@@ -792,3 +792,38 @@ export function useDeshacerRechazo() {
     },
   })
 }
+
+// --- Solicitudes de acceso (2026-12-07): quien entra con Google sin cuenta espera la aprobación ---
+
+export interface SolicitudAcceso {
+  id: number
+  correo: string
+  nombre_google: string | null
+  estado: 'pendiente' | 'rechazada'
+  creada: string | null
+  ultimo_intento: string | null
+}
+
+/** Solo del administrador con login: se vuelve a mirar cada minuto, para que el número del menú avise. */
+export function useSolicitudes(activo: boolean) {
+  return useQuery({
+    queryKey: ['solicitudes'],
+    queryFn: () => api.get<{ solicitudes: SolicitudAcceso[] }>('/api/solicitudes'),
+    enabled: activo,
+    refetchInterval: 60_000,
+  })
+}
+
+export function useResolverSolicitud() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, nombre }: { id: number; nombre: string | null }) =>
+      nombre === null
+        ? api.post<{ ok: boolean }>(`/api/solicitudes/${id}/rechazar`)
+        : api.post<{ ok: boolean; persona: string }>(`/api/solicitudes/${id}/aprobar`, { nombre }),
+    onSuccess: () => {
+      cliente.invalidateQueries({ queryKey: ['solicitudes'] })
+      cliente.invalidateQueries({ queryKey: ['personas'] })
+    },
+  })
+}

@@ -97,8 +97,11 @@ export function Entrar({ firebase: config }: { firebase: ConfigFirebase }) {
                onClick={alEntrar}>
           Entrar con Google
         </Boton>
-        {error && <p role="alert" className="text-sm text-malo">{error}</p>}
-        <p className="text-xs text-tenue">Solo entran las cuentas que el administrador invitó.</p>
+        {/* Pedir acceso no es un error: se dice con el tono de un aviso, no en rojo. */}
+        {error && <p role="alert" className={error.includes('pidió acceso') ? 'text-sm text-texto' : 'text-sm text-malo'}>{error}</p>}
+        <p className="text-xs text-tenue">
+          ¿Primera vez? Entra con tu cuenta de Google: quedas pidiendo acceso y el administrador te aprueba.
+        </p>
       </div>
     </main>
   )

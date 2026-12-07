@@ -61,6 +61,8 @@ RUTAS_DE_ADMINISTRADOR: List[Tuple[str, "re.Pattern[str]"]] = [
     # El historial y las comparaciones son de todos (y del bot); `fact_busqueda` no tiene persona.
     ("GET", re.compile(r"^/api/busquedas/(historial|[^/]+/comparar/[^/]+)$")),
     ("POST", re.compile(r"^/api/personas$")),
+    # Quién entra a la app (2026-12-07): aprobar o rechazar a quien lo pidió.
+    ("*", re.compile(r"^/api/solicitudes(/|$)")),
 ]
 # Cargar y guardar un mazo pasa por Ajustes (`/api/ajustes/mazos`); un amigo lo hace a su nombre.
 RUTAS_DE_AMIGO_EN_AJUSTES = [
@@ -181,6 +183,22 @@ def verificar_token_google(token: str, proyecto: str) -> str:
     if (datos.get("firebase") or {}).get("sign_in_provider") != "google.com":
         raise ValueError("Solo se entra con una cuenta de Google.")
     return str(datos["email"]).lower()
+
+
+def nombre_del_token(token: str) -> Optional[str]:
+    """El nombre de la cuenta (`name`) de un ID token **que ya pasó `verificar_token_google`**: se
+    lee sin volver a verificar la firma. Solo es una sugerencia para la solicitud de acceso (el
+    nombre lo elige el administrador), así que un token raro da None, no un error."""
+    import base64
+    import json
+
+    try:
+        cuerpo = token.split(".")[1]
+        datos = json.loads(base64.urlsafe_b64decode(cuerpo + "=" * (-len(cuerpo) % 4)))
+        nombre = datos.get("name")
+        return str(nombre) if nombre else None
+    except Exception:
+        return None
 
 
 _TRANSPORTE = None

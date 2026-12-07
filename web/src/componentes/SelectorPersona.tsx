@@ -7,9 +7,10 @@ import { Check, ChevronDown, Eye, LogOut, ShieldCheck, Truck, UserRound, UserRou
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { useCrearPersona, usePersonas } from '../api/consultas'
+import { useCrearPersona, usePersonas, useSolicitudes } from '../api/consultas'
 import { elegirPersona, usePersonaActiva } from '../lib/persona'
 import { useSesionSiHay } from '../lib/sesion'
+import { Solicitudes } from './Solicitudes'
 import { Boton } from './ui/base'
 
 export function SelectorPersona() {
@@ -27,6 +28,9 @@ export function SelectorPersona() {
   // Un amigo (`cuentas.md`) es siempre él: ni elige persona ni agrega otras.
   const admin = usuario?.admin ?? true
   const viendoComo = usuario?.viendo_como ?? false
+  // Quién pide entrar (2026-12-07): solo con login y solo el administrador de verdad.
+  const { data: solicitudes } = useSolicitudes(conLogin && admin)
+  const pendientes = solicitudes?.solicitudes?.filter((s) => s.estado === 'pendiente').length ?? 0
   const [errorVista, setErrorVista] = useState<string | null>(null)
   const cambiarVista = (persona: string | null) => {
     setErrorVista(null)
@@ -68,9 +72,16 @@ export function SelectorPersona() {
         {/* En el teléfono, solo el ícono: la barra se queda para la navegación. */}
         <span className="sr-only sm:not-sr-only sm:max-w-[9rem] sm:truncate">{activa}</span>
         <ChevronDown className="hidden size-3.5 text-tenue sm:block" />
+        {pendientes > 0 && (
+          <span className="grid size-5 place-items-center rounded-full bg-acento text-xs font-medium text-fondo"
+                title={`${pendientes} ${pendientes === 1 ? 'persona pide' : 'personas piden'} entrar`}>
+            {pendientes}
+          </span>
+        )}
       </button>
       {abierto && (
         <div role="menu" className="absolute right-0 z-30 mt-1 w-64 rounded-xl border border-borde bg-superficie p-2 shadow-lg">
+          {solicitudes?.solicitudes && <Solicitudes solicitudes={solicitudes.solicitudes} />}
           <p className="px-2 pb-1 text-xs text-tenue">
             {admin ? 'Quién soy' : viendoComo ? `Viendo la app como ${usuario?.persona}` : usuario?.correo}
           </p>

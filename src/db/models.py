@@ -420,6 +420,27 @@ class Persona(Base):
     creada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
+class SolicitudAcceso(Base):
+    """Alguien entró con una cuenta de Google que no está registrada (2026-12-07).
+
+    Pedido del usuario al compartir la app: que los amigos no tengan que darle su correo antes.
+    Cualquiera entra con su Gmail y queda aquí **pendiente**; el administrador la aprueba
+    (eligiendo con qué nombre queda en `dim_persona`) o la rechaza. Una rechazada no vuelve a
+    avisar: si se equivocó, la aprueba igual desde la lista. Ver `cuentas.md`.
+    """
+    __tablename__ = 'dim_solicitud_acceso'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    correo = Column(String, nullable=False, unique=True)
+    # El nombre que Google trae en la cuenta: una sugerencia, el nombre lo elige el administrador.
+    nombre_google = Column(String, nullable=True)
+    estado = Column(String, nullable=False, default="pendiente")   # pendiente | aprobada | rechazada
+    creada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    # Cada vez que vuelve a intentar entrar: el administrador ve si sigue esperando.
+    ultimo_intento_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    resuelta_utc = Column(DateTime(timezone=True), nullable=True)
+    persona = Column(String, nullable=True)   # con qué nombre quedó, si se aprobó
+
+
 class TokenImpresion(Base):
     """Qué impresiones **son** el token que busca la wishlist.
 

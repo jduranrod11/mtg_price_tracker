@@ -15,7 +15,7 @@ API). En uso normal se compila una vez y esta misma app lo sirve:
 
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -27,6 +27,9 @@ from src.api import acceso
 from src.api.cache import CacheDatos
 from src.api.rutas import (ajustes, busqueda, coleccion, compras, entregas, evolucion, imagenes, mazos, mercado,
                             operacion, sesion, sondeos, whatsapp)
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 RAIZ = Path(__file__).resolve().parent.parent.parent
 WEB_DIST = RAIZ / "web" / "dist"
@@ -38,6 +41,7 @@ def crear_app(
     vigilar: bool = True,
     web_dist: Optional[Path] = WEB_DIST,
     auth: Optional[acceso.ConfigAuth] = None,
+    avisar_solicitud: Optional[Callable[[str, Optional[str]], None]] = None,
 ) -> FastAPI:
     """Arma la app. Las pruebas pasan su motor temporal y apagan el hilo vigía.
 
@@ -49,6 +53,8 @@ def crear_app(
 
         engine = engine_por_defecto
         sesiones = sesiones or SessionLocal
+        # Solo la app de verdad avisa por Telegram: las pruebas pasan su motor y no mandan nada.
+        avisar_solicitud = avisar_solicitud or avisar_solicitud_por_telegram
     cache = CacheDatos(engine, sesiones)
 
     @asynccontextmanager
@@ -64,6 +70,7 @@ def crear_app(
     app = FastAPI(title="MTG Price Tracker", version="2.0.0", lifespan=ciclo_de_vida, **sin_docs)
     app.state.cache = cache
     app.state.auth = config_auth
+    app.state.avisar_solicitud = avisar_solicitud
 
     def buscar_persona(correo: str) -> Optional[str]:
         from src.db.personas import persona_por_correo
@@ -119,3 +126,27 @@ def _servir_front(app: FastAPI, web_dist: Path) -> None:
         if ruta and archivo.is_file() and web_dist.resolve() in archivo.parents:
             return FileResponse(archivo)
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+
+def avisar_solicitud_por_telegram(correo: str, nombre: Optional[str]) -> None:
+    """Le avisa al administrador por el mismo chat de las alertas (`telegram.env`) que alguien pidió
+    entrar. En un hilo: Telegram puede tardar y quien pidió acceso no tiene por qué esperarlo."""
+    import html
+    import threading
+
+    from src.alertas import enviar_telegram, leer_config
+
+    config = leer_config()
+    if config is None:
+        return
+    quien = f"{html.escape(nombre)} ({html.escape(correo)})" if nombre else html.escape(correo)
+    texto = (f"🔑 <b>Solicitud de acceso</b>\n{quien} quiere entrar a la app.\n"
+             "Apruébala o recházala desde el menú de tu nombre, en la app.")
+
+    def _enviar() -> None:
+        try:
+            enviar_telegram(config, texto)
+        except Exception as e:
+            logger.warning(f"No se pudo avisar por Telegram la solicitud de {correo}: {e}")
+
+    threading.Thread(target=_enviar, daemon=True).start()
