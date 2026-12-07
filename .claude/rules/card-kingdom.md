@@ -1,5 +1,6 @@
 ---
 paths:
+  - "tests/test_cartas_dobles.py"
   - "src/extractors/cardkingdom.py"
   - "scripts/renovar_pase.py"
   - "src/runner.py"

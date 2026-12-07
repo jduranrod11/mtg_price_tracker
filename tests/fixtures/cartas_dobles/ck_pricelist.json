@@ -71,6 +71,52 @@
     "g_price": "4.75",
     "g_qty": 0
    }
+  },
+  {
+   "id": 230482,
+   "sku": "MCMB1-088",
+   "url": "mtg/mystery-booster-the-list/bind-liberate-pw-symbol-not-tournament-legal",
+   "name": "Bind // Liberate",
+   "variation": "PW Symbol - Not Tournament Legal",
+   "edition": "Mystery Booster/The List",
+   "is_foil": "false",
+   "price_retail": "0.35",
+   "qty_retail": 12,
+   "price_buy": "0.02",
+   "qty_buying": 10,
+   "condition_values": {
+    "nm_price": "0.35",
+    "nm_qty": 12,
+    "ex_price": "0.28",
+    "ex_qty": 0,
+    "vg_price": "0.25",
+    "vg_qty": 0,
+    "g_price": "0.18",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 45031,
+   "sku": "INV-182",
+   "url": "mtg/invasion/bind",
+   "name": "Bind",
+   "variation": "",
+   "edition": "Invasion",
+   "is_foil": "false",
+   "price_retail": "5.49",
+   "qty_retail": 8,
+   "price_buy": "1.85",
+   "qty_buying": 14,
+   "condition_values": {
+    "nm_price": "5.49",
+    "nm_qty": 0,
+    "ex_price": "4.39",
+    "ex_qty": 8,
+    "vg_price": "3.84",
+    "vg_qty": 0,
+    "g_price": "2.75",
+    "g_qty": 0
+   }
   }
  ]
 }

@@ -56,15 +56,20 @@ def test_la_impresion_y_la_imagen_salen_por_la_cara_de_adelante(catalogo: Sessio
     assert como == "carta" and carta.layout == "transform" and impresion is not None
 
 
-def test_una_lista_pegada_guarda_el_nombre_completo(catalogo: Session) -> None:
-    mazo = parsear_texto("Commander\n1 Kefka, Court Mage\nDeck\n1 Fell the Profane\n1 Sol Ring")
-    assert [c.nombre for c in mazo.cartas] == [
-        "Kefka, Court Mage // Kefka, Ruler of Ruin", "Fell the Profane // Fell Mire", "Sol Ring"]
-
-
-def test_sin_catalogo_la_lista_queda_como_vino(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+def test_la_lista_pegada_guarda_el_nombre_como_vino(catalogo: Session) -> None:
+    """No se completa al importar: la wishlist y las marcas de «la tengo» ya tienen nombres cortos
+    (13 pares medidos el 2026-12-07), y completarlos solo aquí los volvía «falta»."""
     assert [c.nombre for c in parsear_texto("1 Fell the Profane").cartas] == ["Fell the Profane"]
+
+
+def test_entre_dos_dobles_con_la_misma_primera_cara_gana_la_que_se_juega(catalogo: Session) -> None:
+    """«Start» es «Start // Finish» y también un playtest «Start // Fire» (no legal)."""
+    from src.db.modelos_catalogo import CartaOracle
+
+    for oracle, nombre, legal in (("o-fire", "Start // Fire", "not_legal"), ("o-finish", "Start // Finish", "legal")):
+        catalogo.add(CartaOracle(oracle_id=oracle, nombre=nombre, layout="split", legal_commander=legal))
+    catalogo.commit()
+    assert db_catalogo.carta_por_nombre(catalogo, "Start").nombre == "Start // Finish"
 
 
 def test_un_mazo_guardado_con_la_cara_de_adelante_se_analiza_entero(
@@ -76,9 +81,7 @@ def test_un_mazo_guardado_con_la_cara_de_adelante_se_analiza_entero(
 
     monkeypatch.setattr(spellbook, "consultar", lambda comandantes, principal: None)
     _, Sesion, _ = base
-    with monkeypatch.context() as m:   # como se guardó: sin completar los nombres
-        m.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
-        lista = parsear_texto("Commander\n1 Kefka, Court Mage\nDeck\n1 Fell the Profane")
+    lista = parsear_texto("Commander\n1 Kefka, Court Mage\nDeck\n1 Fell the Profane")
     with Sesion() as sesion:
         importar_a_wishlist(sesion, lista, nombre_mazo="Mazo pegado", dueno="Pepe")
     with _cliente(base, entorno) as cliente:
@@ -104,6 +107,13 @@ def test_card_kingdom_encuentra_la_doble_por_su_cara_de_adelante() -> None:
     assert _card_kingdom("Malakir Rebirth // Malakir Mire")
     assert _card_kingdom("Fell the Profane // Fell Mire")
     assert _card_kingdom("Malakir Rebirth")            # la forma corta, como antes
+
+
+def test_card_kingdom_no_cae_en_otra_carta_que_se_llama_como_la_primera_cara() -> None:
+    """Publicaciones reales: «Bind // Liberate» está solo como "Not Tournament Legal" (fuera del
+    índice) y «Bind» es otra carta, de Invasion. Sin benchmark antes que el de otra carta."""
+    assert _card_kingdom("Bind")
+    assert not _card_kingdom("Bind // Liberate")
 
 
 def test_card_kingdom_no_confunde_por_la_cara_de_atras() -> None:

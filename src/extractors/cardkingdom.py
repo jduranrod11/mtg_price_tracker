@@ -185,6 +185,7 @@ class CardKingdomExtractor(BaseExtractor):
 
         # Diccionario para búsquedas ultrarrápidas en memoria
         self.ck_data_index = {}
+        self.ck_nombres = set()
         # De cuándo es el pricelist indexado (`meta.created_at`). Es lo que la
         # corrida guarda como `benchmark_fecha`: con el pase vencido se sigue
         # con el caché viejo, y la fecha de extracción no lo delata.
@@ -325,10 +326,14 @@ class CardKingdomExtractor(BaseExtractor):
         catalogo = datos_json.get("data", [])
         self.ck_data_index = {}
         self.ck_token_index = {}
+        # Todos los nombres del pricelist, también los que no son legales en torneo: el respaldo por
+        # la primera cara de una doble solo vale si el nombre completo no existe en Card Kingdom.
+        self.ck_nombres = set()
         self.pricelist_fecha = fecha_pricelist(datos_json)
 
         # Creamos un índice agrupando todas las ediciones y variantes de una misma carta
         for item in catalogo:
+            self.ck_nombres.add(item.get("name", "").lower().replace("’", "'"))
             if no_legal_en_torneo(item):
                 continue
             nombre = item.get("name", "")
@@ -377,7 +382,11 @@ class CardKingdomExtractor(BaseExtractor):
             # Rebirth»), medido en el pricelist del 2026-12-07. La wishlist las trae con su nombre
             # completo (Moxfield, Scryfall): sin esto, ninguna tenía benchmark. Es igualdad exacta
             # con la primera cara, la misma regla que `_nombre_coincide` para las tiendas.
-            if not coincidencias and " // " in nombre_buscado:
+            # Solo si Card Kingdom no publica el nombre completo en ninguna parte: «Bind //
+            # Liberate» existe solo como "Not Tournament Legal" (fuera del índice), y su primera cara
+            # es otra carta («Bind», de Invasion); caer en ella daba el benchmark de otra carta
+            # (lo encontró `revisor-reglas`, 2026-12-07).
+            if not coincidencias and " // " in nombre_buscado and nombre_buscado not in self.ck_nombres:
                 coincidencias = self.ck_data_index.get(nombre_buscado.split(" // ")[0].strip(), [])
 
         for item in coincidencias:

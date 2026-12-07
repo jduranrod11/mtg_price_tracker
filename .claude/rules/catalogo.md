@@ -1,5 +1,8 @@
 ---
 paths:
+  - "tests/test_cartas_dobles.py"
+  - "tests/fixtures/cartas_dobles/**"
+  - "src/db/catalogo.py"
   - "src/db/wishlist.py"
   - "src/mazos.py"
   - "src/identidad_tokens.py"
@@ -256,16 +259,22 @@ Medido ese día: las 5 entradas sin catálogo de todos los mazos eran caras de a
 * **`carta_por_nombre` acepta la cara de adelante**: igualdad exacta con la primera cara (rango
   sobre el índice de `nombre`), nunca con la segunda, como el filtro de las tiendas. Entre los
   objetos con esa cara gana el jugable: «Kefka, Court Mage» es la *transform*, no su *art series*
-  («Kefka, Court Mage // Kefka, Court Mage»). Así lo encuentran el análisis, el comandante, la
-  imagen, el constructor y «la tiene», también en los mazos ya guardados con el nombre corto.
-* **Al importar se guarda el nombre completo** (`completar_nombres` en `src/mazos.py`, para la
-  lista pegada y lo bajado de Moxfield o Archidekt), como lo trae Moxfield: la misma carta no queda
-  en la wishlist con dos nombres. Sin catálogo, la lista queda como vino.
-* El mazo de Matías sigue guardado con los nombres cortos (funciona por lo anterior); volver a
-  pegarlo los completa.
+  («Kefka, Court Mage // Kefka, Court Mage»); entre dos jugables («Start // Finish» y el playtest
+  «Start // Fire») gana la legal en Commander. También se intenta cuando lo exacto no es jugable
+  («Armed» es la `front_card` suelta de «Armed // Dangerous»). Así lo encuentran el análisis, el
+  comandante, la imagen y el constructor, con el nombre corto o el completo.
+* **No se completa el nombre al importar** (se probó y se deshizo tras `revisor-reglas`): la
+  wishlist ya tenía 13 cartas con los dos nombres y Pepe 5 marcas de «la tengo» con el corto, y
+  completar solo en la importación las volvía «falta». Ver *Deuda conocida*.
 * Pruebas con los objetos reales de Scryfall: `tests/test_cartas_dobles.py`.
 
 ## Deuda conocida (actualizar al resolverla)
+
+* **Una carta doble puede estar con dos nombres** (2026-12-07): «Malakir Rebirth» y «Malakir
+  Rebirth // Malakir Mire» son dos filas de `dim_wishlist` (13 pares medidos), y «la tiene»,
+  `quien_la_tiene` y el CTE `Membresias` comparan el nombre exacto: una marca con el corto no
+  cubre un mazo con el completo. Arreglarlo es un helper único de nombre canónico en `src/db/`
+  (wishlist, colección, compras, mazos) y una migración que una los pares.
 
 * **Un token de la wishlist ya no es "cualquier Bird"** (resuelto el 2026-09-17): la
   identidad se declara en `dim_token_impresion`, sembrada desde Scryfall a partir de

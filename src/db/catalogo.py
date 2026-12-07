@@ -227,8 +227,8 @@ def carta_por_nombre(session: Session, nombre: str) -> Optional[CartaOracle]:
     Un token puede llamarse igual que una carta: se prefiere la carta.
 
     **Una carta doble también se encuentra por su cara de adelante** (2026-12-07). Scryfall la
-    nombra «Fell the Profane // Fell Mire», pero una lista pegada (el mazo de Matías) y muchas
-    tiendas la nombran solo «Fell the Profane»: sin esto, el análisis la dejaba «sin el catálogo
+    nombra «Fell the Profane // Fell Mire», pero una lista pegada (el mazo de Matías) y Card Kingdom
+    la nombran solo «Fell the Profane»: sin esto, el análisis la dejaba «sin el catálogo
     de Scryfall» y un comandante doble (Tergrid) se quedaba sin imagen ni identidad. Es igualdad
     exacta con la **primera** cara, nunca con la segunda: como en el filtro de las tiendas
     (`BaseExtractor._nombre_coincide`), la cara de atrás puede llamarse como otra carta. Entre
@@ -236,25 +236,20 @@ def carta_por_nombre(session: Session, nombre: str) -> Optional[CartaOracle]:
     *art series* («Kefka, Court Mage // Kefka, Court Mage»).
     """
     candidatas = list(session.scalars(select(CartaOracle).where(CartaOracle.nombre == nombre)))
-    if not candidatas and nombre and " // " not in nombre:
-        # Rango sobre el índice de `nombre`: «A // » ≤ x < «A // ￿» son las que empiezan con «A // ».
-        prefijo = f"{nombre} // "
-        candidatas = list(session.scalars(
-            select(CartaOracle).where(CartaOracle.nombre >= prefijo, CartaOracle.nombre < prefijo + "￿")
-            .order_by(CartaOracle.nombre)))
     jugables = [c for c in candidatas if c.layout not in LAYOUTS_NO_CARTA]
+    if not jugables and nombre and " // " not in nombre:
+        # Rango sobre el índice de `nombre`: «A // » ≤ x < «A // \uffff» son las que empiezan
+        # exactamente con «A // ». También cuando lo exacto no es jugable: «Armed» es la
+        # `front_card` suelta; la carta es «Armed // Dangerous».
+        prefijo = f"{nombre} // "
+        por_cara = list(session.scalars(
+            select(CartaOracle).where(CartaOracle.nombre >= prefijo, CartaOracle.nombre < prefijo + "\uffff")))
+        # La primera cara no es única: «Start» es «Start // Finish» y un playtest «Start // Fire».
+        # Gana la que se juega en Commander (el playtest no), y entre iguales, la de nombre más corto.
+        jugables = sorted((c for c in por_cara if c.layout not in LAYOUTS_NO_CARTA),
+                          key=lambda c: (c.legal_commander == "not_legal", len(c.nombre), c.nombre))
+        candidatas += por_cara
     return (jugables or candidatas or [None])[0]
-
-
-def nombre_completo(session: Session, nombre: str) -> str:
-    """El nombre con que Scryfall (y Moxfield, y el resto de la wishlist) llama a la carta: el de
-    una doble con sus dos caras. Si no es una cara de adelante de una doble jugable, `nombre` tal cual."""
-    if not nombre or " // " in nombre:
-        return nombre
-    carta = carta_por_nombre(session, nombre)
-    if carta is not None and carta.layout not in LAYOUTS_NO_CARTA and carta.nombre.startswith(f"{nombre} // "):
-        return carta.nombre
-    return nombre
 
 
 def impresion_por_id(session: Session, scryfall_id: str) -> Optional[Impresion]:
