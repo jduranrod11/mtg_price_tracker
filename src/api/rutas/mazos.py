@@ -125,13 +125,14 @@ def listar(request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict
 
 
 @router.get("/comandantes")
-def comandantes(q: str = "") -> dict:
-    """Cartas que pueden ser comandante con ese texto (el buscador de *armar un mazo*)."""
+def comandantes(q: str = "", companero: bool = False) -> dict:
+    """Cartas que pueden ser comandante con ese texto (el buscador de *armar un mazo*). Con
+    `companero`, también los Background (el segundo comandante de *cambiar el comandante*)."""
     sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
     if sesion_catalogo is None:
         return {"comandantes": []}
     try:
-        return {"comandantes": db_catalogo.comandantes_que_calzan(sesion_catalogo, q)}
+        return {"comandantes": db_catalogo.comandantes_que_calzan(sesion_catalogo, q, con_fondos=companero)}
     finally:
         sesion_catalogo.close()
 
@@ -512,6 +513,11 @@ def cambiar_comandante(mazo_id: int, pedido: PedidoComandante, request: Request,
     respuesta = {"comandantes": elegidos, "anteriores": anteriores, "avisos": avisos, "guardado": False}
     if not pedido.guardar:
         return valor_json(respuesta)
+    # Una carta que no está en el catálogo no se acepta nunca: entraría a la wishlist con el nombre
+    # mal escrito y la corrida la buscaría en todas las tiendas (lo encontró `revisor-reglas`).
+    desconocidas = [n for a in avisos if a["codigo"] == "desconocida" for n in a["cartas"]]
+    if desconocidas:
+        raise HTTPException(status_code=422, detail=f"{', '.join(desconocidas)}: no está en el catálogo de Scryfall.")
     if avisos and not pedido.aceptar_avisos:
         raise HTTPException(status_code=409, detail="Hay avisos sobre este comandante: revísalos y acéptalos para cambiarlo igual.")
     with cache.sesiones() as sesion:

@@ -41,7 +41,7 @@ from src.db import (
     poner_en_mazo,
     validar_dueno,
 )
-from src.db.mazos import entradas_de, reemplazar_entradas, secciones_de, seguir_copias_armadas
+from src.db.mazos import entradas_de, reemplazar_entradas, seguir_copias_armadas
 from src.db.models import Mazo, MazoCarta
 from src.utils.logger import get_logger
 
@@ -368,12 +368,16 @@ def poner_comandantes(cartas: List[CartaImportada], elegidos: List[str],
 
 
 def cambiar_comandantes(session: Session, mazo_id: int, elegidos: List[str],
-                        quitar_anteriores: bool = False) -> "ResultadoImportacion":
+                        quitar_anteriores: bool = False) -> List[str]:
     """Deja `elegidos` como comandantes del mazo y guarda la elección (volver a importar la
-    respeta). Pasa por la misma importación que la fuente: la wishlist, las membresías y «la
-    tiene» quedan como si el mazo se hubiera traído así. Hace commit. Validar es de quien llama
+    respeta). Devuelve los comandantes que había. Una sola transacción, con commit.
+
+    **No pasa por la sincronización de `importar_a_wishlist`**: esa deja como "salió del mazo"
+    todo lo que no está en la lista, y una carta agregada al mazo desde la wishlist no tiene
+    entrada en la lista (lo encontró `revisor-reglas`, 2026-12-07). Acá cambian solo las entradas
+    y la membresía de los comandantes, el que entra y el que sale. Validar es de quien llama
     (`src/analytics/comandante.py`): aquí no se decide si es legal."""
-    from src.db.mazos import obtener_mazo
+    from src.db.mazos import CAMPOS_IMPRESION, obtener_mazo
 
     mazo = obtener_mazo(session, mazo_id)
     entradas = entradas_de(session, mazo_id)
@@ -381,20 +385,49 @@ def cambiar_comandantes(session: Session, mazo_id: int, elegidos: List[str],
     cartas = [CartaImportada(e.carta_nombre, e.cantidad, e.seccion, scryfall_id=e.scryfall_id, set_code=e.set_code,
                              numero=e.numero, acabado=e.acabado or "nonfoil", idioma=e.idioma, proxy=bool(e.proxy))
               for e in entradas]
-    editadas = {(e.carta_nombre, e.scryfall_id, e.set_code, e.numero, e.acabado) for e in entradas if e.editada}
-    cartas = poner_comandantes(cartas, elegidos, anteriores if quitar_anteriores else ())
+    # Lo corregido a mano sigue corregido aunque cambie de sección (al principal o al comandante):
+    # `reemplazar_entradas` lo reconoce solo por (sección, carta).
+    editadas = {(e.carta_nombre,) + tuple(getattr(e, c) for c in CAMPOS_IMPRESION) for e in entradas if e.editada}
+    quitar = anteriores if quitar_anteriores else []
+    nuevas = poner_comandantes(cartas, elegidos, quitar)
     mazo.comandantes_elegidos = json.dumps(list(elegidos), ensure_ascii=False)
-    actual = MazoImportado(nombre=mazo.nombre, fuente="texto", cartas=cartas, url=mazo.fuente_url,
-                           bracket_moxfield=mazo.bracket_moxfield, bracket_declarado=mazo.bracket_declarado)
-    resultado = importar_a_wishlist(session, actual, set(SECCIONES_POR_DEFECTO) | secciones_de(session, mazo_id),
-                                    nombre_mazo=mazo.nombre, dueno=mazo.dueno)
-    # Lo corregido a mano sigue corregido aunque cambie de sección (al principal o al comandante).
+    reemplazar_entradas(session, mazo_id, (
+        {"seccion": c.seccion, "carta_nombre": c.nombre, "cantidad": c.cantidad, "scryfall_id": c.scryfall_id,
+         "set_code": c.set_code, "numero": c.numero, "acabado": c.acabado, "idioma": c.idioma, "proxy": c.proxy}
+        for c in nuevas
+    ))
+    session.flush()
     for e in entradas_de(session, mazo_id):
-        if (e.carta_nombre, e.scryfall_id, e.set_code, e.numero, e.acabado) in editadas:
+        if (e.carta_nombre,) + tuple(getattr(e, c) for c in CAMPOS_IMPRESION) in editadas:
             e.editada = True
+
+    # La membresía (lo que se busca para el dueño): el comandante nuevo entra, igual que al importar
+    # (una carta apagada por borrar un mazo se reactiva); el que sale pasa al principal o sale.
+    en_wishlist = {w.carta_nombre: w for w in listar_wishlist(session)}
+    for nombre in elegidos:
+        if es_tierra_basica(nombre):
+            continue
+        entrada = en_wishlist.get(nombre)
+        if entrada is None:
+            agregar_a_wishlist(session, nombre)
+        elif not entrada.activa and entrada.apagada_por_mazo:
+            entrada.activa, entrada.apagada_por_mazo = True, False
+        poner_en_mazo(session, mazo, nombre, seccion=COMANDANTE)
+    siguen = {c.nombre for c in nuevas}
+    for nombre in anteriores:
+        if nombre in elegidos:
+            continue
+        if nombre in siguen:
+            poner_en_mazo(session, mazo, nombre, seccion=MAINBOARD)
+        else:
+            fila = session.execute(
+                select(MazoCarta).where(MazoCarta.mazo_id == mazo.id, MazoCarta.carta_nombre == nombre)
+            ).scalar_one_or_none()
+            if fila is not None:
+                fila.en_mazo = False
     session.commit()
     logger.info(f"Mazo '{mazo.nombre}': comandante {' + '.join(elegidos)} (antes: {' + '.join(anteriores) or 'ninguno'}).")
-    return resultado
+    return anteriores
 
 
 # --- Alta en la wishlist ----------------------------------------------------

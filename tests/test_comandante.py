@@ -29,6 +29,14 @@ REALES = {
     "Teferi, Temporal Archmage": ("Legendary Planeswalker — Teferi", "Teferi, Temporal Archmage can be your commander.", '[]', "legal", "U"),
     "Shadowspear": ("Legendary Artifact — Equipment", "Equipped creature gets +1/+1 and has trample and lifelink.", '["Equip"]', "legal", ""),
     "Golos, Tireless Pilgrim": ("Legendary Artifact Creature — Scout", "When Golos enters, ...", "[]", "banned", "WUBRG"),
+    # Variantes de Partner: Scryfall las guarda todas como la palabra clave "Partner"; solo el texto
+    # las distingue (lo encontró `revisor-reglas`: Ellie pasaba con Thrasios).
+    "Ellie, Brick Master": ("Legendary Creature — Human Survivor", "Partner—Survivors (You can have two commanders if both have this ability.)",
+                            '["Partner"]', "legal", "R"),
+    "Joel, Resolute Survivor": ("Legendary Creature — Human Survivor", "Partner—Survivors (You can have two commanders if both have this ability.)",
+                                '["Partner"]', "legal", "G"),
+    "Sophina, Spearsage Deserter": ("Legendary Creature — Human Warrior", "Partner—Friends forever (You can have two commanders if both have this ability.)",
+                                    '["Partner"]', "legal", "W"),
     "Sol Ring": ("Artifact", "{T}: Add {C}{C}.", "[]", "legal", ""),
 }
 
@@ -53,6 +61,12 @@ def test_las_parejas_legales_no_avisan(pareja) -> None:
 
 def test_partner_with_solo_vale_con_el_nombrado() -> None:
     assert "pareja" in _codigos("Pir, Imaginative Rascal", "Thrasios, Triton Hero")
+
+
+def test_cada_variante_de_partner_solo_con_la_misma() -> None:
+    assert _codigos("Ellie, Brick Master", "Joel, Resolute Survivor") == set()
+    assert "pareja" in _codigos("Ellie, Brick Master", "Thrasios, Triton Hero")
+    assert "pareja" in _codigos("Sophina, Spearsage Deserter", "Ellie, Brick Master")
 
 
 def test_un_background_sin_quien_lo_elija_no_es_comandante() -> None:
@@ -145,3 +159,33 @@ def test_volver_a_importar_respeta_el_comandante_elegido(base, entorno, catalogo
         _mazo_sin_comandante(base)   # la misma lista otra vez, todavía sin «Commander»
         detalle = cliente.get(f"/api/mazos/{mazo_id}").json()
     assert detalle["comandantes"] == ["Ekthi, Contaminator Priest"] and detalle["cartas"] == 100
+
+
+def test_cambiar_el_comandante_no_saca_lo_agregado_desde_la_wishlist(base, entorno, catalogo) -> None:  # noqa: F811
+    """Una carta agregada al mazo desde la wishlist no tiene entrada en la lista: la sincronización
+    completa la daba por salida del mazo (lo encontró `revisor-reglas`)."""
+    _mazo_sin_comandante(base)
+    with _cliente(base, entorno) as cliente:
+        mazo_id = _id(cliente)
+        assert cliente.post("/api/ajustes/wishlist", json={"nombre": "Shadowspear", "mazo": "Mazo pegado"}).status_code == 201
+        antes = {e["carta_nombre"] for e in cliente.get(f"/api/mazos/{mazo_id}").json()["entradas"]}
+        cliente.post(f"/api/mazos/{mazo_id}/comandante", json={"comandantes": ["Ekthi, Contaminator Priest"],
+                                                               "guardar": True, "aceptar_avisos": True})
+        detalle = cliente.get(f"/api/mazos/{mazo_id}").json()
+    _, Sesion, _ = base
+    from src.db.models import MazoCarta
+    with Sesion() as sesion:
+        fila = sesion.query(MazoCarta).filter(MazoCarta.mazo_id == mazo_id, MazoCarta.carta_nombre == "Shadowspear").one()
+        assert fila.en_mazo is True
+        ekthi = sesion.query(MazoCarta).filter(MazoCarta.mazo_id == mazo_id,
+                                               MazoCarta.carta_nombre == "Ekthi, Contaminator Priest").one()
+        assert ekthi.seccion == COMANDANTE and ekthi.en_mazo is True
+    assert {e["carta_nombre"] for e in detalle["entradas"]} == antes
+
+
+def test_una_carta_fuera_del_catalogo_no_se_acepta_nunca(base, entorno, catalogo) -> None:  # noqa: F811
+    _mazo_sin_comandante(base)
+    with _cliente(base, entorno) as cliente:
+        r = cliente.post(f"/api/mazos/{_id(cliente)}/comandante",
+                         json={"comandantes": ["Ekthy Contaminatr"], "guardar": True, "aceptar_avisos": True})
+    assert r.status_code == 422

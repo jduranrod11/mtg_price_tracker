@@ -27,7 +27,8 @@ export function CambiarComandante({ mazo, alCerrar }: { mazo: DetalleMazo; alCer
   const [texto, setTexto] = useState('')
   const [quitar, setQuitar] = useState(false)
   const cambiar = useCambiarComandante(mazo.id)
-  const sugerencias = useComandantes(texto)
+  // Con uno elegido, el buscador ofrece también los Background: van de segundo comandante.
+  const sugerencias = useComandantes(texto, elegidos.length === 1)
   const previa = cambiar.data && !cambiar.data.guardado ? cambiar.data : null
 
   const elegir = (nombre: string) => {

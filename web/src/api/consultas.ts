@@ -616,11 +616,13 @@ export function useAnalisisMazo(id: number, habilitado: boolean) {
 }
 
 /** Cartas que pueden ser comandante con ese texto (el buscador de armar un mazo). */
-export function useComandantes(texto: string) {
+/** Con `companero`, también los Background (el segundo comandante de un mazo). */
+export function useComandantes(texto: string, companero = false) {
   const q = texto.trim()
   return useQuery({
-    queryKey: ['comandantes', q],
-    queryFn: () => api.get<{ comandantes: string[] }>(`/api/mazos/comandantes?q=${encodeURIComponent(q)}`),
+    queryKey: ['comandantes', q, companero],
+    queryFn: () => api.get<{ comandantes: string[] }>(
+      `/api/mazos/comandantes?q=${encodeURIComponent(q)}${companero ? '&companero=true' : ''}`),
     enabled: q.length >= 2,
     staleTime: 60 * 60 * 1000,
   })

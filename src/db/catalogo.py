@@ -368,10 +368,13 @@ def _llano(texto: str) -> str:
     return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower())
 
 
-def comandantes_que_calzan(session: Session, texto: str, limite: int = 15) -> List[str]:
+def comandantes_que_calzan(session: Session, texto: str, limite: int = 15, con_fondos: bool = False) -> List[str]:
     """Nombres de cartas que pueden ser comandante y contienen `texto` sin importar signos ni
     acentos (para el buscador de *armar un mazo*: "krrik" encuentra a K'rrik), los que
-    empiezan así primero. Son unas pocas miles de legendarias: se filtran en Python."""
+    empiezan así primero. Son unas pocas miles de legendarias: se filtran en Python.
+
+    Con `con_fondos`, también los *Background* legales: van de segundo comandante junto a uno
+    con «Choose a Background» (el compañero de *cambiar el comandante*, 2026-12-07)."""
     buscado = _llano(texto or "")
     if len(buscado) < 2:
         return []
@@ -379,7 +382,8 @@ def comandantes_que_calzan(session: Session, texto: str, limite: int = 15) -> Li
         CartaOracle.legal_commander == "legal",
         (CartaOracle.tipo.like("%Legendary%")) | (CartaOracle.texto.like("%can be your commander%"))))
     calzan = [(not _llano(c.nombre).startswith(buscado), len(c.nombre), c.nombre) for c in filas
-              if buscado in _llano(c.nombre) and puede_ser_comandante(c)]
+              if buscado in _llano(c.nombre)
+              and (puede_ser_comandante(c) or (con_fondos and "Background" in (c.tipo or "").split("//")[0]))]
     return list(dict.fromkeys(n for _, _, n in sorted(calzan)))[:limite]
 
 
