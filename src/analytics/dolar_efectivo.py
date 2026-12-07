@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from src.db.entregas import entregas_por_tienda, es_del_administrador
 from src.db.exclusiones import clave_oferta, claves_excluidas
 from src.db.impresiones import alias_locales_por_token, alias_por_token
+from src.utils.parsers import marco_de
 from src.db.models import Tienda
 from src.db.wishlist import SEPARADOR_MAZOS
 from src.utils.parsers import normalizar_edicion
@@ -881,7 +882,13 @@ def _comparabilidad(df: pd.DataFrame, uso_respaldo: pd.Series) -> pd.Series:
     todos los casos.
     """
     salvedades = []
-    for distinto_idioma, respaldo in zip(df['Idioma'] != IDIOMA_BENCHMARK, uso_respaldo):
+    sin_marco = df['_sin_marco'] if '_sin_marco' in df else pd.Series(False, index=df.index)
+    for distinto_idioma, respaldo, falta_marco, marco in zip(
+            df['Idioma'] != IDIOMA_BENCHMARK, uso_respaldo, sin_marco, df.get('_marco', pd.Series("", index=df.index))):
+        if falta_marco:
+            # Sin referencia a propósito: medirla contra otro marco es medir otra carta (Reglas #4).
+            salvedades.append(f"{marco} sin precio en Card Kingdom")
+            continue
         notas = []
         if respaldo:
             notas.append("sin impresión equivalente")
@@ -1043,6 +1050,15 @@ def _emparejar_benchmark(df_local_min: pd.DataFrame, df_ck: pd.DataFrame) -> pd.
     La **edición** sigue sin emparejarse: Card Kingdom la nombra completa
     ("2013 Core Set") y las tiendas locales por código ("M13"), así que todavía
     no hay forma de cruzarlas (deuda conocida).
+
+    **El marco sí** (2026-12-07, Reglas #4, autorizado por el usuario): una oferta
+    que declara Showcase, Borderless, Extended Art o Retro se mide contra Card
+    Kingdom **del mismo marco**, en las dos pasadas. Antes una Icetill Explorer
+    Showcase foil se medía contra la normal foil (US$34,99 contra US$149,99 de su
+    marco) y parecía un sobreprecio de cuatro veces. Si Card Kingdom no tiene
+    ese marco, la oferta queda **sin referencia, con el motivo**: medirla contra
+    otro marco es medir otra carta. Sin marco declarado (muchas tiendas no lo
+    publican), como siempre: contra cualquiera.
     """
     columnas_llave = ['Carta', 'Acabado', 'Estado']
 
@@ -1052,6 +1068,12 @@ def _emparejar_benchmark(df_local_min: pd.DataFrame, df_ck: pd.DataFrame) -> pd.
         df_benchmark['Comparabilidad'] = "sin benchmark"
         return df_benchmark
 
+    def _marcos(df: pd.DataFrame) -> pd.Series:
+        if 'Variantes' not in df:
+            return pd.Series("", index=df.index, dtype="object")
+        return df['Variantes'].map(marco_de).astype("object")
+
+    df_ck = df_ck.assign(_marco=_marcos(df_ck))
     equivalente = (
         df_ck.groupby(columnas_llave)['Precio_CLP'].min()
         .rename('Precio_CK_CLP').reset_index()
@@ -1060,17 +1082,31 @@ def _emparejar_benchmark(df_local_min: pd.DataFrame, df_ck: pd.DataFrame) -> pd.
         df_ck.groupby('Carta')['Precio_CLP'].min()
         .rename('_ck_respaldo').reset_index()
     )
-
-    df_benchmark = df_local_min.merge(equivalente, on=columnas_llave, how='left')
-    df_benchmark = df_benchmark.merge(respaldo, on='Carta', how='left')
-
-    uso_respaldo = df_benchmark['Precio_CK_CLP'].isna() & df_benchmark['_ck_respaldo'].notna()
-    df_benchmark['Precio_CK_CLP'] = df_benchmark['Precio_CK_CLP'].fillna(
-        df_benchmark['_ck_respaldo']
+    equivalente_marco = (
+        df_ck[df_ck['_marco'] != ""].groupby(columnas_llave + ['_marco'])['Precio_CLP'].min()
+        .rename('_ck_marco').reset_index()
     )
+    respaldo_marco = (
+        df_ck[df_ck['_marco'] != ""].groupby(['Carta', '_marco'])['Precio_CLP'].min()
+        .rename('_ck_marco_respaldo').reset_index()
+    )
+
+    df_benchmark = df_local_min.assign(_marco=_marcos(df_local_min))
+    df_benchmark = df_benchmark.merge(equivalente, on=columnas_llave, how='left')
+    df_benchmark = df_benchmark.merge(respaldo, on='Carta', how='left')
+    df_benchmark = df_benchmark.merge(equivalente_marco, on=columnas_llave + ['_marco'], how='left')
+    df_benchmark = df_benchmark.merge(respaldo_marco, on=['Carta', '_marco'], how='left')
+
+    con_marco = df_benchmark['_marco'] != ""
+    exacto = df_benchmark['Precio_CK_CLP'].where(~con_marco, df_benchmark['_ck_marco'])
+    aproximado = df_benchmark['_ck_respaldo'].where(~con_marco, df_benchmark['_ck_marco_respaldo'])
+    uso_respaldo = exacto.isna() & aproximado.notna()
+    df_benchmark['Precio_CK_CLP'] = exacto.fillna(aproximado)
+    # Card Kingdom tiene la carta pero no en ese marco: sin referencia, con su motivo.
+    df_benchmark['_sin_marco'] = con_marco & df_benchmark['Precio_CK_CLP'].isna() & df_benchmark['_ck_respaldo'].notna()
     df_benchmark['Comparabilidad'] = _comparabilidad(df_benchmark, uso_respaldo)
 
-    return df_benchmark.drop(columns=['_ck_respaldo'])
+    return df_benchmark.drop(columns=['_ck_respaldo', '_ck_marco', '_ck_marco_respaldo', '_marco', '_sin_marco'])
 
 
 def resumen_carrito(df_benchmark: pd.DataFrame) -> pd.DataFrame:

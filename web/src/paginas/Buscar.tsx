@@ -189,6 +189,7 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
                     <td className="max-w-[360px] py-2 pr-2">
                       <p>{tiendaCorta(o.tienda)}</p>
                       <Impresion edicion={o.edicion} idioma={o.idioma} estado={o.estado} acabado={o.acabado} />
+                      {o.marco && <Insignia className="ml-1">{o.marco}</Insignia>}
                       {o.titulo && <p className="truncate text-xs text-tenue" title={o.titulo}>{o.titulo}</p>}
                     </td>
                     <td className="cifra py-2 pr-2 text-right">
@@ -200,7 +201,10 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
                     <td className="py-2 pr-2 text-right">
                       {o.evaluacion && o.dolar_efectivo !== null
                         ? <Insignia tono={TONO_EVALUACION[o.evaluacion]} className="cifra">{entero(o.dolar_efectivo)}</Insignia>
-                        : <span className="text-tenue">—</span>}
+                        : <span className="text-tenue" title={o.comparabilidad ?? undefined}>—</span>}
+                      {o.dolar_efectivo === null && o.comparabilidad?.endsWith('sin precio en Card Kingdom') && (
+                        <p className="text-xs text-tenue">sin referencia de su marco</p>
+                      )}
                     </td>
                     <td className="py-2 pr-2"><Insignia tono={SITUACION[o.situacion].tono}>{SITUACION[o.situacion].texto}</Insignia></td>
                     {editable && <td className="py-2 pr-2"><SelectorVeredicto oferta={o} idBusqueda={busqueda.id} /></td>}
@@ -229,13 +233,16 @@ function Resultado({ busqueda, alActualizar, actualizando }: {
           <h3 className="mb-2 font-semibold">Referencia Card Kingdom</h3>
           <ul className="space-y-1 text-sm">
             {busqueda.referencia.map((r) => (
-              <li key={`${r.acabado}-${r.estado}`} className="flex justify-between gap-3">
-                <span className="text-suave">{r.acabado} · {r.estado}</span>
+              <li key={`${r.marco}-${r.acabado}-${r.estado}`} className="flex justify-between gap-3">
+                <span className="text-suave">{r.marco ? `${r.marco} · ` : ''}{r.acabado} · {r.estado}</span>
                 <span className="cifra">{usd(r.usd)} <span className="text-tenue">· {clp(r.precio)}</span></span>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-tenue">La más barata por acabado y estado: es contra la que se mide el Dólar Efectivo.</p>
+          <p className="mt-2 text-xs text-tenue">
+            La más barata por acabado y estado: es contra la que se mide el Dólar Efectivo. Una oferta Showcase,
+            Borderless, Extended Art o Retro se mide contra la de su mismo marco.
+          </p>
         </Tarjeta>
       )}
     </div>

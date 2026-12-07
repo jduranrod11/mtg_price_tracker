@@ -1,0 +1,196 @@
+{
+ "meta": {
+  "fuente": "ck_pricelist_cache.json, recortado a Icetill Explorer (2026-12-07)"
+ },
+ "data": [
+  {
+   "id": 317345,
+   "sku": "EOE-0192",
+   "url": "mtg/edge-of-eternities/icetill-explorer",
+   "name": "Icetill Explorer",
+   "variation": "",
+   "edition": "Edge of Eternities",
+   "is_foil": "false",
+   "price_retail": "34.99",
+   "qty_retail": 8,
+   "condition_values": {
+    "nm_price": "34.99",
+    "nm_qty": 8,
+    "ex_price": "29.74",
+    "ex_qty": 0,
+    "vg_price": "26.24",
+    "vg_qty": 0,
+    "g_price": "22.74",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 317351,
+   "sku": "EOE-0343",
+   "url": "mtg/edge-of-eternities-variants/icetill-explorer-0343-extended-art",
+   "name": "Icetill Explorer",
+   "variation": "0343 - Extended Art",
+   "edition": "Edge of Eternities Variants",
+   "is_foil": "false",
+   "price_retail": "37.99",
+   "qty_retail": 3,
+   "condition_values": {
+    "nm_price": "37.99",
+    "nm_qty": 3,
+    "ex_price": "32.29",
+    "ex_qty": 0,
+    "vg_price": "28.49",
+    "vg_qty": 0,
+    "g_price": "24.69",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 317352,
+   "sku": "FEOE-0343",
+   "url": "mtg/edge-of-eternities-variants/icetill-explorer-0343-extended-art-foil",
+   "name": "Icetill Explorer",
+   "variation": "0343 - Extended Art",
+   "edition": "Edge of Eternities Variants",
+   "is_foil": "true",
+   "price_retail": "44.99",
+   "qty_retail": 2,
+   "condition_values": {
+    "nm_price": "44.99",
+    "nm_qty": 1,
+    "ex_price": "35.99",
+    "ex_qty": 1,
+    "vg_price": "26.99",
+    "vg_qty": 0,
+    "g_price": "18.00",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 317353,
+   "sku": "FEOE-0362",
+   "url": "mtg/edge-of-eternities-variants/icetill-explorer-0362-japan-showcase-foil",
+   "name": "Icetill Explorer",
+   "variation": "0362 - Japan Showcase",
+   "edition": "Edge of Eternities Variants",
+   "is_foil": "true",
+   "price_retail": "149.99",
+   "qty_retail": 3,
+   "condition_values": {
+    "nm_price": "149.99",
+    "nm_qty": 3,
+    "ex_price": "119.99",
+    "ex_qty": 0,
+    "vg_price": "89.99",
+    "vg_qty": 0,
+    "g_price": "60.00",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 317354,
+   "sku": "FFEOE-0388",
+   "url": "mtg/edge-of-eternities-variants/icetill-explorer-0388-japan-showcase-fracture-foil-foil",
+   "name": "Icetill Explorer",
+   "variation": "0388 - Japan Showcase Fracture Foil",
+   "edition": "Edge of Eternities Variants",
+   "is_foil": "true",
+   "price_retail": "749.99",
+   "qty_retail": 4,
+   "condition_values": {
+    "nm_price": "749.99",
+    "nm_qty": 3,
+    "ex_price": "599.99",
+    "ex_qty": 1,
+    "vg_price": "449.99",
+    "vg_qty": 0,
+    "g_price": "300.00",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 317382,
+   "sku": "FEOE-0192",
+   "url": "mtg/edge-of-eternities/icetill-explorer-foil",
+   "name": "Icetill Explorer",
+   "variation": "",
+   "edition": "Edge of Eternities",
+   "is_foil": "true",
+   "price_retail": "34.99",
+   "qty_retail": 3,
+   "condition_values": {
+    "nm_price": "34.99",
+    "nm_qty": 3,
+    "ex_price": "27.99",
+    "ex_qty": 0,
+    "vg_price": "20.99",
+    "vg_qty": 0,
+    "g_price": "14.00",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 317642,
+   "sku": "PEOE-0192A",
+   "url": "mtg/promotional/icetill-explorer-prerelease-foil",
+   "name": "Icetill Explorer",
+   "variation": "Prerelease Foil",
+   "edition": "Promotional",
+   "is_foil": "true",
+   "price_retail": "34.99",
+   "qty_retail": 0,
+   "condition_values": {
+    "nm_price": "34.99",
+    "nm_qty": 0,
+    "ex_price": "29.74",
+    "ex_qty": 0,
+    "vg_price": "26.24",
+    "vg_qty": 0,
+    "g_price": "22.74",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 317738,
+   "sku": "EOE-0192P",
+   "url": "mtg/promo-pack/icetill-explorer-promo-pack",
+   "name": "Icetill Explorer",
+   "variation": "Promo Pack",
+   "edition": "Promo Pack",
+   "is_foil": "false",
+   "price_retail": "34.99",
+   "qty_retail": 2,
+   "condition_values": {
+    "nm_price": "34.99",
+    "nm_qty": 2,
+    "ex_price": "29.74",
+    "ex_qty": 0,
+    "vg_price": "26.24",
+    "vg_qty": 0,
+    "g_price": "22.74",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 318115,
+   "sku": "FEOE-0192P",
+   "url": "mtg/promo-pack/icetill-explorer-promo-pack-foil",
+   "name": "Icetill Explorer",
+   "variation": "Promo Pack",
+   "edition": "Promo Pack",
+   "is_foil": "true",
+   "price_retail": "34.99",
+   "qty_retail": 0,
+   "condition_values": {
+    "nm_price": "34.99",
+    "nm_qty": 0,
+    "ex_price": "27.99",
+    "ex_qty": 0,
+    "vg_price": "20.99",
+    "vg_qty": 0,
+    "g_price": "14.00",
+    "g_qty": 0
+   }
+  }
+ ]
+}

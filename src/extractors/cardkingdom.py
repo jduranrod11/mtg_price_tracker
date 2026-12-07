@@ -11,6 +11,7 @@ from curl_cffi import requests as curl_requests
 
 from src.extractors.base import BaseExtractor
 from src.utils.logger import get_logger
+from src.utils.parsers import marcos_en_texto
 from src.utils.tokens import caras_token, es_token, menciona_token
 
 logger = get_logger(__name__)
@@ -404,8 +405,13 @@ class CardKingdomExtractor(BaseExtractor):
                 if precio_usd <= 0:
                     continue
 
-                # Construir Título fingiendo ser el scraping para no romper el parser
-                titulo_armado = f"{nombre_real} [{edicion}] - EN {estado} {acabado}"
+                # Construir Título fingiendo ser el scraping para no romper el parser.
+                # El marco va al final, solo con su palabra (`marcos_en_texto`): la `variation`
+                # entera no, porque "0362 - Japan Showcase" se leería como japonesa. Sin él, una
+                # Showcase de CK salía "Normal" y no había contra qué medir la Showcase de una
+                # tienda (benchmark por marco, Reglas #4, 2026-12-07).
+                marcos = " ".join(marcos_en_texto(item.get("variation")))
+                titulo_armado = f"{nombre_real} [{edicion}] - EN {estado} {acabado}" + (f" {marcos}" if marcos else "")
 
                 cantidad = condiciones.get(clave_cantidad)
 

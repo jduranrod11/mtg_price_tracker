@@ -410,6 +410,10 @@ export interface OfertaBuscada {
   titulo: string | null
   situacion: Situacion
   veredicto: boolean | null
+  // Contra qué se midió, o por qué quedó sin referencia ("Showcase sin precio en Card Kingdom").
+  comparabilidad?: string | null
+  // Showcase, Borderless, Extended Art o Retro, si la tienda lo declara; "" si no.
+  marco?: string
 }
 
 export interface Busqueda {
@@ -433,7 +437,7 @@ export interface Busqueda {
     edicion: string | null; dolar_efectivo: number | null; ck_usd: number | null; evaluacion: Evaluacion | null; url: string | null
   } | null
   ofertas?: OfertaBuscada[]
-  referencia?: { acabado: string; estado: string; usd: number; precio: number; stock: number | null; url: string | null }[]
+  referencia?: { acabado: string; estado: string; marco?: string; usd: number; precio: number; stock: number | null; url: string | null }[]
   errores?: string[]
   benchmark_fecha?: string | null
   benchmark_viejo?: boolean

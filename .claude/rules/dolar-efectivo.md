@@ -1,5 +1,6 @@
 ---
 paths:
+  - "tests/test_benchmark_marco.py"
   - "src/analytics/dolar_efectivo.py"
   - "src/analytics/historico.py"
   - "src/analytics/salud.py"
@@ -174,6 +175,25 @@ paths:
    "⚪ Sin Ref." y fuera del ranking, que es peor— y la columna **`Comparabilidad`** lo
    declara: `exacta`, `idioma distinto`, `sin impresión equivalente` o las dos salvedades
    juntas. La edición tampoco se empareja todavía (deuda conocida).
+
+   **El marco sí se empareja** (2026-12-07, cambio a la Regla #4 **autorizado por el usuario**
+   al aprobar la F1.2 del plan de feedback de los amigos). Lo destapó un amigo: una Icetill
+   Explorer Showcase foil se medía contra la normal foil de Card Kingdom (US$34,99) cuando la
+   Japan Showcase foil vale US$149,99 ahí mismo, y parecía un sobreprecio de cuatro veces. El
+   marco es Showcase, Borderless, Extended Art o Retro (`MARCOS`, `marco_de` en
+   `src/utils/parsers.py`); "Promo" no, porque en Card Kingdom los Promo Pack valen lo mismo que
+   la normal. Decisiones:
+   * **Card Kingdom no declaraba el marco**: su título se armaba sin la `variation` y todas sus
+     filas salían "Normal" (o "Promo"/"Retro" por el nombre de la edición). Ahora el título
+     lleva **solo la palabra del marco** (`marcos_en_texto`): la `variation` entera no, porque
+     "0362 - Japan Showcase" se leería como japonesa. Se nota desde la próxima corrida.
+   * Una oferta **con marco** se mide contra Card Kingdom **del mismo marco**, en las dos
+     pasadas (equivalente y respaldo). **Sin marco declarado, como siempre**: muchas tiendas no
+     lo publican, y "no lo dice" no es "es la normal".
+   * **Un marco que Card Kingdom no tiene deja la oferta sin referencia, con el motivo**
+     (`Comparabilidad` = "Borderless sin precio en Card Kingdom"): medirla contra otro marco es
+     medir otra carta. No se borra (Regla #4); *Buscar carta* y el detalle lo dicen.
+   * La *Referencia Card Kingdom* de *Buscar carta* lista también el marco.
 
    **La serie histórica no agrega un criterio de decisión: los umbrales son estáticos por
    definición.** `src/analytics/historico.py` responde "¿y comparado con lo que ha costado?",

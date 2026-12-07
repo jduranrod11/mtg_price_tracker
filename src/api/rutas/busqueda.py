@@ -44,6 +44,7 @@ from src.api.rutas.mercado import CODIGO_EVALUACION, _tasa_o_409
 from src.api.serializar import registros, valor_json
 from src.db import guardar_veredicto, listar_busquedas, listar_tiendas, normalizar_url, obtener_busqueda
 from src.utils.logger import get_logger
+from src.utils.parsers import marco_de
 
 logger = get_logger(__name__)
 
@@ -143,6 +144,10 @@ COLUMNAS_OFERTA = {
     "Titulo": "titulo",
     "Situacion": "situacion",
     "Veredicto": "veredicto",
+    # Contra qué se midió (y por qué no, si quedó sin referencia) y el marco declarado
+    # (benchmark por marco, Reglas #4, 2026-12-07).
+    "Comparabilidad": "comparabilidad",
+    "Marco": "marco",
 }
 
 
@@ -453,11 +458,12 @@ def resultado_busqueda(
         ofertas = ofertas.assign(
             Evaluacion=ofertas["Evaluación"].map(CODIGO_EVALUACION) if "Evaluación" in ofertas.columns else None,
             Situacion=ofertas.apply(_situacion, axis=1),
+            Marco=ofertas["Variantes"].map(marco_de) if "Variantes" in ofertas.columns else "",
         )
     es_ck = ofertas["Tienda"].str.contains("cardkingdom", case=False) if not ofertas.empty else pd.Series(dtype=bool)
     locales = ofertas[~es_ck] if not ofertas.empty else ofertas
     referencia = (
-        ofertas[es_ck & ofertas["Elegible"].astype(bool)].sort_values("Precio_CLP").drop_duplicates(["Acabado", "Estado"])
+        ofertas[es_ck & ofertas["Elegible"].astype(bool)].sort_values("Precio_CLP").drop_duplicates(["Acabado", "Estado", "Marco"])
         if not ofertas.empty else ofertas
     )
 
@@ -482,9 +488,9 @@ def resultado_busqueda(
         "mejor": mejor,
         "ofertas": registros(locales, COLUMNAS_OFERTA),
         "referencia": [
-            {"acabado": f["Acabado"], "estado": f["Estado"], "usd": f["Precio_CLP"] / guardada["tasa"],
+            {"acabado": f["Acabado"], "estado": f["Estado"], "marco": f["Marco"], "usd": f["Precio_CLP"] / guardada["tasa"],
              "precio": valor_json(f["Precio_CLP"]), "stock": valor_json(f.get("Stock")), "url": valor_json(f.get("URL_Oferta"))}
-            for _, f in referencia.sort_values(["Acabado", "Estado"]).iterrows()
+            for _, f in referencia.sort_values(["Marco", "Acabado", "Estado"]).iterrows()
         ] if not referencia.empty else [],
         "errores": resultado.errores,
         "benchmark_fecha": valor_json(benchmark),

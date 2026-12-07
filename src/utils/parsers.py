@@ -1,6 +1,7 @@
 import re
 import html # <-- IMPORTANTE: Agregamos esta librería nativa
 import unicodedata
+from typing import List, Optional
 
 # Idiomas que las tiendas declaran y el pipeline no acepta (solo EN y ES): basta
 # con reconocerlos para que la carga los descarte. Las formas en español son las
@@ -87,6 +88,29 @@ def parsear_atributos_carta(titulo_tienda: str) -> dict:
         "estado": estado,
         "variantes": ", ".join(variantes) if variantes else "Normal"
     }
+
+
+# El marco de una impresión (2026-12-07, Reglas #4 «benchmark por marco», autorizado por el
+# usuario): el tratamiento que cambia el precio de la misma carta. Una Showcase vale otra cosa
+# que la normal (Icetill Explorer: US$34,99 la normal foil, US$149,99 la Japan Showcase foil en
+# Card Kingdom), y medirla contra la normal la hacía parecer un sobreprecio. "Promo" no entra: en
+# Card Kingdom los Promo Pack valen lo mismo que la normal.
+MARCOS = ("Borderless", "Extended Art", "Retro", "Showcase")
+
+
+def marco_de(variantes: Optional[str]) -> str:
+    """El marco declarado en `variantes` (lo que deja `parsear_atributos_carta`): los de `MARCOS`
+    que estén, unidos con " + " en orden fijo, o "" si no declara ninguno. "" no es "normal": es
+    "no lo sabemos" (muchas tiendas no lo publican)."""
+    partes = {p.strip() for p in str(variantes or "").split(",")}
+    return " + ".join(m for m in MARCOS if m in partes)
+
+
+def marcos_en_texto(texto: Optional[str]) -> List[str]:
+    """Los marcos que nombra un texto libre (la `variation` de Card Kingdom: "0362 - Japan
+    Showcase", "Retro Frame", "Foil Etched Retro Frame"), con el nombre de `MARCOS`."""
+    mayus = str(texto or "").upper()
+    return [m for m in MARCOS if m.upper() in mayus]
 
 # --- Título canónico: lo que escribe un extractor que ya tiene los atributos ---
 #
