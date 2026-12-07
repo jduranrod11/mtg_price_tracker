@@ -333,7 +333,9 @@ export function Comprar() {
 /** Para un amigo que todavía no eligió cómo recibe (2026-12-07): sus totales suponen envío a domicilio. */
 function AvisoEntrega() {
   const { data } = useEntregas()
-  const sinElegir = data?.filter((t) => t.por_defecto && t.opciones.length > 1).length ?? 0
+  // Solo las que hoy te miden con envío y además ofrecen retiro: ahí elegir puede bajar el total.
+  const sinElegir = data?.filter((t) => t.por_defecto && t.elegida === 'envio_domicilio'
+    && t.opciones.some((o) => o.modalidad === 'retiro_tienda')).length ?? 0
   if (sinElegir === 0) return null
   return (
     <p className="text-sm text-suave">

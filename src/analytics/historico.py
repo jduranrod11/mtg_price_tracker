@@ -33,9 +33,11 @@ from .dolar_efectivo import (
     UMBRAL_CONVENIENTE,
     UMBRAL_MERCADO,
     a_hora_local,
+    aplicar_entrega_persona,
     aplicar_entrega_vendedores,
     calcular_benchmark_dolar_efectivo,
     cargar_elegibilidad,
+    cargar_entrega_persona,
     cargar_entrega_vendedores,
     construir_query_precios_historicos,
     marcar_elegibilidad,
@@ -65,6 +67,7 @@ def cargar_historial(
     dias: Optional[int] = DIAS_HISTORIAL,
     umbral_cobertura: float = UMBRAL_COBERTURA,
     hoy: Optional[date] = None,
+    persona: Optional[str] = None,
 ) -> pd.DataFrame:
     """Todas las ofertas de todas las corridas sanas de los últimos `dias`.
 
@@ -90,8 +93,11 @@ def cargar_historial(
     # también hacia atrás, como la comisión y la entrega por tienda. Lo mismo
     # con qué ofertas pueden ganar: declarar hoy qué Plant es el tuyo corrige
     # también la curva, que si no seguiría trazando el token equivocado.
+    # Con `persona`, la historia que ve ella (su entrega y sus rechazos, 2026-12-07), como el
+    # snapshot vigente: si no, el «mínimo de 30 días» de su carrito sería el del administrador.
+    df = aplicar_entrega_persona(df, cargar_entrega_persona(engine, persona))
     df = aplicar_entrega_vendedores(df, cargar_entrega_vendedores(engine))
-    return marcar_elegibilidad(df, *cargar_elegibilidad(engine))
+    return marcar_elegibilidad(df, *cargar_elegibilidad(engine, persona))
 
 
 def dia_local_de_ejecucion(ejecuciones: pd.Series) -> pd.Series:

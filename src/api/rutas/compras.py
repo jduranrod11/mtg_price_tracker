@@ -109,13 +109,15 @@ def registrar_compra(pedido: NuevaCompra, request: Request, cache: CacheDatos = 
     tasa = cache.tasa()
     if not tasa:
         raise HTTPException(status_code=409, detail="No hay tasa de cambio vigente (Reglas #3).")
-    medida = medir_oferta(cache.snapshot(pedido.persona), pedido.carta, pedido.tienda, pedido.url, pedido.edicion, pedido.idioma,
-                          pedido.estado, pedido.acabado, pedido.precio, tasa, pedido.canasta)
-    if medida is None:
-        raise HTTPException(status_code=409, detail="Esa oferta ya no está en los precios vigentes: recarga la carta.")
+    # Primero quién: el snapshot de una persona que no existe no debe quedar en el caché.
     with cache.sesiones() as sesion:
         if not db_personas.es_persona(sesion, pedido.persona):
             raise HTTPException(status_code=422, detail=f"No hay ninguna persona '{pedido.persona}'.")
+    # Con la entrega y los rechazos de quien compra (2026-12-07).
+    medida = medir_oferta(cache.snapshot(pedido.persona), pedido.carta, pedido.tienda, pedido.url, pedido.edicion,
+                          pedido.idioma, pedido.estado, pedido.acabado, pedido.precio, tasa, pedido.canasta)
+    if medida is None:
+        raise HTTPException(status_code=409, detail="Esa oferta ya no está en los precios vigentes: recarga la carta.")
     pagado = pedido.pagado if pedido.pagado is not None else medida["costo_real"]
     copia = _copia(pedido, pagado) if pedido.scryfall_id else None
     datos = {

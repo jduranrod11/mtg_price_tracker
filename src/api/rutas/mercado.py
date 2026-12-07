@@ -38,7 +38,7 @@ from src.analytics.dolar_efectivo import (
     vendedor_de_url,
 )
 from src.analytics.optimizador import optimizar_pedido
-from src.api.acceso import Usuario, usuario_de
+from src.api.acceso import Usuario, persona_configura, usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import registros, valor_json
@@ -164,7 +164,7 @@ def _mazo_visible(request: Request, cache: CacheDatos, mazo: object) -> Optional
 
 def _de_amigo(usuario: Usuario) -> Optional[str]:
     """La persona a la que se acota el mercado: un amigo; None para el administrador."""
-    return None if usuario.admin else usuario.persona
+    return persona_configura(usuario)
 
 
 def _solo_lo_suyo(cartas: List[dict], persona: str, propios: set) -> None:
@@ -214,7 +214,7 @@ def carrito(
     if not bench.empty:
         # Contexto del período: cuánto está hoy sobre el mínimo del mes. No
         # cambia el orden ni el semáforo (los umbrales son estáticos, Reglas #4).
-        resumen = cache.resumen(DIAS_HISTORIAL, tasa, canasta, tolerancia)
+        resumen = cache.resumen(DIAS_HISTORIAL, tasa, canasta, tolerancia, persona)
         if not resumen.empty:
             bench = bench.merge(resumen[["Carta", "Min_Periodo", "Vs_Minimo_Pct"]], on="Carta", how="left")
         bench["Pedido"] = unidad_de_pedido(bench)
@@ -351,8 +351,8 @@ class Rechazo(BaseModel):
 
 
 def _quien_decide(request: Request) -> str:
-    """De quién es un rechazo: el administrador decide por él (no por todos), un amigo por él."""
-    return usuario_de(request).persona or DUENO_POR_DEFECTO
+    """De quién es un rechazo: la misma persona con cuya configuración se mide (`persona_configura`)."""
+    return persona_configura(usuario_de(request)) or DUENO_POR_DEFECTO
 
 
 @router.post("/rechazos", status_code=201)

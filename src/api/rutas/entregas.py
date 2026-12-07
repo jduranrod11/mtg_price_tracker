@@ -12,7 +12,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from src.api.acceso import usuario_de
+from src.api.acceso import persona_configura, usuario_de
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.db.entregas import (
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api", tags=["entregas"])
 
 
 def _persona(request: Request) -> str:
-    return usuario_de(request).persona or DUENO_POR_DEFECTO
+    return persona_configura(usuario_de(request)) or DUENO_POR_DEFECTO
 
 
 @router.get("/entregas")

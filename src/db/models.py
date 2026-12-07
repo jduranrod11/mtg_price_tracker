@@ -502,7 +502,7 @@ class OfertaExcluida(Base):
     activa = Column(Boolean, nullable=False, default=True, server_default=text("1"))
     # De quién es el rechazo (2026-12-07): cada persona decide qué ofertas no le sirven, y el
     # de una no saca la oferta del ranking de las demás. Los anteriores son del administrador.
-    persona = Column(String, nullable=False, default="Pepe", server_default=text("'Pepe'"))
+    persona = Column(String, nullable=False, default="Pepe", server_default=text("'Pepe'"))   # = DUENO_POR_DEFECTO (src/db/wishlist.py)
 
     __table_args__ = (
         Index('uq_oferta_excluida', 'persona', 'carta_nombre', 'tienda', 'clave', unique=True),
@@ -537,7 +537,7 @@ class OfertaImpresion(Base):
     clave = Column(String, nullable=False)
     es_la_impresion = Column(Boolean, nullable=False)
     # De quién es el veredicto (2026-12-07), como los rechazos: cada persona decide por la suya.
-    persona = Column(String, nullable=False, default="Pepe", server_default=text("'Pepe'"))
+    persona = Column(String, nullable=False, default="Pepe", server_default=text("'Pepe'"))   # = DUENO_POR_DEFECTO (src/db/wishlist.py)
     # Cómo se veía la oferta, para revisar la lista sin abrir la URL.
     etiqueta = Column(String, nullable=True)
     creada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))

@@ -38,7 +38,7 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   alguien surte efecto de inmediato.
 * **Administrador**: el correo en `administradores` de `auth.env` (Pepe). `RUTAS_DE_ADMINISTRADOR`
   rechaza a los amigos: corridas, pase, reporte, sondeos, whatsapp, salud, evolucion, ajustes
-  (salvo cargar e importar un mazo propio, `RUTAS_DE_AMIGO_EN_AJUSTES`), rechazos, veredictos,
+  (salvo cargar e importar un mazo propio, `RUTAS_DE_AMIGO_EN_AJUSTES`),
   `POST /api/personas`, `catalogo.csv`, el historial y las comparaciones de búsquedas.
 * **`usuario_de` falla cerrado** con login configurado. Con `request=None` (la foto del móvil,
   `src/movil.py`, llama las rutas como funciones) el usuario es el administrador local.
@@ -94,6 +94,12 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   erróneas que el administrador ya había rechazado (el Demonic Tutor Emeritus de cardnexus, la
   Art Series de Galadriel's Dismissal) hasta que las rechace él. Qué tiendas se recorren sigue
   siendo del administrador (lacripta, en mantención).
+  **Con la configuración de quién se mide y a nombre de quién se guarda** lo dice un solo helper,
+  `persona_configura` (`acceso.py`): un amigo o «ver como», la suya; cualquier administrador, la
+  del administrador (`DUENO_POR_DEFECTO`). Con dos helpers, un segundo administrador guardaba a su
+  nombre y medía con el de Pepe (`revisor-reglas`). El costo de un mazo y «La compré» se miden con
+  la de su **dueño** o de **quien compra**, aunque mire el administrador; el panel de ofertas, con
+  la de quien mira.
 
 * **«Ver como»** (2026-12-07, pedido del usuario: «ver exactamente lo que ve Mari, Adriano, o bien
   Pepe pero no como admin»). Se eligió esto y no un segundo Gmail para Pepe o un interruptor
@@ -179,5 +185,5 @@ una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 | `tests/test_cuentas.py` | Las pruebas de cuentas, una por hallazgo, y las de «Ver como» |
 | `web/src/lib/sesion.tsx` | Contexto de sesión del front (entrar, salir, administrador, `verComo`) |
 | `web/src/componentes/Entrar.tsx` | Pantalla de entrada con Google (Firebase dinámico) |
-| `src/api/rutas/{mercado,mazos,coleccion,compras,ajustes,operacion,busqueda}.py`, `src/db/{personas,mazos}.py`, `src/api/app.py`, `src/movil.py` | Acotan por persona (sus reglas de tema están en su propio archivo de reglas) |
+| `src/api/rutas/{mercado,mazos,coleccion,compras,ajustes,operacion,busqueda,entregas}.py`, `src/db/{personas,mazos}.py`, `src/api/app.py`, `src/movil.py` | Acotan por persona (sus reglas de tema están en su propio archivo de reglas) |
 | `web/src/{App,componentes/Layout,componentes/SelectorPersona,paginas/Comprar,paginas/Mazos,paginas/Buscar}.tsx` | Ocultan lo de administrador y usan la sesión |

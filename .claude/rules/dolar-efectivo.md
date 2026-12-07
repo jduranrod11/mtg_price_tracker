@@ -129,7 +129,14 @@ paths:
      cuáles sirven (ver *Identidad de un token*).
    * **La rechazaste a mano** (`dim_oferta_excluida`), que es la salida para lo que ninguna
      regla cubre: un título mal parseado, un vendedor que publica cualquier cosa. Se rechaza
-     desde *Análisis de Mercado* → *Ofertas de…*, y se deshace en *Administración*.
+     y se deshace desde el panel de ofertas de la carta. **Desde el 2026-12-07 el rechazo es
+     de quien lo hace** (`persona`, decisión del usuario): saca la oferta de su ranking y no
+     del de los demás; *Ajustes → Rechazos* lista los del administrador.
+
+   **El snapshot es el de una persona** (2026-12-07): `cargar_precios_vigentes(persona=...)` y
+   `cargar_historial(persona=...)` aplican su entrega (`costos-compra.md`) y sus rechazos; sin
+   persona, los del administrador, que usan la corrida, el reporte, las alertas y el móvil. El
+   cálculo y los umbrales no cambian: solo con qué configuración se mide.
 
    `marcar_elegibilidad()` las marca con `Elegible` y `Motivo_Descarte`; `elegir_mejor_oferta`
    y el benchmark solo miran las elegibles. Decisiones que conviene no deshacer:

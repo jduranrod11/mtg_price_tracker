@@ -36,7 +36,7 @@ from src.analytics import (
     MOTIVO_SIN_EDICION,
     TOLERANCIA_PREFERENCIA,
 )
-from src.api.acceso import persona_de, usuario_de
+from src.api.acceso import persona_configura, persona_de, usuario_de
 from src.db.wishlist import DUENO_POR_DEFECTO
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
@@ -504,8 +504,7 @@ class Veredicto(BaseModel):
 
 def _quien_mira(request: Request) -> Optional[str]:
     """La persona con cuya configuración se mide: un amigo (o «ver como»); None, el administrador."""
-    usuario = usuario_de(request)
-    return None if usuario.admin else usuario.persona
+    return persona_configura(usuario_de(request))
 
 
 @router.post("/busquedas/{id_busqueda}/veredictos")

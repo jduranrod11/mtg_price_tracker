@@ -281,6 +281,7 @@ export function useRechazarOferta() {
       cliente.invalidateQueries({ queryKey: ['carrito'] })
       cliente.invalidateQueries({ queryKey: ['ofertas'] })
       cliente.invalidateQueries({ queryKey: ['optimizador'] })
+      cliente.invalidateQueries({ queryKey: ['mazo'] })   // el costo de completar usa tus rechazos
     },
   })
 }
@@ -787,6 +788,7 @@ export function useDeshacerRechazo() {
       cliente.invalidateQueries({ queryKey: ['carrito'] })
       cliente.invalidateQueries({ queryKey: ['ofertas'] })
       cliente.invalidateQueries({ queryKey: ['optimizador'] })
+      cliente.invalidateQueries({ queryKey: ['mazo'] })   // el costo de completar usa tus rechazos
     },
   })
 }

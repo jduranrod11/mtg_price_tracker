@@ -7,6 +7,7 @@ paths:
   - "src/db/tiendas.py"
   - "src/api/rutas/mercado.py"
   - "src/api/rutas/entregas.py"
+  - "web/src/paginas/Entregas.tsx"
   - "tests/test_por_persona.py"
   - "tests/test_costos_tienda.py"
   - "tests/test_entregas.py"
@@ -31,8 +32,9 @@ paths:
    * **La entrega es una tabla y no un par de columnas** porque una tienda ofrece varias formas
      a la vez ("retiro gratis en Providencia" *y* "despacho $3.500, gratis sobre $50.000"), y
      eso con dos booleanos no se puede escribir.
-   * **`preferida` decide con cuál se compara la tienda**; a falta de una marcada, gana la más
-     barata. Es la respuesta a "para esta tienda, ¿retiro o envío?". Solo puede haber una por
+   * **`preferida` decide con cuál se compara la tienda para el administrador** (las demás
+     personas eligen la suya desde el 2026-12-07, ver *Cómo recibe cada persona*); a falta de
+     una marcada, gana la más barata. Es la respuesta a "para esta tienda, ¿retiro o envío?". Solo puede haber una por
      tienda, y esa invariante la sostienen los helpers de `src/db/entregas.py`, no la base:
      SQLite no tiene índices únicos parciales portables.
    * El viejo `retiro_en_tienda` era **informativo** —no descontaba nada—, así que una tienda
@@ -144,7 +146,10 @@ total de todos, y un amigo de otra comuna veía totales que suponían retirar do
 * **La entrega de un vendedor del marketplace es una para todos** (`dim_vendedor_entrega`): el
   punto de entrega de un vendedor es un dato suyo, pero si conviene ir a buscarlo es de cada
   persona. Hoy manda sobre la elección de cada uno.
-* **El historial de 30 días y las alertas miden con la entrega del administrador.**
+* **Las alertas, el reporte, el móvil y *Evolución* miden con la entrega y los rechazos del
+  administrador**: son suyos. El «mínimo de 30 días» del carrito de un amigo sí sale con los suyos
+  (`cache.resumen(persona=...)`), y lo paga la primera visita suya después de cada corrida (el
+  historial de 30 días tarda ~3 s; solo el del administrador se precalienta).
 
 * **El envío gratis se estima, no se calcula, al comparar cartas sueltas** (Reglas de
   Negocio #7): `calcular_precio_total` decide si el pedido alcanza el umbral multiplicando el

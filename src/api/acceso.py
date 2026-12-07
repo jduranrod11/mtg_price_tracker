@@ -284,6 +284,15 @@ def persona_de(usuario: Usuario, pedida: Optional[str]) -> Optional[str]:
     return pedida if usuario.admin else usuario.persona
 
 
+def persona_configura(usuario: Usuario) -> Optional[str]:
+    """Con la configuración de quién se mide y a nombre de quién se guarda lo que es de cada uno
+    (entrega, rechazos, veredictos; 2026-12-07): un amigo (o «ver como»), la suya; cualquier
+    administrador, None, que es la del administrador (`DUENO_POR_DEFECTO`). Un solo lugar para
+    leer y escribir: si no, un segundo administrador guardaría a su nombre y mediría con el de Pepe
+    (lo encontró `revisor-reglas`)."""
+    return None if usuario.admin else usuario.persona
+
+
 def exigir_propia(usuario: Usuario, dueno: Optional[str]) -> None:
     """403 si un amigo toca algo que no es suyo (un mazo, una compra, una copia)."""
     if not usuario.admin and dueno != usuario.persona:

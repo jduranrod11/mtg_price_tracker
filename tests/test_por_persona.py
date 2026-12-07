@@ -134,7 +134,78 @@ def test_la_busqueda_mide_con_la_entrega_de_quien_mira(base) -> None:  # noqa: F
     with Sesion() as sesion:
         registrar_tienda(sesion, "https://www.catlotus.cl")
     _con_entregas(Sesion)
+    tienda_id = _catlotus(Sesion)
     with Sesion() as sesion:
-        de_pepe = condiciones_tiendas(sesion).set_index("Tienda")["Modalidad_Entrega"].iloc[0]
-        de_mari = condiciones_tiendas(sesion, "Mari").set_index("Tienda")["Modalidad_Entrega"].iloc[0]
+        nombre = sesion.get(Tienda, tienda_id).nombre
+        de_pepe = condiciones_tiendas(sesion).set_index("Tienda").loc[nombre, "Modalidad_Entrega"]
+        de_mari = condiciones_tiendas(sesion, "Mari").set_index("Tienda").loc[nombre, "Modalidad_Entrega"]
     assert (de_pepe, de_mari) == ("retiro_tienda", "envio_domicilio")
+
+
+
+# --- Los caminos que miden con la entrega de alguien (revisión del 2026-12-07) --------------
+
+def test_el_optimizador_y_el_costo_del_mazo_usan_la_entrega_de_su_dueno(app, base) -> None:  # noqa: F811
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    tienda_id = _con_entregas(Sesion)
+    pepe = _entrar(app, "pepe")
+
+    def costo_mazo(cliente) -> float:
+        return cliente.get(f"/api/mazos/{id_mari}").json()["costo"]["total_clp"]
+
+    con_envio = mari.get("/api/optimizador").json()["total"]
+    mazo_con_envio = costo_mazo(mari)
+    # El administrador mirando el mazo de Mari ve lo que le costaría a ella, no a él.
+    assert costo_mazo(pepe) == mazo_con_envio
+    mari.put(f"/api/entregas/{tienda_id}", json={"modalidad": "retiro_tienda"})
+    assert mari.get("/api/optimizador").json()["total"] == con_envio - 3000
+    assert costo_mazo(mari) == mazo_con_envio - 3000
+
+
+def test_la_compre_mide_con_la_entrega_de_quien_compra(app, base) -> None:  # noqa: F811
+    _, Sesion, _ = base
+    mari, _ = _mazo_de_mari(app)
+    _con_entregas(Sesion)
+    oferta = next(o for o in mari.get("/api/cartas/Defile/ofertas").json()["ofertas"] if not o["es_benchmark"])
+    pedido = {"carta": "Defile", "tienda": oferta["tienda"], "url": oferta["url"], "edicion": oferta["edicion"],
+              "idioma": oferta["idioma"], "estado": oferta["estado"], "acabado": oferta["acabado"],
+              "precio": oferta["precio"]}
+    de_mari = mari.post("/api/compras", json={**pedido, "persona": "Mari"}).json()
+    de_pepe = _entrar(app, "pepe").post("/api/compras", json={**pedido, "persona": "Pepe"}).json()
+    assert de_pepe["costo_real"] == 700 and de_mari["costo_real"] > 700
+    # Una persona que no existe no deja un snapshot suyo en el caché: se rechaza antes.
+    assert _entrar(app, "pepe").post("/api/compras", json={**pedido, "persona": "Nadie"}).status_code == 422
+
+
+def test_ver_como_mide_y_guarda_como_esa_persona(app, base) -> None:  # noqa: F811
+    _, Sesion, _ = base
+    _mazo_de_mari(app)
+    tienda_id = _con_entregas(Sesion)
+    pepe = _entrar(app, "pepe")
+    assert pepe.post("/api/sesion/ver-como", json={"persona": "Mari"}).status_code == 200
+    assert _defile(pepe)["precio_total"] > 700                 # la entrega de Mari: envío
+    pepe.put(f"/api/entregas/{tienda_id}", json={"modalidad": "retiro_tienda"})
+    pepe.delete("/api/sesion/ver-como")
+    with Sesion() as sesion:
+        assert entrega_de(sesion, "Mari", tienda_id).modalidad == "retiro_tienda"
+        assert entrega_de(sesion, None, tienda_id).modalidad == "retiro_tienda"   # la suya no cambió
+    assert _defile(pepe)["precio_total"] == 700
+
+
+def test_un_amigo_da_un_veredicto_a_su_nombre(app, base, monkeypatch) -> None:  # noqa: F811
+    from src.api.rutas import busqueda as rutas_busqueda
+    from src.db.veredictos import veredictos_de
+    from src.busqueda import CartaResuelta, ImpresionBuscada
+    _, Sesion, _ = base
+    mari = _entrar(app, "mari")
+    carta = CartaResuelta(nombre="Heliod, Sun-Crowned",
+                          impresion=ImpresionBuscada(set_code="sld", set_nombre="Secret Lair Drop", numero="2165"))
+    monkeypatch.setattr(rutas_busqueda, "_guardada_o_404", lambda _id, _cache: {"carta": carta})
+    respuesta = mari.post("/api/busquedas/x/veredictos",
+                          json={"tienda": "paytowin", "clave": "https://www.paytowin.cl/p", "es_la_impresion": False})
+    assert respuesta.status_code == 200
+    with Sesion() as sesion:
+        assert veredictos_de(sesion, "Heliod, Sun-Crowned", "sld", "2165", "Mari") == {
+            ("paytowin", "https://www.paytowin.cl/p"): False}
+        assert veredictos_de(sesion, "Heliod, Sun-Crowned", "sld", "2165") == {}

@@ -153,24 +153,34 @@ class CacheDatos:
                 return fichas_de_tokens(sesion)
         return self.obtener("fichas", _leer)
 
-    def historial(self, dias: Optional[int]) -> pd.DataFrame:
-        return self.obtener(("historial", dias), lambda: cargar_historial(self.engine, dias=dias))
+    # La historia, como el snapshot, es la que ve una persona (2026-12-07): con su entrega y sus
+    # rechazos. El administrador (persona None) usa las claves de siempre, que se precalientan.
+    @staticmethod
+    def _de(persona: Optional[str]) -> tuple:
+        return () if es_del_administrador(persona) else (persona,)
 
-    def serie(self, dias: Optional[int], tasa: float, canasta: int, tolerancia: float) -> pd.DataFrame:
+    def historial(self, dias: Optional[int], persona: Optional[str] = None) -> pd.DataFrame:
+        persona = None if es_del_administrador(persona) else persona
+        return self.obtener(("historial", dias, *self._de(persona)),
+                            lambda: cargar_historial(self.engine, dias=dias, persona=persona))
+
+    def serie(self, dias: Optional[int], tasa: float, canasta: int, tolerancia: float,
+              persona: Optional[str] = None) -> pd.DataFrame:
         """Serie diaria del ranking con los mismos parámetros que la vista."""
         return self.obtener(
-            ("serie", dias, tasa, canasta, round(tolerancia, 4)),
+            ("serie", dias, tasa, canasta, round(tolerancia, 4), *self._de(persona)),
             lambda: serie_mejor_oferta(
-                self.historial(dias), tasa_ref=tasa, canasta=canasta, tolerancia=tolerancia
+                self.historial(dias, persona), tasa_ref=tasa, canasta=canasta, tolerancia=tolerancia
             ),
         )
 
-    def resumen(self, dias: Optional[int], tasa: float, canasta: int, tolerancia: float) -> pd.DataFrame:
+    def resumen(self, dias: Optional[int], tasa: float, canasta: int, tolerancia: float,
+                persona: Optional[str] = None) -> pd.DataFrame:
         """Resumen del período por carta (mínimo, mediana, vs. mínimo...)."""
         def _calcular() -> pd.DataFrame:
-            serie = self.serie(dias, tasa, canasta, tolerancia)
+            serie = self.serie(dias, tasa, canasta, tolerancia, persona)
             return resumen_historico(serie) if not serie.empty else pd.DataFrame()
-        return self.obtener(("resumen", dias, tasa, canasta, round(tolerancia, 4)), _calcular)
+        return self.obtener(("resumen", dias, tasa, canasta, round(tolerancia, 4), *self._de(persona)), _calcular)
 
     def cobertura(self, dias: Optional[int]) -> pd.DataFrame:
         return self.obtener(("cobertura", dias), lambda: cargar_cobertura(self.engine, dias=dias))

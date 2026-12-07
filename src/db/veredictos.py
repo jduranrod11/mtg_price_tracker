@@ -128,6 +128,7 @@ def aplicar_cambios_veredictos(
     numero: str,
     cambios: Dict[int, Optional[bool]],
     filas: List[dict],
+    persona: str = DUENO_POR_DEFECTO,
 ) -> List[str]:
     """Persiste los veredictos de la grilla. Devuelve `tienda: sí/no/automático`.
 
@@ -143,7 +144,7 @@ def aplicar_cambios_veredictos(
         fila = filas[posicion]
         guardar_veredicto(
             session, carta_nombre, set_code, numero, fila["Tienda"], fila["Clave"], valor,
-            etiqueta=fila.get("Titulo"),
+            etiqueta=fila.get("Titulo"), persona=persona,
         )
         texto = "automático" if valor is None else ("es" if valor else "no es")
         anotadas.append(f"{fila['Tienda']}: {texto}")
