@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import pytest
 
 from src.db import MODALIDADES, listar_entregas, listar_wishlist, membresias
-from src.db.models import OfertaExcluida, Tienda, TokenImpresion, VendedorEntrega
+from src.db.models import OfertaExcluida, Tienda, TokenImpresion, VendedorEntrega, Wishlist
 from tests.test_api import _cliente, base, entorno  # noqa: F401  (fixtures)
 
 
@@ -37,22 +37,21 @@ def test_una_barra_simple_se_rechaza(base, entorno):
     assert "//" in respuesta.json()["detail"]
 
 
-def test_desactivar_una_carta_la_saca_del_carrito(base, entorno):
+def test_una_carta_de_mazo_no_tiene_interruptor(base, entorno):
+    """Decisión del usuario (2026-12-07): sus decisiones en *Ajustes* no deciden por los mazos de
+    nadie. Una carta de mazo se busca mientras a alguien le falte; apagarla responde 409 y no la
+    saca de ningún carrito. El interruptor queda para las sueltas y los tokens."""
     engine, Sesion, _ = base
     with _cliente(base, entorno) as cliente:
         assert len(cliente.get("/api/carrito").json()["cartas"]) == 2
         cartas = cliente.get("/api/ajustes/wishlist").json()["cartas"]
         defile = next(c for c in cartas if c["carta_nombre"] == "Defile")
-        cliente.patch(f"/api/ajustes/wishlist/{defile['id']}", json={"activa": False})
-        carrito = cliente.get("/api/carrito").json()
-        cliente.patch(f"/api/ajustes/wishlist/{defile['id']}", json={"activa": True})
-        de_vuelta = cliente.get("/api/carrito").json()
-
-    assert [c["carta"] for c in carrito["cartas"]] == ["Sol Ring"]
-    assert len(de_vuelta["cartas"]) == 2
+        respuesta = cliente.patch(f"/api/ajustes/wishlist/{defile['id']}", json={"activa": False})
+        assert respuesta.status_code == 409
+        assert len(cliente.get("/api/carrito").json()["cartas"]) == 2
     with Sesion() as sesion:
-        # Apagarla y reactivarla no le toca los mazos.
         assert [m.mazo for m in membresias(sesion)["Defile"]] == ["Sheoldred, the Apocalypse"]
+        assert sesion.query(Wishlist).filter(Wishlist.carta_nombre == "Defile").one().activa is True
 
 
 def test_apagar_un_mazo_lo_saca_del_carrito_y_lo_anuncia(base, entorno):

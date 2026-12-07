@@ -101,14 +101,16 @@ def membresias(session: Session) -> Dict[str, List[MembresiaCarta]]:
 def se_busca(entrada: Wishlist, suyas: Optional[List[MembresiaCarta]]) -> bool:
     """Si la carta sale a buscarse hoy.
 
-    Su interruptor encendido y, si es de algún mazo, pendiente para alguien.
+    Una carta de mazo se busca si está **pendiente para alguien** (en un mazo encendido
+    suyo y no la tiene), sin mirar su interruptor: desde el 2026-12-07 el interruptor de
+    *Ajustes* no decide por los mazos de otras personas (decisión del usuario: «mis
+    decisiones en ajustes no debieran afectar la experiencia de los usuarios»). Cada
+    uno dice "ya la tengo" en su mazo o pausa el mazo entero.
     Una carta sin mazos (suelta, o un token) depende solo de su interruptor.
     Una que salió de todos sus mazos ya no la pide nadie: no se busca.
     """
-    if not entrada.activa:
-        return False
     if not suyas:
-        return True
+        return bool(entrada.activa)
     return any(m.pendiente for m in suyas)
 
 

@@ -140,12 +140,14 @@ def test_sin_tasa_el_carrito_responde_409_y_no_revienta(base, entorno):
 
 
 def test_una_carta_desactivada_no_se_ofrece_para_comprar(base, entorno):
-    from src.db import desactivar_carta
+    # Desde el 2026-12-07 "ya no la busco" de una carta de mazo es de su dueño ("ya la tengo"):
+    # el interruptor de la wishlist no decide por los mazos.
+    from src.db.wishlist import marcar_en_coleccion
 
     engine, Sesion, _ = base
     with _cliente(base, entorno) as cliente:
         with Sesion() as sesion:
-            desactivar_carta(sesion, "Defile")
+            marcar_en_coleccion(sesion, "Pepe", "Defile", True)
         sin_inactivas = cliente.get("/api/carrito").json()
         con_inactivas = cliente.get("/api/carrito", params={"incluir_inactivas": True}).json()
 
@@ -192,9 +194,10 @@ def test_el_cache_se_invalida_cuando_otro_proceso_escribe(base, entorno):
     engine, Sesion, tmp_path = base
     with _cliente(base, entorno) as cliente:
         assert len(cliente.get("/api/carrito").json()["cartas"]) == 2
-        # Otra conexión, como el pipeline o el dashboard viejo: desactiva Sol Ring.
+        # Otra conexión, como el pipeline o una consola: Pepe ya tiene Sol Ring.
         externa = sqlite3.connect(tmp_path / "api.db")
-        externa.execute("UPDATE dim_wishlist SET activa = 0 WHERE carta_nombre = 'Sol Ring'")
+        externa.execute("INSERT INTO dim_coleccion (dueno, carta_nombre, desde_utc) "
+                        "VALUES ('Pepe', 'Sol Ring', '2026-01-01 00:00:00')")
         externa.commit()
         externa.close()
         assert [c["carta"] for c in cliente.get("/api/carrito").json()["cartas"]] == ["Defile"]

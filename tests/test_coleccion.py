@@ -177,10 +177,10 @@ def test_un_dueno_con_separador_se_rechaza(sesion: Session) -> None:
         importar_manabox(sesion, CSV, "Pepe, Mari", "Todo")
 
 
-def test_una_carta_apagada_a_mano_ya_no_se_buscaba(sesion: Session) -> None:
-    # Medido con el CSV real del usuario: las 18 cartas de sus mazos que trae su
-    # colección ya estaban apagadas a mano en la wishlist (las había marcado antes de
-    # tener colección). Ya no le faltan, pero no "dejan de buscarse": no se buscaban.
+def test_una_carta_de_mazo_apagada_a_mano_igual_se_buscaba(sesion: Session) -> None:
+    # Medido con el CSV real del usuario: 18 cartas de sus mazos ya estaban apagadas a mano.
+    # Hasta el 2026-12-07 eso las sacaba de la búsqueda; desde entonces el interruptor no decide
+    # por los mazos, así que se buscaban por el suyo y la colección las deja de buscar.
     from src.db.wishlist import desactivar_carta
 
     agregar_a_wishlist(sesion, "Damn", MAZO, dueno="Pepe")
@@ -188,7 +188,7 @@ def test_una_carta_apagada_a_mano_ya_no_se_buscaba(sesion: Session) -> None:
     desactivar_carta(sesion, "Damn")
     resultado = importar_manabox(sesion, CSV, "Pepe", "Todo")
     assert resultado.ya_no_le_faltan == ["Damn"]
-    assert resultado.dejan_de_buscarse == [] and resultado.siguen_buscandose == []
+    assert resultado.dejan_de_buscarse == ["Damn"] and resultado.siguen_buscandose == []
 
 
 def test_las_listas_y_copias_vuelven_con_su_zona_utc(sesion: Session) -> None:

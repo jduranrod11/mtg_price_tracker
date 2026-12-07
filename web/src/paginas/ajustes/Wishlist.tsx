@@ -534,7 +534,7 @@ export function Wishlist() {
                     {faltan.length > 1 && (
                       <Insignia tono="medio" className="ml-1.5" title={`Le falta a ${faltan.join(' y ')}: una por persona, o avisar.`}>compartida</Insignia>
                     )}
-                    {c.activa && !c.buscada && c.mazos.length > 0 && (
+                    {!c.buscada && c.mazos.length > 0 && (
                       <Insignia className="ml-1.5" title="Ningún mazo encendido la pide: sus dueños ya la tienen, o sus mazos están apagados">no se pide</Insignia>
                     )}
                     {c.ficha && <p className="text-xs text-tenue">{c.ficha}</p>}
@@ -543,10 +543,16 @@ export function Wishlist() {
                     <MazosDeCarta carta={c} ocupado={escribir.isPending} alMarcar={(d, laTiene) => marcar(c, d, laTiene)} />
                   </td>
                   <td className="py-1.5 pr-2 text-right">
-                    <Interruptor
-                      activo={c.activa} etiqueta={c.activa ? 'Dejar de seguir' : 'Seguir'}
-                      alCambiar={(activa) => escribir.mutate({ metodo: 'PATCH', ruta: `wishlist/${c.id}`, cuerpo: { activa } })}
-                    />
+                    {/* Una carta de mazo no tiene interruptor: se busca mientras a alguien le falte
+                        (2026-12-07); cada persona la marca «ya la tengo» en la columna de mazos. */}
+                    {c.mazos.length === 0 ? (
+                      <Interruptor
+                        activo={c.activa} etiqueta={c.activa ? 'Dejar de seguir' : 'Seguir'}
+                        alCambiar={(activa) => escribir.mutate({ metodo: 'PATCH', ruta: `wishlist/${c.id}`, cuerpo: { activa } })}
+                      />
+                    ) : (
+                      <span className="text-xs text-tenue" title="Se busca mientras a alguien le falte en un mazo encendido">por sus mazos</span>
+                    )}
                   </td>
                 </tr>
               )

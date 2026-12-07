@@ -230,11 +230,18 @@ class CambioActiva(BaseModel):
 
 @router.patch("/wishlist/{id_carta}")
 def cambiar_carta(id_carta: int, cambio: CambioActiva, cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    """Seguir o dejar de seguir la carta, para todos. "Ya la tengo" de una persona es `/coleccion`."""
+    """Seguir o dejar de seguir una carta suelta o un token. "Ya la tengo" de una persona es `/coleccion`.
+
+    Una carta de mazo no tiene interruptor (2026-12-07): se busca si a alguien le falta en un
+    mazo encendido, y cada persona decide por la suya ("ya la tengo", pausar el mazo).
+    """
     with cache.sesiones() as sesion:
         fila = sesion.get(Wishlist, id_carta)
         if fila is None:
             raise HTTPException(404, "Esa carta ya no está en la wishlist.")
+        if membresias(sesion).get(fila.carta_nombre):
+            raise HTTPException(409, "Esta carta la piden mazos: se busca mientras a alguien le falte. "
+                                     "Márcala «ya la tengo» para quien la tenga, o pausa el mazo.")
         activadas, desactivadas = aplicar_cambios_activa(sesion, {0: {"activa": cambio.activa}}, [_fila_wishlist(fila)])
     cache.invalidar()
     return {"activadas": activadas, "desactivadas": desactivadas}

@@ -55,8 +55,9 @@ def test_devuelve_el_mismo_formato_que_cartas_target(session):
 
 
 def test_las_cartas_inactivas_no_se_buscan(session):
+    # El interruptor rige las cartas sueltas (y los tokens): Skullclamp no tiene mazo.
     agregar_a_wishlist(session, "Defile", "Sheoldred, the Apocalypse")
-    agregar_a_wishlist(session, "Skullclamp", "The Unbeatable Squirrel Girl")
+    agregar_a_wishlist(session, "Skullclamp")
 
     assert desactivar_carta(session, "Skullclamp") is True
 
@@ -67,7 +68,7 @@ def test_las_cartas_inactivas_no_se_buscan(session):
 
 
 def test_todas_inactivas_equivale_a_wishlist_vacia(session):
-    agregar_a_wishlist(session, "Defile", "Sheoldred, the Apocalypse")
+    agregar_a_wishlist(session, "Defile")
     desactivar_carta(session, "Defile")
 
     with pytest.raises(WishlistVacia):
@@ -445,8 +446,12 @@ def test_borrar_un_mazo_que_no_existe_avisa(session):
         borrar_mazo(session, 999)
 
 
-def test_apagar_la_carta_la_saca_para_todos(session):
-    """`activa` sigue siendo "no la sigo": para cualquier persona."""
+def test_el_interruptor_no_saca_una_carta_de_mazo(session):
+    """Decisión del usuario (2026-12-07): el interruptor de *Ajustes* no decide por los mazos de
+    nadie. Sol Ring sigue buscándose mientras le falte a alguien; cada uno dice "ya la tengo"."""
     _mio_y_de_pedro(session)
     desactivar_carta(session, "Sol Ring")
+    assert "Sol Ring" in obtener_wishlist_activa(session)
+    marcar_en_coleccion(session, "Pepe", "Sol Ring", True)
+    marcar_en_coleccion(session, "Pedro", "Sol Ring", True)
     assert "Sol Ring" not in obtener_wishlist_activa(session)

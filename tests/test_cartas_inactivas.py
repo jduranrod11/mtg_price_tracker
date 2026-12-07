@@ -17,7 +17,7 @@ from src.analytics.historico import cargar_historial
 from src.db.ejecuciones import abrir_ejecucion, cerrar_ejecucion
 from src.db.models import Base, TasaCambio
 from src.db.tiendas import registrar_tienda
-from src.db.wishlist import agregar_a_wishlist, cambiar_mazo_activo, desactivar_carta
+from src.db.wishlist import DUENO_POR_DEFECTO, agregar_a_wishlist, cambiar_mazo_activo, marcar_en_coleccion
 from src.pipeline import cargar_precios, sincronizar_dimensiones
 
 TIENDA = "https://www.catlotus.cl"
@@ -66,8 +66,10 @@ def base(tmp_path):
 
 
 def _desactivar(Sesion, carta: str) -> None:
+    """"Ya la compré" de una carta de mazo: desde el 2026-12-07 es la marca de su dueño, no el
+    interruptor de la wishlist (que no decide por los mazos)."""
     with Sesion() as sesion:
-        desactivar_carta(sesion, carta)
+        marcar_en_coleccion(sesion, DUENO_POR_DEFECTO, carta, True)
 
 
 # ---------- Consulta ----------

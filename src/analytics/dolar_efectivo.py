@@ -320,11 +320,13 @@ def _construir_query_precios(
             w.generado_por AS Generado_Por,
             -- Si la carta se sigue buscando HOY. Es configuración, no historial:
             -- una carta comprada deja de ofrecerse también en las corridas ya
-            -- cargadas. Sin fila en la wishlist no se busca. Su interruptor
-            -- encendido y, si es de algún mazo, pendiente para alguien; una carta
-            -- sin mazos (suelta, token) depende solo de su interruptor.
-            CASE WHEN COALESCE(w.activa, 0) = 1
-                      AND (mp.carta_nombre IS NULL OR mp.pendientes > 0)
+            -- cargadas. Sin fila en la wishlist no se busca. Si es de algún mazo,
+            -- pendiente para alguien, sin mirar su interruptor (que desde el
+            -- 2026-12-07 no decide por los mazos de nadie); una carta sin mazos
+            -- (suelta, token) depende solo de su interruptor. Igual que `se_busca`.
+            CASE WHEN w.carta_nombre IS NOT NULL
+                      AND ((mp.carta_nombre IS NULL AND COALESCE(w.activa, 0) = 1)
+                           OR mp.pendientes > 0)
                  THEN 1 ELSE 0 END AS Activa,
             t.nombre AS Tienda,
             p.edicion AS Edicion,

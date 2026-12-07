@@ -82,9 +82,17 @@ también las necesitaba. El modelo separa tres cosas:
   a mano (interruptor de *Ajustes*, `desactivar_carta`) no se marca y no lo enciende un mazo;
   cualquier interruptor a mano limpia la marca. Una carta que ya estaba apagada a mano no se
   marca al borrar.
-* `activa` quedó como "seguir la carta", para todos. Desactivarla la saca también del mazo de
-  cualquier otra persona; "ya la tengo" es la colección (*Ajustes → Wishlist*, un botón por
-  persona en cada carta).
+* `activa` quedó como "seguir la carta", y **desde el 2026-12-07 solo para las cartas sin mazo
+  (sueltas y tokens)**. Decisión del usuario con la app abierta a amigos: «mis decisiones en
+  ajustes no debieran afectar la experiencia de los usuarios». Medido ese día: 35 cartas de los
+  mazos de Mari y Adriano (Sol Ring, Path to Exile, Grave Titan...) no se buscaban porque Pepe
+  las había apagado antes de la colección. Ahora una carta de mazo se busca si está pendiente
+  para alguien (`se_busca` y la columna `Activa`, con el mismo predicado), *Ajustes* no le
+  muestra interruptor ("por sus mazos") y `PATCH /api/ajustes/wishlist/{id}` responde 409. Cada
+  persona dice "ya la tengo" (la colección, un botón por persona en cada carta) o pausa su
+  mazo. La migración `a3d9e6f1c072` pasó las apagadas de los mazos de Pepe a marcas suyas para
+  que su carrito no cambiara: medido, no agregó ninguna (las 70 ya estaban en su colección);
+  la corrida pasó de 217 a 252 cartas (Mari de 79 a 88 buscadas, Adriano de 59 a 87, Pepe 77).
 * La migración (`b7e4c2d9f150`) convirtió cada `mazo` en un mazo de "Yo" y cada carta de mazo
   desactivada en una carta de la colección de "Yo", reactivada. Medido sobre la base real: busca
   exactamente las mismas 119 cartas que antes, y el downgrade vuelve al estado anterior. Borra la
@@ -113,7 +121,8 @@ busca) y `solo_activas()` filtra con eso. Es configuración y no historial, como
   muestra el carrito.
 
 **Un mazo entero se apaga con un interruptor propio (`dim_mazo`, 2026-10-09)**, en *Ajustes →
-Wishlist → Mazos*. Una carta se busca y se ofrece si **su fila y su mazo** están encendidos:
+Wishlist → Mazos*. Una carta de mazo se busca y se ofrece si **algún mazo encendido** la pide y a
+su dueño le falta (su fila de la wishlist ya no decide, ver arriba):
 `obtener_wishlist_activa`, `listar_wishlist(solo_activas=True)` y la columna `Activa` de la
 consulta de precios cruzan con `dim_mazo`, así que lo respetan el pipeline, el carrito, el
 optimizador, el reporte, las alertas y el conteo de cartas activas. Decisiones:
