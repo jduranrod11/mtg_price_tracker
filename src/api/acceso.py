@@ -276,6 +276,7 @@ def recortar_importacion(usuario: Usuario, datos: dict) -> dict:
     datos = dict(datos)
     datos["agregadas"] = sorted(datos.get("nuevas_en_mazo", []))
     datos["ya_estaban"], datos["compartidas"], datos["apagadas"] = [], [], []
+    datos["reactivadas"] = []
     return datos
 
 

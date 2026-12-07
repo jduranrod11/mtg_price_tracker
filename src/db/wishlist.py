@@ -264,12 +264,13 @@ def agregar_a_wishlist(
     if entrada is None:
         entrada = Wishlist(
             carta_nombre=carta_nombre, activa=activa,
-            tipo=tipo, generado_por=generado_por,
+            tipo=tipo, generado_por=generado_por, apagada_por_mazo=False,
         )
         session.add(entrada)
         session.flush()
     else:
         entrada.activa = activa
+        entrada.apagada_por_mazo = False
         entrada.tipo = tipo
         entrada.generado_por = generado_por
 
@@ -297,6 +298,7 @@ def desactivar_carta(session: Session, carta_nombre: str) -> bool:
         return False
 
     entrada.activa = False
+    entrada.apagada_por_mazo = False
     session.commit()
     logger.info(f"'{carta_nombre}' desactivada: sale de las próximas corridas.")
     return True
@@ -332,9 +334,16 @@ def marcar_en_coleccion(session: Session, dueno: str, carta_nombre: str, la_tien
 
 
 def marcas_de(session: Session, dueno: str) -> Set[str]:
-    """Las cartas que `dueno` marcó a mano como suyas (`dim_coleccion`), sin las copias: son las que
-    "ya no la tengo" puede desmarcar (las copias se quitan desde la colección)."""
-    return set(session.execute(select(Coleccion.carta_nombre).where(Coleccion.dueno == dueno)).scalars())
+    """Las cartas que `dueno` tiene **solo** por su marca a mano (`dim_coleccion`): son las que
+    "deshacer" puede desmarcar. Si además tiene una copia que cuenta, desmarcar no le quita la
+    carta (se quita desde la colección), así que no se ofrece."""
+    marcadas = set(session.execute(select(Coleccion.carta_nombre).where(Coleccion.dueno == dueno)).scalars())
+    if not marcadas:
+        return marcadas
+    con_copia = set(session.execute(
+        select(Copia.carta_nombre).where(Copia.dueno == dueno, *_COPIA_CUENTA).distinct()
+    ).scalars())
+    return marcadas - con_copia
 
 
 def coleccion_de(session: Session) -> Dict[str, Set[str]]:
@@ -470,7 +479,10 @@ def borrar_mazo(session: Session, mazo_id: int) -> Dict[str, Any]:
     Una carta que se queda **sin ningún mazo** se deja de seguir (`activa`
     falso): si no, pasaría a ser una carta suelta y se buscaría igual, que es lo
     contrario de lo que se pidió al borrar el mazo que la traía. Queda en la
-    wishlist con su historial; se reactiva con el interruptor o reimportando.
+    wishlist con su historial y con `apagada_por_mazo`: volver a importar un mazo
+    que la trae la reactiva sola (decisión del usuario del 2026-12-07, cuando los
+    amigos empezaron a borrar sus mazos). Una carta que ya estaba apagada a mano
+    no se marca: sigue siendo una decisión de alguien.
     La colección de cada persona no se toca: lo que alguien ya tiene, lo sigue
     teniendo.
     """
@@ -490,7 +502,9 @@ def borrar_mazo(session: Session, mazo_id: int) -> Dict[str, Any]:
     ).scalars()) if cartas else set()
     sin_mazo = sorted(set(cartas) - con_otro_mazo)
     for entrada in session.execute(select(Wishlist).where(Wishlist.carta_nombre.in_(sin_mazo))).scalars():
-        entrada.activa = False
+        if entrada.activa:
+            entrada.activa = False
+            entrada.apagada_por_mazo = True
     session.commit()
     logger.info(
         f"Mazo '{nombre}' borrado: {len(cartas)} carta(s) en su lista, "

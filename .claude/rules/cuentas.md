@@ -70,12 +70,15 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   son rutas de `mazos.py` con `_mazo_propio` (solo sus mazos), con los mismos helpers de *Ajustes*:
   - **Borrar el mazo** (`DELETE /api/mazos/{id}`, `borrar_mazo`), con confirmación. La respuesta no
     trae las cartas que dejan de seguirse para todos. Un mazo armado deja sus copias en la colección.
+    Lo que solo pedía ese mazo queda apagado con `apagada_por_mazo`, y volver a importarlo lo
+    reactiva solo (decisión del usuario, `catalogo.md`): borrar y reimportar no deja un mazo sin
+    buscar.
   - **Pausar o reanudar su búsqueda** (`PATCH /api/mazos/{id}` con `activo`, `cambiar_mazo_activo`):
     sus cartas salen de Comprar sin borrar nada; la vista lo avisa («en pausa»).
   - **«Ya la tengo» carta por carta** (`PUT /api/mazos/{id}/coleccion`, `marcar_en_coleccion` a
     nombre del dueño del mazo): solo cartas del mazo y no básicas. «deshacer» aparece solo si la
-    tiene por una marca a mano (`marcada`, `marcas_de`); la que tiene por una copia se quita desde
-    la colección. Antes un amigo solo podía armar el mazo entero, importar ManaBox o cargar cada
+    tiene **solo** por una marca a mano (`marcada`, `marcas_de`: sin una copia que cuente); la que
+    tiene por una copia se quita desde la colección. Antes un amigo solo podía armar el mazo entero, importar ManaBox o cargar cada
     carta como suelta (lo hizo evidente borrar las 35 marcas viejas de Adriano).
   Lo demás de *Ajustes* sigue siendo del administrador porque afecta a todos: el interruptor de una
   carta, cambiar el dueño de un mazo, rechazos, tiendas, entrega, vendedores y tasa.
@@ -134,7 +137,8 @@ El administrador también agrega personas con correo desde el menú «quién soy
 
 ## Medido (2026-12-06)
 
-1650 pytest (19 de cuentas) y 98 de Vitest; con «Ver como» (2026-12-07), 1670 y 101. Probado en el navegador con un `auth.env` de prueba
+1650 pytest (19 de cuentas) y 98 de Vitest; con «Ver como» (2026-12-07), 1670 y 101; con lo
+del propio mazo en *Mazos* (2026-12-07), 1677 (35 de cuentas) y 105. Probado en el navegador con un `auth.env` de prueba
 sobre una copia de la base: 401 sin sesión, pantalla de entrada en oscuro y a 390 px, vista de
 una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 

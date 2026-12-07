@@ -221,6 +221,29 @@ describe('Mazos', () => {
     expect(fetchFalso.mock.calls.some(([, o]) => o?.method === 'DELETE')).toBe(false)
   })
 
+  it('borrar, confirmado, manda el DELETE y vuelve a la lista', async () => {
+    const fetchFalso = servidor()
+    renderizar(<Routes>
+      <Route path="/mazos" element={<p>la lista</p>} />
+      <Route path="/mazos/:id" element={<Mazo />} />
+    </Routes>, '/mazos/7')
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    fireEvent.click(await screen.findByRole('button', { name: 'Borrar mazo' }))
+    expect(await screen.findByText('la lista')).toBeInTheDocument()
+    const [url] = fetchFalso.mock.calls.find(([, o]) => o?.method === 'DELETE')!
+    expect(String(url)).toContain('/api/mazos/7')
+  })
+
+  it('«deshacer» quita la marca de una carta marcada a mano', async () => {
+    const marcada = entrada({ carta_nombre: 'Damn', la_tiene: true, marcada: true })
+    const fetchFalso = servidor({ ...DETALLE, entradas: [...DETALLE.entradas, marcada] })
+    enMazo()
+    fireEvent.click(await screen.findByRole('button', { name: 'deshacer' }))
+    await vi.waitFor(() => expect(fetchFalso.mock.calls.some(([, o]) => o?.method === 'PUT')).toBe(true))
+    const [, opciones] = fetchFalso.mock.calls.find(([, o]) => o?.method === 'PUT')!
+    expect(JSON.parse(String(opciones?.body))).toEqual({ carta: 'Damn', la_tiene: false })
+  })
+
   it('el bracket muestra cada fuente con sus razones, aunque no coincidan', async () => {
     servidor()
     enMazo()

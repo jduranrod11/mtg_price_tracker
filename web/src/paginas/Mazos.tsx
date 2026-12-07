@@ -52,8 +52,8 @@ function AccionesDelMazo({ mazo }: { mazo: ResumenMazo }) {
   const navegar = useNavigate()
   const confirmarBorrado = () => {
     const aviso = mazo.armado
-      ? `¿Borrar «${mazo.nombre}»? Sus cartas siguen en tu colección (se sacan desde Colección).`
-      : `¿Borrar «${mazo.nombre}»? Sus cartas dejan de buscarse para ti.`
+      ? `¿Borrar «${mazo.nombre}»? Sus cartas siguen en la colección (se sacan desde Colección).`
+      : `¿Borrar «${mazo.nombre}»? Lo que solo pedía este mazo deja de buscarse.`
     if (window.confirm(aviso)) borrar.mutate(undefined, { onSuccess: () => navegar('/mazos') })
   }
   return (
@@ -87,7 +87,7 @@ function LaTiene({ mazoId, e }: { mazoId: number; e: EntradaMazo }) {
       {!e.la_tiene && (
         <button type="button" className={boton} disabled={marcar.isPending}
                 onClick={() => marcar.mutate({ carta: e.carta_nombre, la_tiene: true })}
-                title="Ya la tienes: deja de faltar en todos tus mazos">
+                title="Ya la tiene: deja de faltar en todos los mazos de su dueño">
           ya la tengo
         </button>
       )}

@@ -513,9 +513,10 @@ def test_ver_como_funciona_sin_login_en_este_pc(base, entorno) -> None:  # noqa:
     assert cliente.get("/api/sesion").json()["admin"] is True
 
 
-def _mazo_de_mari(app) -> tuple:
+def _mazo_de_mari(app, extra: str = "") -> tuple:
     mari = _entrar(app, "mari")
-    cargado = mari.post("/api/ajustes/mazos", json={"texto": "1 Sol Ring\n1 Defile\n1 Swamp", "nombre": "Mazo de Mari"})
+    texto = "1 Sol Ring\n1 Defile\n1 Swamp" + (f"\n1 {extra}" if extra else "")
+    cargado = mari.post("/api/ajustes/mazos", json={"texto": texto, "nombre": "Mazo de Mari"})
     mari.post(f"/api/ajustes/mazos/{cargado.json()['id']}/importar",
               json={"secciones": ["mainboard"], "nombre_mazo": "Mazo de Mari"})
     return mari, mari.get("/api/mazos").json()["mazos"][0]["id"]
@@ -566,3 +567,83 @@ def test_un_amigo_marca_ya_la_tengo_desde_su_mazo(app, base) -> None:  # noqa: F
     # Y se deshace.
     mari.put(f"/api/mazos/{id_mari}/coleccion", json={"carta": "Sol Ring", "la_tiene": False})
     assert {c["carta"] for c in mari.get("/api/carrito").json()["cartas"]} == {"Defile", "Sol Ring"}
+
+
+def _wishlist(Sesion, carta: str):
+    from src.db.models import Wishlist
+    with Sesion() as sesion:
+        fila = sesion.query(Wishlist).filter(Wishlist.carta_nombre == carta).one()
+        return fila.activa, fila.apagada_por_mazo
+
+
+def _cartas_de_otros_mazos(Sesion, mazo_id: int) -> set:
+    from src.db.models import MazoCarta
+    with Sesion() as sesion:
+        return {f.carta_nombre for f in sesion.query(MazoCarta).filter(MazoCarta.mazo_id != mazo_id)}
+
+
+def test_borrar_un_mazo_y_volver_a_importarlo_reactiva_sus_cartas(app, base) -> None:  # noqa: F811
+    """Revisión del 2026-12-07 (B1) y decisión del usuario: borrar un mazo apaga para todos las
+    cartas que ningún otro mazo pide, pero volver a importarlo las reactiva solas. Antes quedaban
+    apagadas en silencio y Mari no veía por qué su mazo nuevo no se buscaba."""
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app, extra="Brainstorm")
+    assert "Brainstorm" not in _cartas_de_otros_mazos(Sesion, id_mari)
+    assert "Sol Ring" in _cartas_de_otros_mazos(Sesion, id_mari)
+    mari.delete(f"/api/mazos/{id_mari}")
+    assert _wishlist(Sesion, "Brainstorm") == (False, True)
+    # Lo que pide otro mazo sigue buscándose: el Sol Ring de Pepe no sale de su carrito.
+    assert _wishlist(Sesion, "Sol Ring") == (True, False)
+    assert "Sol Ring" in {c["carta"] for c in _entrar(app, "pepe").get("/api/carrito").json()["cartas"]}
+    _mazo_de_mari(app, extra="Brainstorm")
+    assert _wishlist(Sesion, "Brainstorm") == (True, False)
+
+
+def test_lo_apagado_a_mano_no_lo_reactiva_un_mazo(app, base) -> None:  # noqa: F811
+    from src.db.wishlist import desactivar_carta
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app, extra="Brainstorm")
+    mari.delete(f"/api/mazos/{id_mari}")
+    with Sesion() as sesion:
+        desactivar_carta(sesion, "Brainstorm")   # alguien la apaga a mano: manda su decisión
+    assert _wishlist(Sesion, "Brainstorm") == (False, False)
+    _mazo_de_mari(app, extra="Brainstorm")
+    assert _wishlist(Sesion, "Brainstorm") == (False, False)
+
+
+def test_un_amigo_no_borra_un_mazo_que_no_existe(app, base) -> None:  # noqa: F811
+    mari, _ = _mazo_de_mari(app)
+    assert mari.delete("/api/mazos/999999").status_code == 404
+    assert mari.patch("/api/mazos/999999", json={"activo": False}).status_code == 404
+    assert mari.put("/api/mazos/999999/coleccion", json={"carta": "Sol Ring", "la_tiene": True}).status_code == 404
+
+
+def test_borrar_un_mazo_no_toca_la_coleccion(app, base) -> None:  # noqa: F811
+    from src.db.coleccion import agregar_copia
+    from src.db.models import Copia
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    copia = {"scryfall_id": "sol-ring-c21", "carta_nombre": "Sol Ring", "set_code": "C21", "numero": "263",
+             "acabado": "normal", "idioma": "en", "estado": "near_mint", "proxy": False, "firmada": False,
+             "alterada": False, "mal_impresa": False, "cantidad": 1}
+    with Sesion() as sesion:
+        agregar_copia(sesion, "Mari", copia)
+    mari.delete(f"/api/mazos/{id_mari}")
+    with Sesion() as sesion:
+        assert sesion.query(Copia).filter(Copia.dueno == "Mari", Copia.carta_nombre == "Sol Ring").count() == 1
+
+
+def test_deshacer_solo_se_ofrece_si_la_marca_es_lo_unico(app, base) -> None:  # noqa: F811
+    """C1 de la revisión: con una copia además de la marca, "deshacer" no le quitaba la carta y
+    respondía 422. `marcada` solo es verdadera si la marca es lo único."""
+    from src.db.coleccion import agregar_copia
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    mari.put(f"/api/mazos/{id_mari}/coleccion", json={"carta": "Sol Ring", "la_tiene": True})
+    copia = {"scryfall_id": "sol-ring-c21", "carta_nombre": "Sol Ring", "set_code": "C21", "numero": "263",
+             "acabado": "normal", "idioma": "en", "estado": "near_mint", "proxy": False, "firmada": False,
+             "alterada": False, "mal_impresa": False, "cantidad": 1}
+    with Sesion() as sesion:
+        agregar_copia(sesion, "Mari", copia)
+    fila = {e["carta_nombre"]: e for e in mari.get(f"/api/mazos/{id_mari}").json()["entradas"]}["Sol Ring"]
+    assert fila["la_tiene"] and not fila["marcada"]

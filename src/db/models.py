@@ -220,6 +220,10 @@ class Wishlist(Base):
     # server_default además del default de Python: así una fila insertada con
     # SQL directo (seed, consola de sqlite) tampoco queda con `activa` en NULL.
     activa = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+    # La apagó un mazo borrado (`borrar_mazo`), no una persona (2026-12-07). Volver a
+    # importar un mazo que la trae la reactiva sola; la apagada a mano sigue apagada.
+    # Cualquier interruptor a mano la limpia: la decisión de la persona manda.
+    apagada_por_mazo = Column(Boolean, nullable=False, default=False, server_default=text("0"))
 
 
 class Mazo(Base):

@@ -71,9 +71,17 @@ también las necesitaba. El modelo separa tres cosas:
   un nombre de mazo no puede llevar ` · ` ni un dueño una coma: son los separadores.
 * **Un mazo mal importado se corrige en *Ajustes → Wishlist → Mazos***: el lápiz le cambia el
   dueño (`cambiar_dueno_mazo`) y el basurero lo borra, con confirmación (`borrar_mazo`, caso
-  real del 2026-11-08: un mazo propio cargado con el nombre de otra persona). Borrar saca el
+  real del 2026-11-08: un mazo propio cargado con el nombre de otra persona). Desde el
+  2026-12-07 el dueño también lo borra desde *Mazos* (`cuentas.md`). Borrar saca el
   mazo y su lista, no las cartas: las que **solo** estaban en él quedan con `activa` falso,
   porque sin mazo pasarían a ser sueltas y se seguirían buscando. La colección no se toca.
+  **Quedan marcadas `apagada_por_mazo`** (migración `f2a7c4d81b36`, decisión del usuario del
+  2026-12-07): volver a importar un mazo que las trae las **reactiva solas** (`reactivadas` en
+  el resultado, visible solo para el administrador). Antes quedaban apagadas en silencio, y con
+  los amigos borrando sus mazos eso dejaba sin buscar el mazo que Mari reimportara. Lo apagado
+  a mano (interruptor de *Ajustes*, `desactivar_carta`) no se marca y no lo enciende un mazo;
+  cualquier interruptor a mano limpia la marca. Una carta que ya estaba apagada a mano no se
+  marca al borrar.
 * `activa` quedó como "seguir la carta", para todos. Desactivarla la saca también del mazo de
   cualquier otra persona; "ya la tengo" es la colección (*Ajustes → Wishlist*, un botón por
   persona en cada carta).

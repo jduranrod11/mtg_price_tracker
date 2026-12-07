@@ -68,6 +68,7 @@ interface ResultadoImportacion {
   salieron: string[]
   volvieron: string[]
   apagadas: string[]
+  reactivadas?: string[]
   compartidas: string[]
 }
 
@@ -282,6 +283,11 @@ export function ImportarMazo({ abierto, alCerrar, duenos, duenoFijo }: {
                 <p className="font-medium">También le faltan a otra persona ({r.compartidas.length}): hay que comprar una por cada una, o avisar.</p>
                 <p className="mt-1 text-suave">{r.compartidas.join(' · ')}</p>
               </div>
+            )}
+            {!duenoFijo && r && (r.reactivadas?.length ?? 0) > 0 && (
+              <p className="text-xs text-suave">
+                Vuelven a buscarse (las había apagado un mazo borrado): {r.reactivadas?.join(' · ')}
+              </p>
             )}
             {!duenoFijo && r && r.apagadas.length > 0 && (
               <p className="text-xs text-suave">

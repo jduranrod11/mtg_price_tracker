@@ -459,11 +459,30 @@ export function useMazo(id: number | null) {
   })
 }
 
+/** Lo que cambia cuando cambia un mazo o lo que su dueño tiene: el carrito, su optimización y las
+ *  ofertas de cada carta (qué mazos la piden), y la wishlist de *Ajustes*. */
+const CLAVES_DE_MAZOS = ['mazos', 'mazo', 'coleccion', 'carrito', 'optimizador', 'ofertas', 'ajustes']
+
+interface OpcionesInvalidar {
+  /** No refrescar el análisis del mazo (curva, roles, bracket): no depende de quién tiene qué. */
+  sinAnalisis?: boolean
+  /** Un mazo que ya no existe: se saca del caché en vez de refrescarlo (que daría 404). */
+  borrado?: number
+}
+
+function invalidarMazos(cliente: ReturnType<typeof useQueryClient>, opciones: OpcionesInvalidar = {}) {
+  if (opciones.borrado !== undefined) cliente.removeQueries({ queryKey: ['mazo', opciones.borrado] })
+  for (const clave of CLAVES_DE_MAZOS) {
+    cliente.invalidateQueries({
+      queryKey: [clave],
+      predicate: clave === 'mazo' && opciones.sinAnalisis ? (q) => q.queryKey[2] !== 'analisis' : undefined,
+    })
+  }
+}
+
 function useInvalidarMazos() {
   const cliente = useQueryClient()
-  return () => {
-    for (const clave of ['mazos', 'mazo', 'coleccion', 'carrito']) cliente.invalidateQueries({ queryKey: [clave] })
-  }
+  return () => invalidarMazos(cliente)
 }
 
 /** Con `armado` y sin `guardar` es la vista previa: no escribe nada. */
@@ -528,7 +547,6 @@ export interface PedidoCorreccion {
   proxy: boolean
 }
 
-/** Corrige la impresión de una carta del mazo (y su copia, si el mazo está armado). */
 /** Pausar o reanudar la búsqueda de un mazo (sus cartas salen del carrito sin borrar nada). */
 export function usePausarMazo(id: number) {
   const invalidar = useInvalidarMazos()
@@ -539,23 +557,24 @@ export function usePausarMazo(id: number) {
 }
 
 export function useBorrarMazo(id: number) {
-  const invalidar = useInvalidarMazos()
+  const cliente = useQueryClient()
   return useMutation({
     mutationFn: () => api.delete<{ mazo: string }>(`/api/mazos/${id}`),
-    onSuccess: invalidar,
+    onSuccess: () => invalidarMazos(cliente, { borrado: id }),
   })
 }
 
 /** «Ya la tengo» (o «ya no») de una carta del mazo, para su dueño. */
 export function useMarcarLaTengo(mazoId: number) {
-  const invalidar = useInvalidarMazos()
+  const cliente = useQueryClient()
   return useMutation({
     mutationFn: (pedido: { carta: string; la_tiene: boolean }) =>
       api.enviar<{ cambio: boolean }>('PUT', `/api/mazos/${mazoId}/coleccion`, pedido),
-    onSuccess: invalidar,
+    onSuccess: () => invalidarMazos(cliente, { sinAnalisis: true }),
   })
 }
 
+/** Corrige la impresión de una carta del mazo (y su copia, si el mazo está armado). */
 export function useCorregirEntrada(mazoId: number) {
   const invalidar = useInvalidarMazos()
   return useMutation({
