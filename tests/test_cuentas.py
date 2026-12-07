@@ -511,3 +511,58 @@ def test_ver_como_funciona_sin_login_en_este_pc(base, entorno) -> None:  # noqa:
     assert cliente.get("/api/ajustes/tiendas").status_code == 403
     cliente.delete("/api/sesion/ver-como")
     assert cliente.get("/api/sesion").json()["admin"] is True
+
+
+def _mazo_de_mari(app) -> tuple:
+    mari = _entrar(app, "mari")
+    cargado = mari.post("/api/ajustes/mazos", json={"texto": "1 Sol Ring\n1 Defile\n1 Swamp", "nombre": "Mazo de Mari"})
+    mari.post(f"/api/ajustes/mazos/{cargado.json()['id']}/importar",
+              json={"secciones": ["mainboard"], "nombre_mazo": "Mazo de Mari"})
+    return mari, mari.get("/api/mazos").json()["mazos"][0]["id"]
+
+
+def test_un_amigo_pausa_y_borra_su_mazo_desde_mazos(app, base) -> None:  # noqa: F811
+    """Pedido del usuario (2026-12-07): un amigo no entra a *Ajustes*, así que pausar y borrar su
+    mazo tienen que estar en *Mazos*. Solo los suyos."""
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    with Sesion() as sesion:
+        id_pepe = sesion.query(Mazo).filter(Mazo.dueno == "Pepe").first().id
+    assert mari.patch(f"/api/mazos/{id_pepe}", json={"activo": False}).status_code == 403
+    assert mari.delete(f"/api/mazos/{id_pepe}").status_code == 403
+    # Pausado: sus cartas salen de su carrito, sin borrar el mazo.
+    assert mari.patch(f"/api/mazos/{id_mari}", json={"activo": False}).json()["activo"] is False
+    assert mari.get("/api/carrito").json()["cartas"] == []
+    assert mari.get("/api/mazos").json()["mazos"][0]["activo"] is False
+    mari.patch(f"/api/mazos/{id_mari}", json={"activo": True})
+    assert {c["carta"] for c in mari.get("/api/carrito").json()["cartas"]} == {"Defile", "Sol Ring"}
+    # Borrado: la respuesta no cuenta qué deja de seguirse para todos.
+    borrado = mari.delete(f"/api/mazos/{id_mari}")
+    assert borrado.status_code == 200 and borrado.json() == {"mazo": "Mazo de Mari"}
+    assert mari.get("/api/mazos").json()["mazos"] == []
+    assert mari.get(f"/api/mazos/{id_mari}").status_code == 404
+    # El de Pepe sigue entero.
+    assert _entrar(app, "pepe").get(f"/api/mazos/{id_pepe}").status_code == 200
+
+
+def test_un_amigo_marca_ya_la_tengo_desde_su_mazo(app, base) -> None:  # noqa: F811
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    with Sesion() as sesion:
+        id_pepe = sesion.query(Mazo).filter(Mazo.dueno == "Pepe").first().id
+    assert mari.put(f"/api/mazos/{id_pepe}/coleccion", json={"carta": "Sol Ring", "la_tiene": True}).status_code == 403
+    marcado = mari.put(f"/api/mazos/{id_mari}/coleccion", json={"carta": "Sol Ring", "la_tiene": True})
+    assert marcado.status_code == 200 and marcado.json()["cambio"] is True
+    filas = {e["carta_nombre"]: e for e in mari.get(f"/api/mazos/{id_mari}").json()["entradas"]}
+    assert filas["Sol Ring"]["la_tiene"] and filas["Sol Ring"]["marcada"]
+    assert not filas["Defile"]["la_tiene"] and not filas["Defile"]["marcada"]
+    # Ya no le falta a Mari; a Pepe le sigue faltando (la marca es de ella).
+    assert {c["carta"] for c in mari.get("/api/carrito").json()["cartas"]} == {"Defile"}
+    pepe = _entrar(app, "pepe")
+    assert "Sol Ring" in {c["carta"] for c in pepe.get("/api/carrito").json()["cartas"]}
+    # Solo cartas del mazo, y no las básicas.
+    assert mari.put(f"/api/mazos/{id_mari}/coleccion", json={"carta": "Black Lotus", "la_tiene": True}).status_code == 404
+    assert mari.put(f"/api/mazos/{id_mari}/coleccion", json={"carta": "Swamp", "la_tiene": True}).status_code == 422
+    # Y se deshace.
+    mari.put(f"/api/mazos/{id_mari}/coleccion", json={"carta": "Sol Ring", "la_tiene": False})
+    assert {c["carta"] for c in mari.get("/api/carrito").json()["cartas"]} == {"Defile", "Sol Ring"}

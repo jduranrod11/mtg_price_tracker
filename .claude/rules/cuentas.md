@@ -64,6 +64,22 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   `agregadas` son las cartas nuevas **en su mazo** (`nuevas_en_mazo`). Lo destapó Adriano el
   2026-12-06: al actualizar su mazo le aparecían cartas "ya cargadas" de la wishlist de todos.
 
+* **Lo del propio mazo, en *Mazos*** (2026-12-07, pedido del usuario: «solo se pueden borrar mazos
+  desde ajustes pero se hace necesario que un usuario normal también pueda hacerlo desde mazos»).
+  Revisado qué más quedaba escondido en *Ajustes* para un amigo, se sumaron dos cosas más; las tres
+  son rutas de `mazos.py` con `_mazo_propio` (solo sus mazos), con los mismos helpers de *Ajustes*:
+  - **Borrar el mazo** (`DELETE /api/mazos/{id}`, `borrar_mazo`), con confirmación. La respuesta no
+    trae las cartas que dejan de seguirse para todos. Un mazo armado deja sus copias en la colección.
+  - **Pausar o reanudar su búsqueda** (`PATCH /api/mazos/{id}` con `activo`, `cambiar_mazo_activo`):
+    sus cartas salen de Comprar sin borrar nada; la vista lo avisa («en pausa»).
+  - **«Ya la tengo» carta por carta** (`PUT /api/mazos/{id}/coleccion`, `marcar_en_coleccion` a
+    nombre del dueño del mazo): solo cartas del mazo y no básicas. «deshacer» aparece solo si la
+    tiene por una marca a mano (`marcada`, `marcas_de`); la que tiene por una copia se quita desde
+    la colección. Antes un amigo solo podía armar el mazo entero, importar ManaBox o cargar cada
+    carta como suelta (lo hizo evidente borrar las 35 marcas viejas de Adriano).
+  Lo demás de *Ajustes* sigue siendo del administrador porque afecta a todos: el interruptor de una
+  carta, cambiar el dueño de un mazo, rechazos, tiendas, entrega, vendedores y tasa.
+
 * **«Ver como»** (2026-12-07, pedido del usuario: «ver exactamente lo que ve Mari, Adriano, o bien
   Pepe pero no como admin»). Se eligió esto y no un segundo Gmail para Pepe o un interruptor
   admin/usuario: un solo mecanismo cubre las dos cosas. En el menú de la persona, *Ver la app

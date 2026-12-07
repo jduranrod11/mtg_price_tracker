@@ -4,14 +4,14 @@
 // columna para el bracket según varias fuentes, que llega con la F4.
 // Marcar un mazo como armado pasa sus cartas a la colección del dueño, en dos pasos.
 
-import { ArrowLeft, Check, Download, ExternalLink, Hammer, Layers, Pencil, RefreshCw, Shield, X } from 'lucide-react'
+import { ArrowLeft, Check, Download, ExternalLink, Hammer, Layers, Pause, Pencil, Play, RefreshCw, Shield, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
 import {
-  useAnalisisMazo, useArmarMazo, useCorregirEntrada, useImpresiones, useMazo, useMazos, useReimportarMazo,
-  usePersonas,
+  useAnalisisMazo, useArmarMazo, useBorrarMazo, useCorregirEntrada, useImpresiones, useMarcarLaTengo, useMazo, useMazos,
+  usePausarMazo, useReimportarMazo, usePersonas,
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
 import { ArmarMazo } from '../componentes/ArmarMazo'
@@ -32,10 +32,75 @@ const ACABADOS: Record<string, string> = { nonfoil: 'Normal', foil: 'Foil', etch
 const IDIOMAS = ['en', 'es', 'ja', 'pt', 'de', 'fr', 'it', 'ko', 'ru', 'zhs', 'zht', 'ph']
 
 function EstadoMazo({ mazo }: { mazo: ResumenMazo }) {
-  if (mazo.sin_lista) return <Insignia tono="medio">sin lista completa</Insignia>
-  return mazo.armado
-    ? <Insignia tono="bueno" title={`Armado ${hace(mazo.armado)}`}>armado</Insignia>
-    : <Insignia>en diseño</Insignia>
+  const pausa = !mazo.activo && (
+    <Insignia tono="medio" title="Sus cartas no se buscan ni aparecen en Comprar">en pausa</Insignia>
+  )
+  if (mazo.sin_lista) return <><Insignia tono="medio">sin lista completa</Insignia>{pausa}</>
+  return <>
+    {mazo.armado
+      ? <Insignia tono="bueno" title={`Armado ${hace(mazo.armado)}`}>armado</Insignia>
+      : <Insignia>en diseño</Insignia>}
+    {pausa}
+  </>
+}
+
+/** Pausar la búsqueda y borrar el mazo: lo que antes solo estaba en *Ajustes* (pedido del usuario,
+ *  2026-12-07: un amigo no entra a *Ajustes*). */
+function AccionesDelMazo({ mazo }: { mazo: ResumenMazo }) {
+  const pausar = usePausarMazo(mazo.id)
+  const borrar = useBorrarMazo(mazo.id)
+  const navegar = useNavigate()
+  const confirmarBorrado = () => {
+    const aviso = mazo.armado
+      ? `¿Borrar «${mazo.nombre}»? Sus cartas siguen en tu colección (se sacan desde Colección).`
+      : `¿Borrar «${mazo.nombre}»? Sus cartas dejan de buscarse para ti.`
+    if (window.confirm(aviso)) borrar.mutate(undefined, { onSuccess: () => navegar('/mazos') })
+  }
+  return (
+    <>
+      <Boton tamano="sm" variante="fantasma" cargando={pausar.isPending}
+             icono={mazo.activo ? <Pause className="size-4" /> : <Play className="size-4" />}
+             title={mazo.activo ? 'Sus cartas dejan de buscarse y salen de Comprar; no se borra nada'
+                                : 'Sus cartas vuelven a buscarse y a aparecer en Comprar'}
+             onClick={() => pausar.mutate(!mazo.activo)}>
+        {mazo.activo ? 'Pausar búsqueda' : 'Reanudar búsqueda'}
+      </Boton>
+      <Boton tamano="sm" variante="fantasma" icono={<Trash2 className="size-4" />} cargando={borrar.isPending}
+             onClick={confirmarBorrado}>
+        Borrar mazo
+      </Boton>
+      {(pausar.error ?? borrar.error) && <span className="text-sm text-malo">{(pausar.error ?? borrar.error)?.message}</span>}
+    </>
+  )
+}
+
+/** «¿La tiene?» de una carta, y el botón para cambiarlo: la marca a mano de siempre, sin impresión. */
+function LaTiene({ mazoId, e }: { mazoId: number; e: EntradaMazo }) {
+  const marcar = useMarcarLaTengo(mazoId)
+  if (e.basica) return <span className="text-tenue">básica</span>
+  const boton = 'rounded px-1.5 py-0.5 text-xs text-tenue hover:bg-superficie-2 hover:text-texto'
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {e.la_tiene
+        ? <span className="inline-flex items-center gap-1 text-bueno"><Check className="size-3.5" /> la tiene</span>
+        : <span className="text-medio">falta</span>}
+      {!e.la_tiene && (
+        <button type="button" className={boton} disabled={marcar.isPending}
+                onClick={() => marcar.mutate({ carta: e.carta_nombre, la_tiene: true })}
+                title="Ya la tienes: deja de faltar en todos tus mazos">
+          ya la tengo
+        </button>
+      )}
+      {e.la_tiene && e.marcada && (
+        <button type="button" className={boton} disabled={marcar.isPending}
+                onClick={() => marcar.mutate({ carta: e.carta_nombre, la_tiene: false })}
+                title="Quita la marca: vuelve a faltar">
+          deshacer
+        </button>
+      )}
+      {marcar.error && <span className="text-xs text-malo">{marcar.error.message}</span>}
+    </span>
+  )
 }
 
 /** Las cifras del mazo en una fila y sin cajas, separadas por un filete: se leen de corrido. */
@@ -313,11 +378,7 @@ function FilaEntrada({ mazoId, e }: { mazoId: number; e: EntradaMazo }) {
         </span>
       </td>
       <td className="px-3 py-1.5">{ACABADOS[e.acabado] ?? e.acabado}</td>
-      <td className="px-3 py-1.5">
-        {e.basica ? <span className="text-tenue">básica</span>
-          : e.la_tiene ? <span className="inline-flex items-center gap-1 text-bueno"><Check className="size-3.5" /> la tiene</span>
-          : <span className="text-medio">falta</span>}
-      </td>
+      <td className="px-3 py-1.5"><LaTiene mazoId={mazoId} e={e} /></td>
       <td className="cifra px-3 py-1.5 text-right">
         {e.precio_clp !== null ? clp(e.precio_clp) : ''}
         {e.origen_precio === 'card_kingdom' && (
@@ -437,7 +498,12 @@ export function Mazo() {
                 { etiqueta: 'Cartas', valor: entero(mazo.cartas), detalle: 'comandante y mazo principal' },
               ]} />
             )}
-            <div className="flex flex-wrap items-center gap-2"><Reimportar mazo={mazo} /></div>
+            {!mazo.activo && (
+              <Aviso tono="medio" titulo="Este mazo está en pausa">
+                Sus cartas no se buscan ni aparecen en Comprar. Reanúdalo cuando quieras completarlo.
+              </Aviso>
+            )}
+            <div className="flex flex-wrap items-start gap-2"><Reimportar mazo={mazo} /><AccionesDelMazo mazo={mazo} /></div>
             <Armado mazo={mazo} />
             {costo.pedidos.length > 0 && (
               <p className="text-sm text-suave">

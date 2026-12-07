@@ -331,6 +331,12 @@ def marcar_en_coleccion(session: Session, dueno: str, carta_nombre: str, la_tien
     return True
 
 
+def marcas_de(session: Session, dueno: str) -> Set[str]:
+    """Las cartas que `dueno` marcó a mano como suyas (`dim_coleccion`), sin las copias: son las que
+    "ya no la tengo" puede desmarcar (las copias se quitan desde la colección)."""
+    return set(session.execute(select(Coleccion.carta_nombre).where(Coleccion.dueno == dueno)).scalars())
+
+
 def coleccion_de(session: Session) -> Dict[str, Set[str]]:
     """`{carta: dueños que ya la tienen}`, a mano o con una copia importada."""
     resultado: Dict[str, Set[str]] = {}

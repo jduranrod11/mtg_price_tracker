@@ -7,7 +7,7 @@ function entrada(id: number, carta_nombre: string, seccion = 'mainboard', cantid
   return {
     id, editada: false, otros_mazos: [], otra_impresion_en: [], seccion, carta_nombre, cantidad,
     scryfall_id: null, set_code: null, numero: null, acabado: 'nonfoil', idioma: null, proxy: false, basica,
-    la_tiene: true, precio_clp: null, origen_precio: null, tienda: null,
+    la_tiene: true, marcada: false, precio_clp: null, origen_precio: null, tienda: null,
   }
 }
 

@@ -665,6 +665,8 @@ export interface EntradaMazo {
   proxy: boolean
   basica: boolean
   la_tiene: boolean
+  /** La tiene por una marca a mano (no por una copia): «ya no la tengo» la puede quitar. */
+  marcada: boolean
   precio_clp: number | null
   /** local: oferta de una tienda chilena; card_kingdom: referencia CK × tasa. */
   origen_precio: 'local' | 'card_kingdom' | 'sin_precio' | null

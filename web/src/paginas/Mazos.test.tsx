@@ -22,7 +22,7 @@ function entrada(extra: Partial<EntradaMazo>): EntradaMazo {
   siguiente += 1
   return {
     id: siguiente, editada: false, otros_mazos: [], otra_impresion_en: [], seccion: 'mainboard', carta_nombre: '', cantidad: 1, scryfall_id: null, set_code: null, numero: null,
-    acabado: 'nonfoil', idioma: 'en', proxy: false, basica: false, la_tiene: false, precio_clp: null,
+    acabado: 'nonfoil', idioma: 'en', proxy: false, basica: false, la_tiene: false, marcada: false, precio_clp: null,
     origen_precio: null, tienda: null, ...extra,
   }
 }
@@ -194,6 +194,31 @@ describe('Mazos', () => {
     expect(String(url)).toContain('/api/mazos/7/entradas/50')
     expect(JSON.parse(String(opciones?.body))).toEqual(
       { scryfall_id: 'b379ba64-adf5-4a64-9f28-ace36f1b887b', acabado: 'nonfoil', idioma: 'en', proxy: false })
+  })
+
+  it('marca «ya la tengo» una carta que falta, y pausa la búsqueda del mazo', async () => {
+    const fetchFalso = servidor()
+    enMazo()
+    fireEvent.click((await screen.findAllByRole('button', { name: 'ya la tengo' }))[0])
+    await vi.waitFor(() => expect(fetchFalso.mock.calls.some(([, o]) => o?.method === 'PUT')).toBe(true))
+    const [url, opciones] = fetchFalso.mock.calls.find(([, o]) => o?.method === 'PUT')!
+    expect(String(url)).toContain('/api/mazos/7/coleccion')
+    expect(JSON.parse(String(opciones?.body))).toEqual({ carta: 'Sol Ring', la_tiene: true })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pausar búsqueda' }))
+    await vi.waitFor(() => expect(fetchFalso.mock.calls.some(([, o]) => o?.method === 'PATCH')).toBe(true))
+    const [, pausa] = fetchFalso.mock.calls.find(([, o]) => o?.method === 'PATCH')!
+    expect(JSON.parse(String(pausa?.body))).toEqual({ activo: false })
+  })
+
+  it('un mazo en pausa lo dice, y borrar pide confirmación', async () => {
+    const fetchFalso = servidor({ ...DETALLE, activo: false })
+    enMazo()
+    expect(await screen.findByText('Este mazo está en pausa')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reanudar búsqueda' })).toBeInTheDocument()
+    vi.stubGlobal('confirm', vi.fn(() => false))
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar mazo' }))
+    expect(fetchFalso.mock.calls.some(([, o]) => o?.method === 'DELETE')).toBe(false)
   })
 
   it('el bracket muestra cada fuente con sus razones, aunque no coincidan', async () => {

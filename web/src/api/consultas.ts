@@ -529,6 +529,33 @@ export interface PedidoCorreccion {
 }
 
 /** Corrige la impresión de una carta del mazo (y su copia, si el mazo está armado). */
+/** Pausar o reanudar la búsqueda de un mazo (sus cartas salen del carrito sin borrar nada). */
+export function usePausarMazo(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (activo: boolean) => api.enviar<{ activo: boolean }>('PATCH', `/api/mazos/${id}`, { activo }),
+    onSuccess: invalidar,
+  })
+}
+
+export function useBorrarMazo(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: () => api.delete<{ mazo: string }>(`/api/mazos/${id}`),
+    onSuccess: invalidar,
+  })
+}
+
+/** «Ya la tengo» (o «ya no») de una carta del mazo, para su dueño. */
+export function useMarcarLaTengo(mazoId: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (pedido: { carta: string; la_tiene: boolean }) =>
+      api.enviar<{ cambio: boolean }>('PUT', `/api/mazos/${mazoId}/coleccion`, pedido),
+    onSuccess: invalidar,
+  })
+}
+
 export function useCorregirEntrada(mazoId: number) {
   const invalidar = useInvalidarMazos()
   return useMutation({

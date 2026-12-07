@@ -4,7 +4,9 @@ completarlos y la marca de "armado" (F3 de `.claude/rules/coleccion-mazos.md`).
 
 La lógica vive en `src/coleccion.py` (armar), `src/analytics/costo_mazo.py` (el costo) y
 `src/db/` (lo que se lee y escribe); acá se compone. El vínculo de los mazos con la
-wishlist (encender, apagar, dueño, borrar) sigue en *Ajustes* (`ajustes.py`).
+wishlist sigue en *Ajustes* (`ajustes.py`) para el administrador; lo que el dueño hace con su
+propio mazo (pausar su búsqueda, borrarlo, marcar "ya la tengo" carta por carta) está también acá,
+para que un amigo no dependa de *Ajustes* (pedido del usuario, 2026-12-07; `cuentas.md`).
 """
 from dataclasses import asdict
 from typing import Annotated, Callable, Dict, List, Optional, Tuple, Set
@@ -32,7 +34,7 @@ from src.db import catalogo as db_catalogo
 from src.db import mazos as db_mazos
 from src.db.models import Mazo
 from src.db.modelos_catalogo import CartaOracle
-from src.db.wishlist import quien_la_tiene
+from src.db.wishlist import borrar_mazo, cambiar_mazo_activo, marcar_en_coleccion, marcas_de, quien_la_tiene
 from src.mazos import (
     SECCIONES_POR_DEFECTO,
     MazoEnConflicto,
@@ -368,6 +370,7 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
             raise HTTPException(status_code=404, detail=str(e))
         entradas = db_mazos.entradas_de(sesion, mazo_id)
         tiene = quien_la_tiene(sesion)
+        marcadas = marcas_de(sesion, mazo.dueno)
         resumen = _resumen(mazo, entradas, tiene)
         usadas = db_coleccion.mazos_por_impresion(sesion, mazo.dueno)
         por_nombre: Dict[str, List[str]] = {}
@@ -386,6 +389,8 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
             "acabado": e.acabado, "idioma": e.idioma, "proxy": e.proxy,
             "basica": es_tierra_basica(e.carta_nombre),
             "la_tiene": (mazo.dueno, e.carta_nombre) in tiene,
+            # La tiene por una marca a mano (y no por una copia): "ya no la tengo" la puede quitar.
+            "marcada": e.carta_nombre in marcadas,
         } for e in entradas]
     resumen["identidad"] = _identidad(resumen["comandantes"])
     faltantes = [
@@ -469,6 +474,62 @@ def reimportar(mazo_id: int, request: Request, cache: CacheDatos = Depends(obten
             raise HTTPException(status_code=409, detail=str(e))
     cache.invalidar()
     return recortar_importacion(usuario_de(request), asdict(resultado))
+
+
+class Interruptor(BaseModel):
+    activo: bool
+
+
+@router.patch("/{mazo_id}", dependencies=[Depends(_mazo_propio)])
+def pausar(mazo_id: int, pedido: Interruptor, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Pausa (o reanuda) la búsqueda del mazo: sus cartas salen del carrito sin borrar nada."""
+    with cache.sesiones() as sesion:
+        try:
+            nombre = db_mazos.obtener_mazo(sesion, mazo_id).nombre
+            cartas = cambiar_mazo_activo(sesion, nombre, pedido.activo)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+    cache.invalidar()
+    return {"id": mazo_id, "activo": pedido.activo, "cartas": cartas}
+
+
+@router.delete("/{mazo_id}", dependencies=[Depends(_mazo_propio)])
+def borrar(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Borra el mazo y su lista (no la colección del dueño), como el basurero de *Ajustes*."""
+    with cache.sesiones() as sesion:
+        try:
+            resultado = borrar_mazo(sesion, mazo_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+    cache.invalidar()
+    # A un amigo no le sirve (ni le corresponde ver) qué cartas dejan de seguirse para todos.
+    return {"mazo": resultado.get("mazo")}
+
+
+class LaTengo(BaseModel):
+    carta: str = Field(min_length=1, max_length=200)
+    la_tiene: bool
+
+
+@router.put("/{mazo_id}/coleccion", dependencies=[Depends(_mazo_propio)])
+def marcar(mazo_id: int, pedido: LaTengo, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """"Ya la tengo" (o "ya no") de una carta del mazo, para su dueño: deja de faltarle en todos sus
+    mazos. Es la marca a mano de siempre (`dim_coleccion`), sin impresión: para eso está la colección."""
+    with cache.sesiones() as sesion:
+        try:
+            mazo = db_mazos.obtener_mazo(sesion, mazo_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        if pedido.carta not in {e.carta_nombre for e in db_mazos.entradas_de(sesion, mazo_id)}:
+            raise HTTPException(status_code=404, detail=f"'{pedido.carta}' no está en este mazo.")
+        if es_tierra_basica(pedido.carta):
+            raise HTTPException(status_code=422, detail="Las tierras básicas no se rastrean.")
+        try:
+            cambio = marcar_en_coleccion(sesion, mazo.dueno, pedido.carta, pedido.la_tiene)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+    cache.invalidar()
+    return {"carta": pedido.carta, "la_tiene": pedido.la_tiene, "cambio": cambio}
 
 
 class Correccion(BaseModel):
