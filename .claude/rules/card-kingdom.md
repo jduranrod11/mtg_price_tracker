@@ -157,6 +157,17 @@ paths:
    Metalworker 27,99/229,99 (World Championships); Chrome Mox 59,99/199,99 (lo destapó el
    usuario: el constructor mostraba Chrome Mox muy barato). No se deshace.
 
+## Cartas dobles (2026-12-07)
+
+Card Kingdom nombra con las dos caras **solo las cartas split** («Dusk // Dawn», 129 en el
+pricelist); las dobles, las modales y las de aventura van solo por su cara de adelante («Malakir
+Rebirth», «Brazen Borrower»). La wishlist las trae con su nombre completo (Moxfield, Scryfall), y
+**ninguna de las dobles de la wishlist tenía benchmark**: medido ese día, «Malakir Rebirth //
+Malakir Mire» sin filas de Card Kingdom y «Malakir Rebirth» con 4. Ahora, si el nombre completo no
+está en el índice, `_fetch_single_card` busca la primera cara (igualdad exacta, la regla de
+`_nombre_coincide`). La cara de atrás nunca. Prueba con publicaciones reales del pricelist en
+`tests/test_cartas_dobles.py`.
+
 ## Deuda conocida (actualizar al resolverla)
 
 * **Lista manual de ediciones vetadas** (opcional): el usuario prefirió por ahora solo la

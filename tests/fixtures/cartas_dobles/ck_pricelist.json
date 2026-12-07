@@ -1,0 +1,76 @@
+{
+ "meta": {
+  "created_at": "2026-12-07 12:00:00"
+ },
+ "data": [
+  {
+   "id": 211842,
+   "sku": "AKH-210",
+   "url": "mtg/amonkhet/dusk-dawn",
+   "name": "Dusk // Dawn",
+   "variation": "",
+   "edition": "Amonkhet",
+   "is_foil": "false",
+   "price_retail": "0.79",
+   "qty_retail": 16,
+   "price_buy": "0.20",
+   "qty_buying": 19,
+   "condition_values": {
+    "nm_price": "0.79",
+    "nm_qty": 8,
+    "ex_price": "0.63",
+    "ex_qty": 8,
+    "vg_price": "0.55",
+    "vg_qty": 0,
+    "g_price": "0.40",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 237193,
+   "sku": "ZNR-111",
+   "url": "mtg/zendikar-rising/malakir-rebirth",
+   "name": "Malakir Rebirth",
+   "variation": "",
+   "edition": "Zendikar Rising",
+   "is_foil": "false",
+   "price_retail": "17.99",
+   "qty_retail": 20,
+   "price_buy": "9.00",
+   "qty_buying": 162,
+   "condition_values": {
+    "nm_price": "17.99",
+    "nm_qty": 20,
+    "ex_price": "15.29",
+    "ex_qty": 0,
+    "vg_price": "12.59",
+    "vg_qty": 0,
+    "g_price": "9.00",
+    "g_qty": 0
+   }
+  },
+  {
+   "id": 296435,
+   "sku": "MH3-0244",
+   "url": "mtg/modern-horizons-3/fell-the-profane",
+   "name": "Fell the Profane",
+   "variation": "",
+   "edition": "Modern Horizons 3",
+   "is_foil": "false",
+   "price_retail": "9.49",
+   "qty_retail": 20,
+   "price_buy": "4.80",
+   "qty_buying": 181,
+   "condition_values": {
+    "nm_price": "9.49",
+    "nm_qty": 20,
+    "ex_price": "7.59",
+    "ex_qty": 0,
+    "vg_price": "6.64",
+    "vg_qty": 0,
+    "g_price": "4.75",
+    "g_qty": 0
+   }
+  }
+ ]
+}

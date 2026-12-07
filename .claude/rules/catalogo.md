@@ -245,6 +245,26 @@ el mazo entero, con básicas, cantidades e impresión, en `dim_mazo_entrada`. Re
 * Los parseos se prueban con fragmentos reales de las dos APIs (`tests/test_mazos.py`); la
   descarga se verificó a mano el 2026-09-15 (`Fun With Fungus`, `Frodo and Sam`).
 
+## Cartas dobles por su cara de adelante (2026-12-07)
+
+Feedback de un amigo: «parece que la importación falla con las cartas dobles». El mazo que Matías
+pegó como texto traía «Fell the Profane», «Kefka, Court Mage», «Malakir Rebirth», «Sink into
+Stupor» y su comandante «Tergrid, God of Fright», y el catálogo las guarda con las dos caras
+(3.386 así): el análisis las dejaba «sin el catálogo», y el comandante sin imagen ni identidad.
+Medido ese día: las 5 entradas sin catálogo de todos los mazos eran caras de adelante.
+
+* **`carta_por_nombre` acepta la cara de adelante**: igualdad exacta con la primera cara (rango
+  sobre el índice de `nombre`), nunca con la segunda, como el filtro de las tiendas. Entre los
+  objetos con esa cara gana el jugable: «Kefka, Court Mage» es la *transform*, no su *art series*
+  («Kefka, Court Mage // Kefka, Court Mage»). Así lo encuentran el análisis, el comandante, la
+  imagen, el constructor y «la tiene», también en los mazos ya guardados con el nombre corto.
+* **Al importar se guarda el nombre completo** (`completar_nombres` en `src/mazos.py`, para la
+  lista pegada y lo bajado de Moxfield o Archidekt), como lo trae Moxfield: la misma carta no queda
+  en la wishlist con dos nombres. Sin catálogo, la lista queda como vino.
+* El mazo de Matías sigue guardado con los nombres cortos (funciona por lo anterior); volver a
+  pegarlo los completa.
+* Pruebas con los objetos reales de Scryfall: `tests/test_cartas_dobles.py`.
+
 ## Deuda conocida (actualizar al resolverla)
 
 * **Un token de la wishlist ya no es "cualquier Bird"** (resuelto el 2026-09-17): la

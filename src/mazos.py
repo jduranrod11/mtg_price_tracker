@@ -24,7 +24,7 @@ así que calzan con el filtro estricto sin más. Las tierras básicas se omiten
 por defecto: no se rastrean.
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import httpx
@@ -191,6 +191,22 @@ def _descargar_moxfield(deck_id: str) -> dict:
     return respuesta.json()
 
 
+def completar_nombres(mazo: MazoImportado) -> MazoImportado:
+    """Las cartas dobles con su nombre completo («Fell the Profane // Fell Mire»), como las trae
+    Moxfield (2026-12-07). Una lista pegada suele traer solo la cara de adelante, y la misma carta
+    quedaba en la wishlist con dos nombres: el mazo de Matías traía cinco así. Sin catálogo, igual."""
+    from src.db import catalogo as db_catalogo   # aquí: el catálogo es opcional
+
+    sesion = db_catalogo.sesion_si_hay_catalogo()
+    if sesion is None:
+        return mazo
+    try:
+        mazo.cartas = [replace(c, nombre=db_catalogo.nombre_completo(sesion, c.nombre)) for c in mazo.cartas]
+    finally:
+        sesion.close()
+    return mazo
+
+
 def descargar_mazo(url: str) -> MazoImportado:
     """Baja y parsea el mazo de su URL pública. Levanta `MazoNoDisponible`."""
     fuente = detectar_fuente(url)
@@ -210,7 +226,7 @@ def descargar_mazo(url: str) -> MazoImportado:
         raise MazoNoDisponible(f"No se pudo bajar el mazo desde {origen}: {e}") from e
     mazo.url = url.strip()
     logger.info(f"Mazo '{mazo.nombre}' bajado de {origen}: {len(mazo.cartas)} carta(s).")
-    return mazo
+    return completar_nombres(mazo)
 
 
 # --- Parseo -----------------------------------------------------------------
@@ -325,7 +341,7 @@ def parsear_texto(texto: str, nombre: str = "Mazo pegado") -> MazoImportado:
         _agregar(cartas, resto, cantidad, seccion, **impresion)
     if not cartas:
         raise MazoNoDisponible("No encontré ninguna línea con la forma `cantidad nombre`.")
-    return MazoImportado(nombre=nombre, fuente="texto", cartas=cartas)
+    return completar_nombres(MazoImportado(nombre=nombre, fuente="texto", cartas=cartas))
 
 
 # --- Alta en la wishlist ----------------------------------------------------

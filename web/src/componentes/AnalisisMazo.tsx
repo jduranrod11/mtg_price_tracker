@@ -405,8 +405,14 @@ export function AnalisisDelMazo({ analisis }: { analisis: Analisis }) {
     <div className="space-y-4">
       <h2 className="text-lg font-semibold">Análisis</h2>
       {analisis.sin_catalogo.length > 0 && (
-        <Aviso tono="info" titulo={`${analisis.sin_catalogo.length} carta(s) sin el catálogo de Scryfall`}>
-          No entran al análisis: {analisis.sin_catalogo.join(', ')}.
+        <Aviso tono="info" titulo={analisis.sin_catalogo.length === 1
+          ? '1 carta no está en el catálogo de Scryfall'
+          : `${analisis.sin_catalogo.length} cartas no están en el catálogo de Scryfall`}>
+          {/* Una lista y no una frase con comas: muchos nombres llevan coma («Kefka, Court Mage»). */}
+          No entran al análisis. Revisa cómo están escritas:
+          <ul className="mt-1 list-disc pl-5">
+            {analisis.sin_catalogo.map((n) => <li key={n}>{n}</li>)}
+          </ul>
         </Aviso>
       )}
       <div className="grid gap-4 lg:grid-cols-2">

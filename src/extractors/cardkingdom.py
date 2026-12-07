@@ -372,6 +372,13 @@ class CardKingdomExtractor(BaseExtractor):
             coincidencias = self._candidatos_token(carta_nombre)
         else:
             coincidencias = self.ck_data_index.get(nombre_buscado, [])
+            # Card Kingdom nombra con las dos caras solo las cartas *split* («Dusk // Dawn»); las
+            # dobles, las de aventura y las modales, solo por su cara de adelante («Malakir
+            # Rebirth»), medido en el pricelist del 2026-12-07. La wishlist las trae con su nombre
+            # completo (Moxfield, Scryfall): sin esto, ninguna tenía benchmark. Es igualdad exacta
+            # con la primera cara, la misma regla que `_nombre_coincide` para las tiendas.
+            if not coincidencias and " // " in nombre_buscado:
+                coincidencias = self.ck_data_index.get(nombre_buscado.split(" // ")[0].strip(), [])
 
         for item in coincidencias:
             edicion = item.get("edition", "Unknown")
