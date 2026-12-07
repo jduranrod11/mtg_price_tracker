@@ -6,6 +6,9 @@ paths:
   - "tests/test_cuentas.py"
   - "web/src/lib/sesion*"
   - "web/src/componentes/Entrar.tsx"
+  - "web/src/componentes/Solicitudes.tsx"
+  - "src/db/solicitudes.py"
+  - "tests/test_solicitudes.py"
 ---
 
 # Cuentas: amigos que usan la app en línea
@@ -123,6 +126,29 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   - Las cookies no distinguen puerto: una vista activada en el servidor de un worktree
     (`127.0.0.1:<otro puerto>`) rige también en producción en `127.0.0.1:8000`. El aviso la delata.
 
+## Registro con aprobación (2026-12-07)
+
+Pedido del usuario mientras compartía la app: que los amigos entren sin que él les pida el correo
+antes, pero que nadie entre sin su aprobación (descartado: cualquier Gmail entra directo, porque la
+dirección es pública y cada mazo importado alarga la corrida diaria del PC).
+
+* **Quien entra con un Gmail sin cuenta queda pendiente** (`dim_solicitud_acceso`, migración
+  `c4e7a1b9d352`, `src/db/solicitudes.py`). `POST /api/sesion` responde 403 sin cookie con «pidió
+  acceso». Pendiente no es entrar: no hay sesión hasta que se aprueba y vuelve a entrar con Google.
+* **Aviso por Telegram** al administrador la primera vez (y si se le había quitado el acceso), por
+  el chat de las alertas (`avisar_solicitud_por_telegram`, en un hilo; el nombre va escapado). Solo
+  la app de producción avisa: `crear_app` lo enchufa cuando usa el motor por defecto, así que la
+  suite (que pasa su motor) no puede mandar un Telegram real aunque corra donde está `telegram.env`.
+* **Se aprueba o rechaza desde el menú del administrador** (`Solicitudes.tsx`; un número en el
+  botón, consultado cada 60 s; `/api/solicitudes`, solo administrador). Aprobar pide el nombre que
+  tendrá (sugiere el primero de su cuenta de Google, `nombre_del_token`, leído de un token ya
+  verificado): si es el de un dueño sin correo (como Adriano antes de las cuentas), la cuenta pasa a
+  ser la suya y ve lo que tenía; si es el de otra cuenta, 422 (no se le roba el acceso a nadie).
+* **Una rechazada no entra ni vuelve a avisar**, y queda en la lista por si fue un error.
+* **Tope de 20 pendientes** (`MAXIMO_PENDIENTES`, 429): la dirección es pública.
+* Registrar a mano sigue sirviendo (`configurar_cuentas.py`, o «Agregar persona» con correo en el
+  menú: así entró Matías el 2026-12-07).
+
 ## Operación
 
 `scripts/configurar_cuentas.py`:
@@ -182,6 +208,7 @@ una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 | `src/api/acceso.py` | Cookie firmada, `MiddlewareSesion`, `RUTAS_DE_ADMINISTRADOR`, `es_pedido_local`, `usuario_de` |
 | `src/api/rutas/sesion.py` | `/api/auth/config`, `POST /api/sesion`, salir, `/api/sesion/ver-como`; `verify_firebase_token` |
 | `scripts/configurar_cuentas.py` | Escribe `auth.env`, da y quita acceso, rota el secreto |
+| `src/db/solicitudes.py`, `web/src/componentes/Solicitudes.tsx`, `tests/test_solicitudes.py` | Registro con aprobación: solicitudes de acceso |
 | `tests/test_cuentas.py` | Las pruebas de cuentas, una por hallazgo, y las de «Ver como» |
 | `web/src/lib/sesion.tsx` | Contexto de sesión del front (entrar, salir, administrador, `verComo`) |
 | `web/src/componentes/Entrar.tsx` | Pantalla de entrada con Google (Firebase dinámico) |
