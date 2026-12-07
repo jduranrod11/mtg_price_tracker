@@ -399,14 +399,24 @@ No hay API pública: el JavaScript solo habla con el carrito, `/search.json` es 
   200 con lista vacía). Salía en 0 por dos cosas: la Store API del dominio sin `www.` responde
   301, y sus títulos traen las variantes entre paréntesis y el resto con guiones largos
   (`Dwarven Warriors (Borderless) (Dwarvish) (Foil) – #93 – Mythic – Inglés`), sin
-  `attributes`. `_limpiar_nombre` recorta los paréntesis del final (una carta de Un-set cuyo
-  nombre termina en paréntesis deja de calzar: se pierde, nunca se acepta otra),
-  `_detalle_del_titulo` los conserva para el título y `_edicion_por_categoria` toma la edición
-  de la subcategoría de *Singles MTG* (salvo `otras-ediciones-mtg`). La URL se cambió con
-  `cambiar_url_tienda`. Su catálogo: ~1.230 singles por set reciente (Foundations, MH3, EOE,
-  The Hobbit...), **477 en stock** en todo *Singles MTG*; lo agotado viene con
-  `is_in_stock: false` y precio 0 (Sol Ring: 12 publicaciones, todas agotadas). Fixture:
-  `tests/fixtures/woocommerce/huntercard_2026-12-07.json`.
+  `attributes`. Medido sobre 1.677 de sus singles ese día:
+  - **Paréntesis**: solo Foil (1.000), Borderless (251), Surge Foil (79), Extended Art (75),
+    Showcase (73) y Dwarvish (10). `_limpiar_nombre` recorta **solo esa lista cerrada**
+    (`_VARIANTES_ENTRE_PARENTESIS`, más Foil Etched): la primera versión recortaba cualquier
+    paréntesis y `revisor-reglas` encontró que "Unearth (Theme)" calzaba con "Unearth". Lo
+    recortado vuelve al título (`_detalle_del_titulo` sin atributos, `_variantes_recortadas`
+    con ellos, para que un "(Foil)" no se lea Normal en ninguna tienda WooCommerce).
+  - **Idioma y estado**: todo en inglés y **no publica el estado**: se toma NM, el defecto del
+    parser.
+  - **Edición**: solo por subcategoría de *Singles MTG* (`_edicion_por_categoria`, último
+    recurso, después de la ficha de cardnexus): había *The Hobbit* y *Marvel Super Heroes*; el
+    resto cuelga directo de *Singles MTG* y queda sin edición. `otras-ediciones-mtg` se ignora.
+  - **Nombre alternativo primero**: `Grimm Fate – Beast Within (Borderless) – #75` se corta en el
+    primer guion largo y queda "Grimm Fate": Beast Within no la encuentra (se pierde, no se
+    confunde).
+  - **477 en stock** en todo *Singles MTG*; lo agotado viene con `is_in_stock: false` y precio 0
+    (Sol Ring: 12 publicaciones, todas agotadas).
+  La URL pasó a `https://www.huntercardtcg.com` con `cambiar_url_tienda` al integrar el arreglo.
 * **Las impresiones publicadas con el nombre traducido se pierden.** En marketplace.scry.cl
   algunos vendedores cargan la carta por su nombre localizado (`anillo solar`,
   `torre de mando`, `befehlsturm`), y el filtro estricto —que compara contra el nombre de
@@ -444,3 +454,4 @@ No hay API pública: el JavaScript solo habla con el carrito, `/search.json` es 
 | `src/extractors/scry_marketplace.py` | Marketplace scry.cl: tabla server-side, decenas de vendedores |
 | `src/extractors/tcgfield.py` | TCGField (reino-eldrazi): listado + ficha por impresión, HTML |
 | `tests/fixtures/tcgfield/` | HTML real de reino-eldrazi (2026-11-14), recortado, para sus pruebas |
+| `tests/fixtures/woocommerce/` | Respuestas reales de la Store API de huntercardtcg (2026-12-07), recortadas |

@@ -18,8 +18,16 @@ _SUFIJO_ATRIBUTOS = re.compile(r"\s+[—–·|]\s+")
 _GRUPO_DE_MILES = re.compile(r"\d{3}\b")
 
 # Las variantes que huntercardtcg pone entre paréntesis detrás del nombre (2026-12-07):
-# "Dwarven Warriors (Borderless) (Dwarvish) (Foil) – #93 – Mythic – Inglés".
-_PARENTESIS_FINALES = re.compile(r"(?:\s*\([^()]*\))+\s*$")
+# "Dwarven Warriors (Borderless) (Dwarvish) (Foil) – #93 – Mythic – Inglés". Es una lista
+# **cerrada**, medida sobre sus 1.677 singles de ese día (Foil 1.000, Borderless 251, Surge
+# Foil 79, Extended Art 75, Showcase 73, Dwarvish 10) más "Foil Etched": recortar cualquier
+# paréntesis hacía calzar cartas distintas ("Unearth (Theme)" con "Unearth", "Erase (Not the
+# Urza's Legacy One)" con "Erase"). Lo que no está en la lista no se recorta: se pierde la
+# oferta, nunca se acepta otra carta. "Etched" a secas no va: el parser lo leería Normal.
+_VARIANTES_ENTRE_PARENTESIS = {
+    "foil", "surge foil", "foil etched", "borderless", "extended art", "showcase", "dwarvish",
+}
+_PARENTESIS_FINAL = re.compile(r"\s*\(([^()]*)\)\s*$")
 # La categoría de la edición en huntercardtcg, que no publica atributos: cuelga de
 # "Singles MTG" (`/categoria-producto/mtg/mtg-singles/the-hobbit/`).
 _CATEGORIA_DE_EDICION = re.compile(r"/mtg-singles/([^/]+)/?$")
@@ -44,14 +52,27 @@ class WooCommerceExtractor(BaseExtractor):
         idioma vienen además en `attributes`, así que acá solo nos interesa quedarnos
         con el nombre de la carta para poder compararlo de forma exacta.
         huntercardtcg (desde el 2026-12-07) pone además las variantes entre paréntesis
-        ("Sol Ring (Foil) – #212 – Uncommon – Inglés"): también se recortan, y
-        `_detalle_del_titulo` las conserva para el título. Una carta cuyo nombre
-        oficial termina en paréntesis (las de Un-sets, "B.F.M. (Big Furry Monster)")
-        deja de calzar: se pierde una oferta, nunca se acepta otra carta.
+        ("Sol Ring (Foil) – #212 – Uncommon – Inglés"): se recortan solo las de
+        `_VARIANTES_ENTRE_PARENTESIS`, y el título las conserva (`_variantes_recortadas`).
+        Un paréntesis que no es variante queda en el nombre: "B.F.M. (Big Furry
+        Monster)" sigue calzando consigo misma y "Unearth (Theme)" no calza con "Unearth".
         cardnexus.cl y el resto, que ya publican el nombre limpio, quedan intactos.
         """
         nombre = _SUFIJO_ATRIBUTOS.split(nombre_producto, maxsplit=1)[0].strip()
-        return _PARENTESIS_FINALES.sub("", nombre).strip()
+        while True:
+            final = _PARENTESIS_FINAL.search(nombre)
+            if not final or " ".join(final.group(1).split()).lower() not in _VARIANTES_ENTRE_PARENTESIS:
+                break
+            nombre = nombre[:final.start()].strip()
+        return nombre
+
+    @staticmethod
+    def _variantes_recortadas(nombre_producto: str, nombre_limpio: str) -> str:
+        """Los paréntesis que `_limpiar_nombre` le sacó al nombre: "(Borderless) (Foil)"."""
+        sin_sufijo = _SUFIJO_ATRIBUTOS.split(nombre_producto, maxsplit=1)[0].strip()
+        if not sin_sufijo.startswith(nombre_limpio):
+            return ""
+        return " ".join(sin_sufijo[len(nombre_limpio):].split())
 
     @staticmethod
     def _detalle_del_titulo(nombre_producto: str, nombre_limpio: str) -> str:
@@ -199,7 +220,7 @@ class WooCommerceExtractor(BaseExtractor):
             # edición sale de `_edicion_de`, la misma que se usa con la ficha:
             # antes este bucle se quedaba con el último término y la ficha con
             # el primero, y una edición partida en dos salía distinta por cada lado.
-            edicion_api = self._edicion_de(prod) or self._edicion_por_categoria(prod)
+            edicion_api = self._edicion_de(prod)
             otros_atributos = [
                 term.get('name', '')
                 for attr in prod.get('attributes', [])
@@ -207,10 +228,16 @@ class WooCommerceExtractor(BaseExtractor):
                 for term in attr.get('terms', [])
             ]
             # Sin atributos (huntercardtcg) el acabado, el idioma y el número vienen en el título.
+            # Con atributos, lo recortado del nombre igual va al título: un "(Foil)" que los
+            # atributos no declaran se leería Normal y se compararía contra otro benchmark.
             if not prod.get('attributes'):
                 detalle = self._detalle_del_titulo(nombre_crudo, nombre_producto)
                 if detalle:
                     otros_atributos = [detalle]
+            else:
+                recortado = self._variantes_recortadas(nombre_crudo, nombre_producto)
+                if recortado:
+                    otros_atributos.insert(0, recortado)
 
             # En cardnexus el hijo comprable no tiene página pública ni edición:
             # ambas salen de su ficha. Sin ficha en la respuesta queda el
@@ -220,6 +247,9 @@ class WooCommerceExtractor(BaseExtractor):
             if ficha is not None:
                 permalink = ficha.get('permalink') or permalink
                 edicion_api = edicion_api or self._edicion_de(ficha)
+            # La categoría es el último recurso (huntercardtcg no publica atributos): nunca
+            # tapa la edición de la ficha de cardnexus.
+            edicion_api = edicion_api or self._edicion_por_categoria(prod)
 
             # Formatear: "NombreCarta [Edición] - Atributos Extra"
             titulo_tienda = nombre_producto

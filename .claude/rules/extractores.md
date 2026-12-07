@@ -22,7 +22,7 @@ paths:
    `src/pipeline.py` quedó solo como punto de partida para sembrar una base nueva. Dar de
    alta la fila no alcanza: la tienda necesita además su extractor y su dominio en el
    factory. Hay dos niveles de exclusión y conviene no confundirlos: `activa=False` es
-   permanente (una tienda caída, como huntercardtcg, que bajó el stock hasta nuevo aviso),
+   permanente (una tienda caída o sin singles, como estuvo huntercardtcg hasta el 2026-12-07),
    mientras que la selección de tiendas de *Actualizar* —y `--tienda` en la consola—
    acota una corrida puntual sin tocar el flag.
    **Una tienda con `activa=False` tampoco compite**: las consultas de precios (vigente e
@@ -272,5 +272,5 @@ palabra que diga que es un token. WooCommerce, gamequest y cartasmagicsur no ven
 | `src/extractors/*.py` | Un extractor por tecnología de tienda + `factory.py` |
 | `src/extractors/plataforma.py` | `RitmoDePlataforma`: intervalo y pausa compartidos por las tiendas de una plataforma (Jumpseller, Shopify) |
 | `src/utils/parsers.py` | Extracción de edición/idioma/acabado/estado desde el título de tienda, y `titulo_canonico` (el formato inverso) |
-| `tests/fixtures/` | HTML real de tiendas, recortado, para las pruebas de parseo (hoy TCGField) |
+| `tests/fixtures/` | Respuestas reales de tiendas, recortadas, para las pruebas de parseo (TCGField; WooCommerce de huntercardtcg) |
 | `src/utils/tokens.py` | Tokens y emblemas: convención de nombres de la wishlist y su filtro de coincidencia |

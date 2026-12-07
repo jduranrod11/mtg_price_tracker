@@ -3,9 +3,15 @@
 WooCommerce devuelve los nombres con entidades HTML, así que el filtro solo es
 correcto si el nombre se desescapa antes de comparar. Nombres reales de cardnexus.cl.
 """
+import copy
 import html
+import json
+from pathlib import Path
+from typing import Dict, List
+
 import pytest
 from src.extractors.woocommerce import WooCommerceExtractor
+from src.utils.parsers import parsear_atributos_carta
 
 
 def coincide(carta: str, nombre_api: str) -> bool:
@@ -231,29 +237,24 @@ def test_el_hijo_comprable_con_la_edicion_partida_sale_igual_que_desde_la_ficha(
 
 # ---------- huntercardtcg (2026-12-07): variantes en el título y edición en la categoría ----------
 
-import json
-from pathlib import Path
-
-from src.utils.parsers import parsear_atributos_carta
-
 _HUNTERCARD = json.loads((Path(__file__).parent / "fixtures" / "woocommerce" / "huntercard_2026-12-07.json")
                          .read_text(encoding="utf-8"))
 
 
-def _extraer_hunter(productos, carta):
+def _extraer_hunter(productos: List[Dict], carta: str, tienda: str = "https://www.huntercardtcg.com") -> List[Dict]:
     extractor = WooCommerceExtractor()
 
     async def _get(client, url):
         return _RespuestaFalsa(productos)
 
     extractor._get_with_retry = _get
-    return asyncio.run(extractor._fetch_single_card(None, "https://www.huntercardtcg.com", carta))
+    return asyncio.run(extractor._fetch_single_card(None, tienda, carta))
 
 
 @pytest.mark.parametrize("carta", ["Dwarven Warriors", "Lake-town Toymaker", "Elrond, Moon-Reader"])
 def test_huntercard_calza_el_nombre_aunque_traiga_variantes_entre_parentesis(carta):
     """Volvió con singles el 2026-12-07 y salía en 0: "Lake-town Toymaker (Foil) – #19 – ..."
-    no calzaba con el filtro exacto. El nombre se compara sin los paréntesis."""
+    no calzaba con el filtro exacto. El nombre se compara sin las variantes conocidas."""
     filas = _extraer_hunter(_HUNTERCARD["en_stock"], carta)
     assert len(filas) == 1
     atributos = parsear_atributos_carta(filas[0]["titulo_tienda"])
@@ -269,9 +270,74 @@ def test_huntercard_toma_el_numero_y_la_variante_del_titulo():
     assert fila["url_oferta"].startswith("https://www.huntercardtcg.com/producto/dwarven-warriors-")
 
 
-def test_huntercard_lo_agotado_no_es_oferta_y_los_parentesis_no_aflojan_el_filtro():
+def test_huntercard_sin_variantes_es_normal():
+    fila = _extraer_hunter(_HUNTERCARD["no_foil"], "Roll-Roll-Roll-Roll")[0]
+    atributos = parsear_atributos_carta(fila["titulo_tienda"])
+    assert atributos["acabado"] == "Normal" and atributos["idioma"] == "EN"
+    assert atributos["edicion"] == "The Hobbit"
+
+
+def test_huntercard_lo_agotado_no_es_oferta():
     assert _extraer_hunter(_HUNTERCARD["sol_ring_agotado"], "Sol Ring") == []
     # Sin paréntesis el filtro sigue siendo exacto: "Dwarven Warriors" no es "Dwarven".
     assert _extraer_hunter(_HUNTERCARD["en_stock"], "Dwarven") == []
-    assert WooCommerceExtractor._limpiar_nombre("Sol Ring (Foil)") == "Sol Ring"
-    assert WooCommerceExtractor._limpiar_nombre("Sol Ring — Near Mint · Spanish") == "Sol Ring"
+
+
+@pytest.mark.parametrize("titulo, limpio", [
+    ("Sol Ring (Foil)", "Sol Ring"),
+    ("Dwarven Warriors (Borderless) (Dwarvish) (Foil)", "Dwarven Warriors"),
+    ("Shang-Chi, Master of Kung Fu (Borderless)  (Foil)", "Shang-Chi, Master of Kung Fu"),
+    ("Sol Ring — Near Mint · Spanish", "Sol Ring"),
+    # Lo que no es una variante conocida no se recorta (cartas reales de Scryfall):
+    ("Unearth (Theme)", "Unearth (Theme)"),
+    ("Erase (Not the Urza's Legacy One)", "Erase (Not the Urza's Legacy One)"),
+    ("B.F.M. (Big Furry Monster)", "B.F.M. (Big Furry Monster)"),
+    ("Sol Ring (Etched)", "Sol Ring (Etched)"),
+])
+def test_limpiar_nombre_recorta_solo_variantes_conocidas(titulo, limpio):
+    assert WooCommerceExtractor._limpiar_nombre(titulo) == limpio
+
+
+@pytest.mark.parametrize("carta, nombre_api", [
+    ("Unearth", "Unearth (Theme)"),
+    ("Erase", "Erase (Not the Urza&#8217;s Legacy One)"),
+    ("Need for Speed", "Need for Speed (Not the Odyssey One)"),
+])
+def test_un_parentesis_que_no_es_variante_no_hace_calzar_otra_carta(carta, nombre_api):
+    """Lo encontró `revisor-reglas`: recortar cualquier paréntesis hacía calzar estas cartas."""
+    nombre = WooCommerceExtractor._limpiar_nombre(html.unescape(nombre_api))
+    assert WooCommerceExtractor._nombre_coincide(carta, nombre) is False
+
+
+def test_huntercard_una_subcategoria_que_no_es_edicion_queda_sin_edicion():
+    producto = copy.deepcopy(_HUNTERCARD["en_stock"][1])
+    for categoria in producto["categories"]:
+        if "/mtg-singles/the-hobbit/" in categoria["link"]:
+            categoria["link"] = categoria["link"].replace("the-hobbit", "otras-ediciones-mtg")
+            categoria["name"] = "Otras ediciones"
+    fila = _extraer_hunter([producto], "Lake-town Toymaker")[0]
+    assert parsear_atributos_carta(fila["titulo_tienda"])["edicion"] in ("", None)
+
+
+def test_cardnexus_con_categorias_conserva_la_edicion_de_la_ficha():
+    """La categoría es el último recurso: no tapa la edición de la ficha."""
+    productos = copy.deepcopy(_CARDNEXUS_DEMONIC_TUTOR)
+    productos[2]["categories"] = [{"name": "Otra cosa", "link": "https://cardnexus.cl/categoria-producto/mtg/mtg-singles/otra-cosa/"}]
+    filas = {f["precio_clp"]: f for f in _extraer(productos)}
+    assert "[Strixhaven Mystical Archive]" in filas[90990.0]["titulo_tienda"]
+
+
+def test_con_atributos_el_foil_del_nombre_llega_al_titulo():
+    """Si una tienda con atributos pone "(Foil)" en el nombre y sus atributos no lo dicen, el
+    acabado no se pierde: se compararía contra el benchmark Normal (Reglas #4)."""
+    producto = {
+        "id": 1, "name": "Sol Ring (Foil) &#8212; Near Mint &#183; Spanish", "sku": "",
+        "is_purchasable": True, "is_in_stock": True,
+        "prices": {"price": "3990", "currency_minor_unit": 0},
+        "permalink": "https://rhysticbazaar.cl/producto/sol-ring-foil/",
+        "attributes": [{"name": "Idioma", "terms": [{"name": "Spanish"}]},
+                       {"name": "Condición", "terms": [{"name": "Near Mint"}]}],
+    }
+    fila = _extraer_hunter([producto], "Sol Ring", tienda="https://rhysticbazaar.cl")[0]
+    atributos = parsear_atributos_carta(fila["titulo_tienda"])
+    assert atributos["acabado"] == "Foil" and atributos["idioma"] == "ES"

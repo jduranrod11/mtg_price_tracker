@@ -1,5 +1,5 @@
 {
- "_origen": "huntercardtcg.com /wp-json/wc/store/products, 2026-12-07: en stock (category=491) y la búsqueda de Sol Ring agotada (stock_status=outofstock).",
+ "_origen": "huntercardtcg.com /wp-json/wc/store/products, 2026-12-07: en stock (category=491) y la búsqueda de Sol Ring agotada (stock_status=outofstock). no_foil: un single en stock sin variantes.",
  "en_stock": [
   {
    "id": 235617,
@@ -165,6 +165,41 @@
      "name": "Singles MTG",
      "slug": "mtg-singles",
      "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/"
+    }
+   ]
+  }
+ ],
+ "no_foil": [
+  {
+   "id": 234419,
+   "name": "Roll-Roll-Roll-Roll &#8211; #54 &#8211; Rare &#8211; Inglés",
+   "sku": "",
+   "permalink": "https://www.huntercardtcg.com/producto/roll-roll-roll-roll-54-rare-ingles/",
+   "is_purchasable": true,
+   "is_in_stock": true,
+   "prices": {
+    "price": "490",
+    "currency_minor_unit": 0
+   },
+   "attributes": [],
+   "categories": [
+    {
+     "id": 490,
+     "name": "MTG",
+     "slug": "mtg",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/"
+    },
+    {
+     "id": 491,
+     "name": "Singles MTG",
+     "slug": "mtg-singles",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/"
+    },
+    {
+     "id": 637,
+     "name": "The Hobbit",
+     "slug": "the-hobbit",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/the-hobbit/"
     }
    ]
   }
