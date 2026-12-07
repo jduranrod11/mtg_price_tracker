@@ -94,6 +94,9 @@ def entrar(pedido: Entrada, request: Request, respuesta: Response,
     respuesta.set_cookie(acceso.COOKIE, acceso.firmar_sesion(correo, config.secreto),
                          max_age=acceso.DURACION_SESION, httponly=True, secure=not acceso.es_pedido_local(request),
                          samesite="lax")
+    # Entrar es empezar de cero: una vista «ver como» que sobrevivió (el navegador restaura las cookies
+    # de sesión) no se hereda (lo encontró `revisor-reglas`).
+    respuesta.delete_cookie(acceso.COOKIE_VER_COMO)
     return _usuario_json(acceso.Usuario(correo=correo, persona=persona, admin=correo in config.administradores))
 
 
@@ -123,7 +126,7 @@ def salir(respuesta: Response) -> dict:
 
 
 class VerComo(BaseModel):
-    persona: str = Field(min_length=1, max_length=40)
+    persona: str = Field(min_length=1, max_length=100)   # como un dueño de mazo
 
 
 @router.post("/sesion/ver-como")
@@ -146,6 +149,7 @@ def ver_como(pedido: VerComo, request: Request, respuesta: Response,
 
 @router.delete("/sesion/ver-como")
 def dejar_de_ver_como(respuesta: Response) -> dict:
-    """Vuelve a la vista propia (de administrador). Cualquiera puede: solo borra una cookie."""
+    """Vuelve a la vista propia (de administrador). Pide sesión, como todo `/api`, pero no permisos:
+    solo borra una cookie."""
     respuesta.delete_cookie(acceso.COOKIE_VER_COMO)
     return {"ok": True}

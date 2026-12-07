@@ -73,10 +73,18 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   misma barra. **Solo se respeta si la sesión de verdad es del administrador**, que ya puede
   todo: por eso no va firmada, y a un amigo que la ponga a mano no le cambia nada. Lo que se
   hace en esa vista queda a nombre de esa persona (lo dice un aviso fijo bajo la barra, con
-  «Volver a administrador»). Es cookie de sesión del navegador, y «Salir» también la borra.
-  Funciona igual sin `auth.env` (el administrador local). Cambiar de vista recarga la página,
-  como entrar y salir. `POST /api/sesion/ver-como` exige administrador (o ya estar viendo como
-  alguien); `DELETE` la quita.
+  «Volver a administrador»). Es cookie de sesión del navegador (sin `max_age`; ojo: si Chrome
+  restaura la sesión, sobrevive), y «Salir» y **entrar** la borran. Funciona igual sin `auth.env`
+  (el administrador local). `POST /api/sesion/ver-como` exige administrador (o ya estar viendo
+  como alguien); `DELETE` la quita. Lo que encontró `revisor-reglas`:
+  - **Vale para todas las pestañas a la vez**: una pestaña vieja seguía en la vista anterior y
+    escribía a nombre de otra persona. Cambiar de vista (o entrar, o salir) recarga la pestaña y
+    avisa a las demás por `BroadcastChannel`; además, cada pestaña vuelve a pedir `/api/sesion`
+    al recuperar el foco y se recarga si cambió quién es.
+  - `es_persona` se pregunta en cada pedido mientras se ve como alguien: va con un `EXISTS` por
+    tabla, no con `listar_personas`.
+  - Las cookies no distinguen puerto: una vista activada en el servidor de un worktree
+    (`127.0.0.1:<otro puerto>`) rige también en producción en `127.0.0.1:8000`. El aviso la delata.
 
 ## Operación
 
@@ -110,7 +118,7 @@ El administrador también agrega personas con correo desde el menú «quién soy
 
 ## Medido (2026-12-06)
 
-1650 pytest (19 de cuentas) y 98 de Vitest. Probado en el navegador con un `auth.env` de prueba
+1650 pytest (19 de cuentas) y 98 de Vitest; con «Ver como» (2026-12-07), 1670 y 101. Probado en el navegador con un `auth.env` de prueba
 sobre una copia de la base: 401 sin sesión, pantalla de entrada en oscuro y a 390 px, vista de
 una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 
@@ -134,7 +142,7 @@ una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 | Archivo | Rol |
 |---|---|
 | `src/api/acceso.py` | Cookie firmada, `MiddlewareSesion`, `RUTAS_DE_ADMINISTRADOR`, `es_pedido_local`, `usuario_de` |
-| `src/api/rutas/sesion.py` | `/api/auth/config`, `POST /api/sesion`, salir; `verify_firebase_token` |
+| `src/api/rutas/sesion.py` | `/api/auth/config`, `POST /api/sesion`, salir, `/api/sesion/ver-como`; `verify_firebase_token` |
 | `scripts/configurar_cuentas.py` | Escribe `auth.env`, da y quita acceso, rota el secreto |
 | `tests/test_cuentas.py` | Las pruebas de cuentas, una por hallazgo, y las de «Ver como» |
 | `web/src/lib/sesion.tsx` | Contexto de sesión del front (entrar, salir, administrador, `verComo`) |

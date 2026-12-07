@@ -40,7 +40,7 @@ async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
     } catch {
       // Sin cuerpo JSON: queda el código.
     }
-    if (respuesta.status === 401 && !ruta.startsWith('/api/sesion') && typeof window !== 'undefined') {
+    if (respuesta.status === 401 && ruta !== '/api/sesion' && typeof window !== 'undefined') {
       window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA))
     }
     throw new ErrorApi(respuesta.status, mensaje)

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
@@ -58,6 +58,28 @@ describe('Cuentas', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Estás viendo la app como la ve Mari')
     expect(screen.getByRole('button', { name: 'Volver a administrador' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Ajustes' })).not.toBeInTheDocument()
+  })
+
+  it('una pestaña que vuelve con otra vista activa se recarga, para no escribir a nombre ajeno', async () => {
+    const reload = vi.fn()
+    const original = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, reload } })
+    try {
+      const sesion = { estado: 200, cuerpo: { persona: 'Pepe', correo: 'pepe@ejemplo.cl', admin: true, viendo_como: false } as object }
+      servidor(sesion)
+      montar(<Routes><Route path="*" element={<Layout />} /></Routes>)
+      expect(await screen.findByRole('link', { name: 'Ajustes' })).toBeInTheDocument()
+      // Misma identidad al volver: nada.
+      window.dispatchEvent(new Event('focus'))
+      await new Promise((r) => setTimeout(r, 20))
+      expect(reload).not.toHaveBeenCalled()
+      // Otra pestaña eligió «ver como Mari».
+      sesion.cuerpo = { persona: 'Mari', correo: 'pepe@ejemplo.cl', admin: false, viendo_como: true }
+      window.dispatchEvent(new Event('focus'))
+      await waitFor(() => expect(reload).toHaveBeenCalled())
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original })
+    }
   })
 
   it('sin login (la app local) es el administrador y lo ve todo', async () => {

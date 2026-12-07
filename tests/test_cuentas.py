@@ -474,6 +474,25 @@ def test_ver_como_es_solo_del_administrador(app) -> None:
     pepe.post("/api/sesion/ver-como", json={"persona": "Mari"})
     pepe.delete("/api/sesion")
     assert acceso.COOKIE_VER_COMO not in pepe.cookies
+    # Entrar de nuevo tampoco hereda una vista que haya sobrevivido (el navegador restaura cookies).
+    pepe.post("/api/sesion/ver-como", json={"persona": "Mari"})
+    entrada = pepe.post("/api/sesion", json={"token": "token-de-pepe-0000000000"})
+    assert any(c.startswith(f"{acceso.COOKIE_VER_COMO}=") and "Max-Age=0" in c
+               for c in entrada.headers.get_list("set-cookie"))
+    assert pepe.get("/api/sesion").json()["admin"] is True
+
+
+def test_es_persona_sin_leer_las_tablas_enteras(base) -> None:  # noqa: F811
+    from src.db.personas import es_persona, listar_personas
+
+    _, Sesion, _ = base
+    _sembrar(Sesion)
+    with Sesion() as sesion:
+        sesion.add(Persona(nombre="Adriano", correo=None))
+        sesion.commit()
+        for p in listar_personas(sesion):
+            assert es_persona(sesion, p["nombre"]), p
+        assert not es_persona(sesion, "Nadie")
 
 
 def test_ver_como_funciona_sin_login_en_este_pc(base, entorno) -> None:  # noqa: F811

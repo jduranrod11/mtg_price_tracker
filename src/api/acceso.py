@@ -293,7 +293,8 @@ def exigir_propia(usuario: Usuario, dueno: Optional[str]) -> None:
 
 class MiddlewareSesion(BaseHTTPMiddleware):
     """Con login configurado: toda `/api` (salvo la del login) pide una sesión de una persona
-    registrada, y lo de administrador lo rechaza a los demás. Sin login no hace nada."""
+    registrada, y lo de administrador lo rechaza a los demás. Sin login solo atiende pedidos locales
+    y aplica «ver como» (el administrador local viendo la app como otra persona)."""
 
     def __init__(self, app: ASGIApp, config: Optional[ConfigAuth],
                  buscar_persona: Callable[[str], Optional[str]],

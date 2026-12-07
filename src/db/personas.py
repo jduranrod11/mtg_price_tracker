@@ -34,7 +34,16 @@ def listar_personas(session: Session) -> List[dict]:
 
 
 def es_persona(session: Session, nombre: str) -> bool:
-    return any(p["nombre"] == nombre for p in listar_personas(session))
+    """Lo mismo que buscarla en `listar_personas`, sin leer las tablas enteras: «ver como» lo
+    pregunta en cada pedido."""
+    from src.coleccion import DUENOS_COLECCION   # aquí, como en `listar_personas`
+    from src.db.models import Coleccion, Copia, Mazo
+    from src.db.wishlist import DUENO_POR_DEFECTO
+
+    if nombre in DUENOS_COLECCION or nombre == DUENO_POR_DEFECTO:
+        return True
+    return any(session.execute(select(campo).where(campo == nombre).limit(1)).first()
+               for campo in (Persona.nombre, Mazo.dueno, Coleccion.dueno, Copia.dueno))
 
 
 def crear_persona(session: Session, nombre: str, correo: Optional[str] = None) -> Persona:

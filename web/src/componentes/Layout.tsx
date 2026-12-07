@@ -86,7 +86,7 @@ export function Layout() {
               <span>
                 Estás viendo la app como la ve <strong>{viendoComo}</strong>. Lo que hagas queda a su nombre.
               </span>
-              <button type="button" onClick={() => void sesion?.verComo(null)}
+              <button type="button" onClick={() => sesion?.verComo(null).catch(() => window.location.reload())}
                       className="ml-auto rounded-md border border-borde bg-superficie px-2.5 py-0.5 text-sm font-medium hover:bg-superficie-2">
                 Volver a administrador
               </button>

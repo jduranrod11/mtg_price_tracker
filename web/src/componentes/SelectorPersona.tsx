@@ -26,6 +26,11 @@ export function SelectorPersona() {
   // Un amigo (`cuentas.md`) es siempre él: ni elige persona ni agrega otras.
   const admin = usuario?.admin ?? true
   const viendoComo = usuario?.viendo_como ?? false
+  const [errorVista, setErrorVista] = useState<string | null>(null)
+  const cambiarVista = (persona: string | null) => {
+    setErrorVista(null)
+    sesion?.verComo(persona).catch((e: unknown) => setErrorVista(e instanceof Error ? e.message : String(e)))
+  }
 
   useEffect(() => {
     if (!abierto) return
@@ -89,7 +94,7 @@ export function SelectorPersona() {
               </p>
               {data?.personas.map((p) => (
                 <button
-                  key={p.nombre} type="button" role="menuitem" onClick={() => void sesion.verComo(p.nombre)}
+                  key={p.nombre} type="button" role="menuitem" onClick={() => cambiarVista(p.nombre)}
                   title={`La app tal como la ve ${p.nombre}, sin tus permisos de administrador`}
                   className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm hover:bg-superficie-2"
                 >
@@ -99,11 +104,12 @@ export function SelectorPersona() {
             </div>
           )}
           {viendoComo && sesion && (
-            <button type="button" role="menuitem" onClick={() => void sesion.verComo(null)}
+            <button type="button" role="menuitem" onClick={() => cambiarVista(null)}
                     className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-superficie-2">
               <ShieldCheck className="size-4 text-acento" /> Volver a administrador
             </button>
           )}
+          {errorVista && <p role="alert" className="px-2 pt-1 text-xs text-malo">{errorVista}</p>}
           {admin && <form
             className="mt-2 space-y-1.5 border-t border-borde px-1 pt-2"
             onSubmit={(e) => { e.preventDefault(); if (nombre.trim()) agregar() }}
