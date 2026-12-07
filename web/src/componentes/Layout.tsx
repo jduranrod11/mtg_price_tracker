@@ -2,12 +2,12 @@
 // benchmark siempre a la vista.
 
 import clsx from 'clsx'
-import { RefreshCw } from 'lucide-react'
+import { Eye, RefreshCw } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 
 import { useEstado } from '../api/consultas'
 import { clp } from '../lib/formato'
-import { useEsAdmin } from '../lib/sesion'
+import { useEsAdmin, useSesionSiHay } from '../lib/sesion'
 import { SelectorPersona } from './SelectorPersona'
 
 // `admin`: solo el administrador la ve (`cuentas.md`); a un amigo el servidor también se la niega.
@@ -32,6 +32,8 @@ function Logo() {
 export function Layout() {
   const { data: estado } = useEstado()
   const admin = useEsAdmin()
+  const sesion = useSesionSiHay()
+  const viendoComo = sesion?.usuario?.viendo_como ? sesion.usuario.persona : null
   const corriendo = estado && (estado.corrida.corriendo || estado.corrida_externa || estado.renovacion.corriendo)
   // Un grupo de WhatsApp por exportar: sus mensajes se borran a los 7 días.
   const exportar = (estado?.whatsapp?.length ?? 0) > 0
@@ -76,6 +78,21 @@ export function Layout() {
             <SelectorPersona />
           </div>
         </div>
+        {/* «Ver como» (`cuentas.md`): siempre a la vista, para no olvidar que lo que se hace queda a su nombre. */}
+        {viendoComo && (
+          <div role="status" className="border-t border-medio/40 bg-medio-suave">
+            <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1.5 text-sm">
+              <Eye className="size-4 shrink-0 text-medio" />
+              <span>
+                Estás viendo la app como la ve <strong>{viendoComo}</strong>. Lo que hagas queda a su nombre.
+              </span>
+              <button type="button" onClick={() => void sesion?.verComo(null)}
+                      className="ml-auto rounded-md border border-borde bg-superficie px-2.5 py-0.5 text-sm font-medium hover:bg-superficie-2">
+                Volver a administrador
+              </button>
+            </div>
+          </div>
+        )}
       </header>
       <main className="mx-auto max-w-[1500px] px-4 py-5">
         <Outlet />

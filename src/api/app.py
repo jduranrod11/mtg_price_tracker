@@ -71,7 +71,14 @@ def crear_app(
         with cache.sesiones() as s:
             return persona_por_correo(s, correo)
 
-    app.add_middleware(acceso.MiddlewareSesion, config=app.state.auth, buscar_persona=buscar_persona)
+    def existe_persona(nombre: str) -> bool:
+        from src.db.personas import es_persona
+
+        with cache.sesiones() as s:
+            return es_persona(s, nombre)
+
+    app.add_middleware(acceso.MiddlewareSesion, config=app.state.auth, buscar_persona=buscar_persona,
+                       existe_persona=existe_persona)
     app.include_router(sesion.router)
     app.include_router(sesion.router_firebase)   # antes del front, que atiende todo lo demás
 

@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from src.api import acceso
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
-from src.db.personas import persona_por_correo
+from src.db.personas import es_persona, persona_por_correo
 
 router = APIRouter(prefix="/api", tags=["sesion"])
 # Fuera de /api: el login de Firebase pide sus rutas en la raíz del dominio.
@@ -70,7 +70,8 @@ class Entrada(BaseModel):
 
 
 def _usuario_json(usuario: acceso.Usuario) -> dict:
-    return {"persona": usuario.persona, "correo": usuario.correo, "admin": usuario.admin}
+    return {"persona": usuario.persona, "correo": usuario.correo, "admin": usuario.admin,
+            "viendo_como": usuario.viendo_como}
 
 
 @router.post("/sesion")
@@ -101,16 +102,50 @@ def quien_soy(request: Request, cache: CacheDatos = Depends(obtener_cache)) -> d
     """Quién usa la app. Sin login configurado, el administrador local; con login, 401 sin sesión."""
     config = _config(request)
     if config is None:
-        return _usuario_json(acceso.ADMIN_LOCAL)
+        # Sin login, el middleware ya resolvió «ver como» (si lo hay).
+        return _usuario_json(acceso.usuario_de(request))
     correo = acceso.leer_sesion(request.cookies.get(acceso.COOKIE), config.secreto)
     with cache.sesiones() as sesion:
         persona = persona_por_correo(sesion, correo)
-    if correo is None or persona is None:
-        raise HTTPException(401, "Entra con tu cuenta de Google.")
-    return _usuario_json(acceso.Usuario(correo=correo, persona=persona, admin=correo in config.administradores))
+        if correo is None or persona is None:
+            raise HTTPException(401, "Entra con tu cuenta de Google.")
+        usuario = acceso.aplicar_ver_como(
+            acceso.Usuario(correo=correo, persona=persona, admin=correo in config.administradores),
+            acceso.nombre_ver_como(request), lambda nombre: es_persona(sesion, nombre))
+    return _usuario_json(usuario)
 
 
 @router.delete("/sesion")
 def salir(respuesta: Response) -> dict:
     respuesta.delete_cookie(acceso.COOKIE)
+    respuesta.delete_cookie(acceso.COOKIE_VER_COMO)
+    return {"ok": True}
+
+
+class VerComo(BaseModel):
+    persona: str = Field(min_length=1, max_length=40)
+
+
+@router.post("/sesion/ver-como")
+def ver_como(pedido: VerComo, request: Request, respuesta: Response,
+             cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """El administrador pasa a usar la app como la ve `persona` (sus datos, sin permisos de
+    administrador) hasta que vuelva. También sirve para cambiar de persona mientras ya ve como otra."""
+    usuario = acceso.usuario_de(request)
+    if not (usuario.admin or usuario.viendo_como):
+        raise HTTPException(403, "Eso lo hace solo el administrador.")
+    with cache.sesiones() as sesion:
+        if not es_persona(sesion, pedido.persona):
+            raise HTTPException(404, f"No hay nadie llamado '{pedido.persona}'.")
+    # Sin `max_age`: dura lo que el navegador abierto, como precaución para no quedarse sin querer.
+    respuesta.set_cookie(acceso.COOKIE_VER_COMO, acceso.valor_ver_como(pedido.persona), httponly=True,
+                         secure=not acceso.es_pedido_local(request), samesite="lax")
+    return _usuario_json(acceso.Usuario(correo=usuario.correo, persona=pedido.persona, admin=False,
+                                        viendo_como=True))
+
+
+@router.delete("/sesion/ver-como")
+def dejar_de_ver_como(respuesta: Response) -> dict:
+    """Vuelve a la vista propia (de administrador). Cualquiera puede: solo borra una cookie."""
+    respuesta.delete_cookie(acceso.COOKIE_VER_COMO)
     return {"ok": True}

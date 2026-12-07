@@ -16,6 +16,8 @@ export interface Usuario {
   persona: string | null
   correo: string | null
   admin: boolean
+  /** El administrador viendo la app como `persona` («Ver como»): sin sus permisos, hasta que vuelva. */
+  viendo_como?: boolean
 }
 
 type Estado =
@@ -31,6 +33,8 @@ interface ValorSesion {
   usuario: Usuario | null
   entrar: (token: string) => Promise<void>
   salir: () => Promise<void>
+  /** Ver la app como la ve `persona` (solo el administrador); `null` vuelve a la vista propia. */
+  verComo: (persona: string | null) => Promise<void>
   recargar: () => void
 }
 
@@ -91,10 +95,17 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     window.location.assign('/')
   }, [])
 
+  // Como entrar y salir, recarga: cada vista parte con el caché de consultas vacío.
+  const verComo = useCallback(async (persona: string | null) => {
+    if (persona) await api.post<Usuario>('/api/sesion/ver-como', { persona })
+    else await api.delete('/api/sesion/ver-como')
+    window.location.assign('/')
+  }, [])
+
   const usuario = estado.fase === 'dentro' ? estado.usuario : null
   const conLogin = estado.fase === 'fuera' || (estado.fase === 'dentro' && estado.firebase !== null)
   return (
-    <Contexto.Provider value={{ estado, conLogin, usuario, entrar, salir, recargar }}>
+    <Contexto.Provider value={{ estado, conLogin, usuario, entrar, salir, verComo, recargar }}>
       {children}
     </Contexto.Provider>
   )

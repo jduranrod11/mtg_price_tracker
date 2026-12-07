@@ -23,6 +23,7 @@ import hmac
 import json
 import re
 import time
+from urllib.parse import quote, unquote
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -41,6 +42,11 @@ logger = get_logger(__name__)
 RAIZ = Path(__file__).resolve().parent.parent.parent
 ARCHIVO_CONFIG = RAIZ / "auth.env"
 COOKIE = "mtg_sesion"
+# «Ver como» (2026-12-07, pedido del usuario): el administrador usa la app como la ve una persona, sin
+# sus permisos, para probar lo que ven sus amigos (o él mismo sin ser administrador). Guarda solo el
+# nombre y no va firmada: se respeta únicamente si la sesión de verdad es del administrador, que ya
+# puede todo, así que falsificarla no le da nada a nadie.
+COOKIE_VER_COMO = "mtg_ver_como"
 DURACION_SESION = 30 * 24 * 3600   # un mes: son pocos amigos conocidos, no un sitio público
 
 # Lo que un amigo no puede hacer: (método o "*", patrón de la ruta). El resto de la API lo usa,
@@ -92,6 +98,9 @@ class Usuario:
     correo: Optional[str]
     persona: Optional[str]   # None: el administrador local, sin login
     admin: bool
+    # El administrador viendo la app como `persona`: actúa como ella (sin permisos de administrador),
+    # pero puede volver.
+    viendo_como: bool = False
 
 
 ADMIN_LOCAL = Usuario(correo=None, persona=None, admin=True)
@@ -231,6 +240,24 @@ def usuario_de(request: Optional[Request]) -> Usuario:
     return ADMIN_LOCAL
 
 
+def valor_ver_como(nombre: str) -> str:
+    """El nombre, apto para una cookie (con tildes o espacios: «Adrián», «Juan Pablo»)."""
+    return quote(nombre, safe="")
+
+
+def nombre_ver_como(request: Request) -> Optional[str]:
+    valor = request.cookies.get(COOKIE_VER_COMO)
+    return unquote(valor) if valor else None
+
+
+def aplicar_ver_como(usuario: Usuario, nombre: Optional[str], existe: Callable[[str], bool]) -> Usuario:
+    """El usuario con el que se atiende el pedido: si el administrador pidió ver la app como otra
+    persona (y existe), esa persona sin permisos de administrador; si no, el mismo."""
+    if not usuario.admin or not nombre or not existe(nombre):
+        return usuario
+    return Usuario(correo=usuario.correo, persona=nombre, admin=False, viendo_como=True)
+
+
 def es_de_administrador(metodo: str, ruta: str) -> bool:
     if any((m == "*" or m == metodo) and p.match(ruta) for m, p in RUTAS_DE_AMIGO_EN_AJUSTES):
         return False
@@ -269,16 +296,30 @@ class MiddlewareSesion(BaseHTTPMiddleware):
     registrada, y lo de administrador lo rechaza a los demás. Sin login no hace nada."""
 
     def __init__(self, app: ASGIApp, config: Optional[ConfigAuth],
-                 buscar_persona: Callable[[str], Optional[str]]) -> None:
+                 buscar_persona: Callable[[str], Optional[str]],
+                 existe_persona: Callable[[str], bool] = lambda _nombre: False) -> None:
         super().__init__(app)
         self.config = config
         self.buscar_persona = buscar_persona   # correo -> nombre de persona, o None
+        self.existe_persona = existe_persona   # para «ver como»
+
+    async def _ver_como(self, request: Request, usuario: Usuario) -> Usuario:
+        nombre = nombre_ver_como(request)
+        if not nombre or not usuario.admin:
+            return usuario
+        return await run_in_threadpool(aplicar_ver_como, usuario, nombre, self.existe_persona)
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         ruta = request.url.path
         if self.config is None:
             if not es_pedido_local(request):
                 return JSONResponse({"detail": "Esta app no tiene login: solo se abre desde su PC."}, status_code=403)
+            if ruta.startswith("/api/"):
+                usuario = await self._ver_como(request, ADMIN_LOCAL)
+                if usuario.viendo_como:
+                    if es_de_administrador(request.method, ruta):
+                        return JSONResponse({"detail": "Eso lo hace solo el administrador."}, status_code=403)
+                    request.state.usuario = usuario
             return await call_next(request)
         if not ruta.startswith("/api/") or ruta in RUTAS_PUBLICAS:
             return await call_next(request)
@@ -287,7 +328,8 @@ class MiddlewareSesion(BaseHTTPMiddleware):
         persona = await run_in_threadpool(self.buscar_persona, correo) if correo else None
         if correo is None or persona is None:
             return JSONResponse({"detail": "Entra con tu cuenta de Google."}, status_code=401)
-        usuario = Usuario(correo=correo, persona=persona, admin=correo in self.config.administradores)
+        usuario = await self._ver_como(
+            request, Usuario(correo=correo, persona=persona, admin=correo in self.config.administradores))
         if not usuario.admin and es_de_administrador(request.method, ruta):
             return JSONResponse({"detail": "Eso lo hace solo el administrador."}, status_code=403)
         request.state.usuario = usuario

@@ -65,8 +65,10 @@ def test_solo_entran_los_correos_registrados(app) -> None:
 
 def test_la_sesion_dice_quien_es_y_si_es_administrador(app) -> None:
     pepe, mari = _entrar(app, "pepe"), _entrar(app, "mari")
-    assert pepe.get("/api/sesion").json() == {"persona": "Pepe", "correo": "pepe@ejemplo.cl", "admin": True}
-    assert mari.get("/api/sesion").json() == {"persona": "Mari", "correo": "mari@ejemplo.cl", "admin": False}
+    assert pepe.get("/api/sesion").json() == {"persona": "Pepe", "correo": "pepe@ejemplo.cl", "admin": True,
+                                              "viendo_como": False}
+    assert mari.get("/api/sesion").json() == {"persona": "Mari", "correo": "mari@ejemplo.cl", "admin": False,
+                                              "viendo_como": False}
     mari.delete("/api/sesion")
     assert mari.get("/api/carrito").status_code == 401
 
@@ -207,7 +209,7 @@ def test_sin_auth_env_la_app_no_pide_login(base, entorno) -> None:  # noqa: F811
     _sembrar(Sesion)
     cliente = TestClient(crear_app(engine=engine, sesiones=Sesion, vigilar=False, web_dist=None))
     assert cliente.get("/api/auth/config").json() == {"activo": False}
-    assert cliente.get("/api/sesion").json() == {"persona": None, "correo": None, "admin": True}
+    assert cliente.get("/api/sesion").json() == {"persona": None, "correo": None, "admin": True, "viendo_como": False}
     assert cliente.get("/api/carrito").status_code == 200
 
 
@@ -430,3 +432,63 @@ def test_las_busquedas_de_amigos_hacen_fila_y_la_misma_carta_se_comparte(app, mo
         assert time.monotonic() < limite
         time.sleep(0.05)
     assert datos["tiendas_en_memoria"] == preguntas[0] and len(preguntas) == 1
+
+
+def test_el_administrador_ve_la_app_como_la_ve_otra_persona(app, base) -> None:  # noqa: F811
+    """«Ver como» (2026-12-07): el administrador usa la app como Mari (sus mazos, sin permisos de
+    administrador) y vuelve cuando quiere. Lo mismo consigo mismo: Pepe sin ser administrador."""
+    _, Sesion, _ = base
+    with Sesion() as sesion:
+        id_pepe = sesion.query(Mazo).filter(Mazo.dueno == "Pepe").first().id
+    pepe = _entrar(app, "pepe")
+    vista = pepe.post("/api/sesion/ver-como", json={"persona": "Mari"})
+    assert vista.status_code == 200 and vista.json()["viendo_como"] is True
+    assert pepe.get("/api/sesion").json() == {"persona": "Mari", "correo": "pepe@ejemplo.cl", "admin": False,
+                                              "viendo_como": True}
+    # Exactamente lo de Mari: nada de administrador y nada ajeno.
+    assert pepe.get("/api/ajustes/tiendas").status_code == 403
+    assert pepe.post("/api/corridas", json={}).status_code == 403
+    assert pepe.get(f"/api/mazos/{id_pepe}").status_code in (403, 404)
+    assert [p["nombre"] for p in pepe.get("/api/personas").json()["personas"]] == ["Mari"]
+    # Puede cambiar de persona sin volver, y verse a sí mismo sin permisos.
+    assert pepe.post("/api/sesion/ver-como", json={"persona": "Pepe"}).status_code == 200
+    assert pepe.get("/api/sesion").json()["admin"] is False
+    assert pepe.get(f"/api/mazos/{id_pepe}").status_code == 200
+    assert pepe.get("/api/evolucion").status_code == 403
+    # Volver.
+    pepe.delete("/api/sesion/ver-como")
+    assert pepe.get("/api/sesion").json()["admin"] is True
+    assert pepe.get("/api/ajustes/tiendas").status_code == 200
+
+
+def test_ver_como_es_solo_del_administrador(app) -> None:
+    mari = _entrar(app, "mari")
+    assert mari.post("/api/sesion/ver-como", json={"persona": "Adriano"}).status_code == 403
+    # Una cookie puesta a mano no le sirve a quien no es administrador.
+    mari.cookies.set(acceso.COOKIE_VER_COMO, "Adriano")
+    assert mari.get("/api/sesion").json()["persona"] == "Mari"
+    assert [p["nombre"] for p in mari.get("/api/personas").json()["personas"]] == ["Mari"]
+    pepe = _entrar(app, "pepe")
+    assert pepe.post("/api/sesion/ver-como", json={"persona": "Nadie"}).status_code == 404
+    # Salir también termina la vista.
+    pepe.post("/api/sesion/ver-como", json={"persona": "Mari"})
+    pepe.delete("/api/sesion")
+    assert acceso.COOKIE_VER_COMO not in pepe.cookies
+
+
+def test_ver_como_funciona_sin_login_en_este_pc(base, entorno) -> None:  # noqa: F811
+    """Sin `auth.env` (la app solo en este PC) el administrador local también puede ver como otra persona."""
+    from src.api import crear_app
+
+    engine, Sesion, _ = base
+    _sembrar(Sesion)
+    with Sesion() as sesion:
+        sesion.add(Persona(nombre="Adrián", correo=None))
+        sesion.commit()
+    cliente = TestClient(crear_app(engine=engine, sesiones=Sesion, vigilar=False, web_dist=None))
+    assert cliente.post("/api/sesion/ver-como", json={"persona": "Adrián"}).status_code == 200
+    assert cliente.get("/api/sesion").json() == {"persona": "Adrián", "correo": None, "admin": False,
+                                                 "viendo_como": True}
+    assert cliente.get("/api/ajustes/tiendas").status_code == 403
+    cliente.delete("/api/sesion/ver-como")
+    assert cliente.get("/api/sesion").json()["admin"] is True

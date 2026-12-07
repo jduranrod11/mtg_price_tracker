@@ -3,7 +3,7 @@
 // entrará cuando la app tenga cuentas).
 
 import clsx from 'clsx'
-import { Check, ChevronDown, LogOut, UserRound, UserRoundPlus } from 'lucide-react'
+import { Check, ChevronDown, Eye, LogOut, ShieldCheck, UserRound, UserRoundPlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { useCrearPersona, usePersonas } from '../api/consultas'
@@ -25,6 +25,7 @@ export function SelectorPersona() {
   const usuario = sesion?.usuario ?? null
   // Un amigo (`cuentas.md`) es siempre él: ni elige persona ni agrega otras.
   const admin = usuario?.admin ?? true
+  const viendoComo = usuario?.viendo_como ?? false
 
   useEffect(() => {
     if (!abierto) return
@@ -64,7 +65,9 @@ export function SelectorPersona() {
       </button>
       {abierto && (
         <div role="menu" className="absolute right-0 z-30 mt-1 w-64 rounded-xl border border-borde bg-superficie p-2 shadow-lg">
-          <p className="px-2 pb-1 text-xs text-tenue">{admin ? 'Quién soy' : usuario?.correo}</p>
+          <p className="px-2 pb-1 text-xs text-tenue">
+            {admin ? 'Quién soy' : viendoComo ? `Viendo la app como ${usuario?.persona}` : usuario?.correo}
+          </p>
           {admin && data?.personas.map((p) => (
             <button
               key={p.nombre} type="button" role="menuitemradio" aria-checked={p.nombre === activa}
@@ -79,6 +82,28 @@ export function SelectorPersona() {
               {p.nombre === activa && <Check className="size-4 shrink-0 text-acento" />}
             </button>
           ))}
+          {admin && sesion && (
+            <div className="mt-2 border-t border-borde px-1 pt-2">
+              <p className="flex items-center gap-1.5 px-1 pb-1 text-xs text-tenue">
+                <Eye className="size-3.5" /> Ver la app como la ve…
+              </p>
+              {data?.personas.map((p) => (
+                <button
+                  key={p.nombre} type="button" role="menuitem" onClick={() => void sesion.verComo(p.nombre)}
+                  title={`La app tal como la ve ${p.nombre}, sin tus permisos de administrador`}
+                  className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm hover:bg-superficie-2"
+                >
+                  <span className="truncate">{p.nombre}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {viendoComo && sesion && (
+            <button type="button" role="menuitem" onClick={() => void sesion.verComo(null)}
+                    className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-superficie-2">
+              <ShieldCheck className="size-4 text-acento" /> Volver a administrador
+            </button>
+          )}
           {admin && <form
             className="mt-2 space-y-1.5 border-t border-borde px-1 pt-2"
             onSubmit={(e) => { e.preventDefault(); if (nombre.trim()) agregar() }}

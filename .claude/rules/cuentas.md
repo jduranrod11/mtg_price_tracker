@@ -64,6 +64,20 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   `agregadas` son las cartas nuevas **en su mazo** (`nuevas_en_mazo`). Lo destapó Adriano el
   2026-12-06: al actualizar su mazo le aparecían cartas "ya cargadas" de la wishlist de todos.
 
+* **«Ver como»** (2026-12-07, pedido del usuario: «ver exactamente lo que ve Mari, Adriano, o bien
+  Pepe pero no como admin»). Se eligió esto y no un segundo Gmail para Pepe o un interruptor
+  admin/usuario: un solo mecanismo cubre las dos cosas. En el menú de la persona, *Ver la app
+  como la ve…* deja una cookie `mtg_ver_como` con el nombre (codificado: puede llevar tildes) y
+  el middleware atiende el pedido como esa persona **sin permisos de administrador**
+  (`aplicar_ver_como`, `Usuario.viendo_como`): los mismos 403, el mismo acotado por persona y la
+  misma barra. **Solo se respeta si la sesión de verdad es del administrador**, que ya puede
+  todo: por eso no va firmada, y a un amigo que la ponga a mano no le cambia nada. Lo que se
+  hace en esa vista queda a nombre de esa persona (lo dice un aviso fijo bajo la barra, con
+  «Volver a administrador»). Es cookie de sesión del navegador, y «Salir» también la borra.
+  Funciona igual sin `auth.env` (el administrador local). Cambiar de vista recarga la página,
+  como entrar y salir. `POST /api/sesion/ver-como` exige administrador (o ya estar viendo como
+  alguien); `DELETE` la quita.
+
 ## Operación
 
 `scripts/configurar_cuentas.py`:
@@ -122,8 +136,8 @@ una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 | `src/api/acceso.py` | Cookie firmada, `MiddlewareSesion`, `RUTAS_DE_ADMINISTRADOR`, `es_pedido_local`, `usuario_de` |
 | `src/api/rutas/sesion.py` | `/api/auth/config`, `POST /api/sesion`, salir; `verify_firebase_token` |
 | `scripts/configurar_cuentas.py` | Escribe `auth.env`, da y quita acceso, rota el secreto |
-| `tests/test_cuentas.py` | Las 19 pruebas de cuentas, una por hallazgo |
-| `web/src/lib/sesion.tsx` | Contexto de sesión del front (entrar, salir, administrador) |
+| `tests/test_cuentas.py` | Las pruebas de cuentas, una por hallazgo, y las de «Ver como» |
+| `web/src/lib/sesion.tsx` | Contexto de sesión del front (entrar, salir, administrador, `verComo`) |
 | `web/src/componentes/Entrar.tsx` | Pantalla de entrada con Google (Firebase dinámico) |
 | `src/api/rutas/{mercado,mazos,coleccion,compras,ajustes,operacion,busqueda}.py`, `src/db/{personas,mazos}.py`, `src/api/app.py`, `src/movil.py` | Acotan por persona (sus reglas de tema están en su propio archivo de reglas) |
 | `web/src/{App,componentes/Layout,componentes/SelectorPersona,paginas/Comprar,paginas/Mazos,paginas/Buscar}.tsx` | Ocultan lo de administrador y usan la sesión |

@@ -52,6 +52,14 @@ describe('Cuentas', () => {
     }
   })
 
+  it('viendo como otra persona, ve lo de ella y un aviso para volver', async () => {
+    servidor({ estado: 200, cuerpo: { persona: 'Mari', correo: 'pepe@ejemplo.cl', admin: false, viendo_como: true } })
+    montar(<Routes><Route path="*" element={<Layout />} /></Routes>)
+    expect(await screen.findByRole('status')).toHaveTextContent('Estás viendo la app como la ve Mari')
+    expect(screen.getByRole('button', { name: 'Volver a administrador' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Ajustes' })).not.toBeInTheDocument()
+  })
+
   it('sin login (la app local) es el administrador y lo ve todo', async () => {
     servidor({ estado: 200, cuerpo: { persona: null, correo: null, admin: true } }, false)
     montar(<Routes><Route path="*" element={<Layout />} /></Routes>)
