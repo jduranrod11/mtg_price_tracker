@@ -288,6 +288,9 @@ class Mazo(Base):
     # Nulos si el mazo no viene de Moxfield o no se ha vuelto a importar desde la F4.
     bracket_moxfield = Column(Integer, nullable=True)
     bracket_declarado = Column(Integer, nullable=True)
+    # El comandante elegido a mano (2026-12-07, `src/mazos.py`: `cambiar_comandantes`): una lista
+    # JSON de nombres. Volver a importar desde la fuente la respeta; None es "el de la fuente".
+    comandantes_elegidos = Column(Text, nullable=True)
 
 
 class MazoEntrada(Base):

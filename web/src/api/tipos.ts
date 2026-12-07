@@ -673,7 +673,24 @@ export interface EntradaMazo {
   tienda: string | null
 }
 
+export interface AvisoComandante {
+  codigo: string
+  gravedad: 'error' | 'aviso'
+  mensaje: string
+  cartas: string[]
+}
+
+export interface ResultadoComandante {
+  comandantes: string[]
+  anteriores: string[]
+  avisos: AvisoComandante[]
+  guardado: boolean
+}
+
 export interface DetalleMazo extends ResumenMazo {
+  // null sin el catálogo de Scryfall: no se pudo revisar.
+  avisos_comandante: AvisoComandante[] | null
+  posibles_comandantes: string[]
   tasa: number | null
   costo: {
     local_clp: number

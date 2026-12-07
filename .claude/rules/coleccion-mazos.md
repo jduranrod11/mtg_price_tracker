@@ -1,5 +1,8 @@
 ---
 paths:
+  - "src/analytics/comandante.py"
+  - "tests/test_comandante.py"
+  - "web/src/componentes/CambiarComandante.tsx"
   - "src/mazos.py"
   - "src/db/wishlist.py"
   - "tests/test_mazos.py"
@@ -358,6 +361,35 @@ El usuario armó sus 7 mazos reales ("atraxa irl", "jin irl"...) y pidió tres c
 * **Los símbolos de maná reales** (`web/src/componentes/Mana.tsx`): los SVG de Scryfall de
   W, U, B, R, G y C, guardados en `web/src/assets/mana/` (sin red al mostrarlos). Una
   identidad vacía es el símbolo incoloro.
+
+## Cambiar el comandante (2026-12-07)
+
+Pedido del usuario al ver el mazo de Matías, pegado sin la línea «Commander» (sus 100 cartas
+quedaron en el principal y el mazo sin comandante, imagen ni identidad): poder cambiar el
+comandante de un mazo ya cargado, para arreglarlo o para probar otra carta, **con cuidado**: los
+avisos de un comandante ilegal o que no calza.
+
+* **Validar** (`src/analytics/comandante.py`, puro): error si no está en el catálogo, si está
+  prohibida o no es legal en Commander, si no puede mandar (no es criatura legendaria por su cara
+  de adelante ni su texto dice «can be your commander»), si son más de dos o si la pareja no
+  vale (Partner los dos; «Partner with» entre ellos; la misma variante «Partner—…»; Friends
+  forever; «Choose a Background» con un Background; «Doctor's companion» con un Time Lord Doctor).
+  Aviso si hay cartas fuera de la identidad (las lista) o si el mazo no queda en 100.
+* **Vista previa y aceptar** (`POST /api/mazos/{id}/comandante`, como armar y ManaBox): sin
+  `guardar` no escribe; con avisos, guardar exige `aceptar_avisos` (409 si no). La vista muestra
+  la carta elegida, las del mazo que pueden mandar (`posibles_comandantes`), el buscador de
+  comandantes y «compañero» para el segundo, y el botón dice «Cambiar igual» si hay avisos.
+* **El detalle avisa** (`avisos_comandante`) con un botón para arreglarlo: sin comandante, ilegal
+  o con cartas fuera de su identidad. None sin catálogo.
+* **Cambiar** (`cambiar_comandantes` en `src/mazos.py`) pasa por la misma importación que la
+  fuente (wishlist, membresías, «la tiene»). Un elegido que ya está en el principal **se mueve**
+  (una copia, con su impresión): el mazo sigue en 100. El comandante anterior pasa al principal,
+  o sale si se pide. Lo corregido a mano (`editada`) sigue corregido.
+* **La elección se guarda** (`dim_mazo.comandantes_elegidos`, migración `d7b3e2f8a164`) y
+  **volver a importar la respeta** (`poner_comandantes` dentro de `importar_a_wishlist`). Si se
+  pidió sacar al anterior y la fuente lo vuelve a traer, vuelve al principal.
+* Pruebas: `tests/test_comandante.py` (filas reales del catálogo para las parejas) y
+  `web/src/paginas/Mazos.test.tsx`.
 
 **La F5 (el constructor) tiene su regla: `constructor.md`.**
 

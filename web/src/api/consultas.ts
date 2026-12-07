@@ -10,6 +10,7 @@ import type {
   AlcanceWhatsapp,
   AnalisisMazo,
   AvanceCorrida,
+  ResultadoComandante,
   AvanceSondeo,
   Busqueda,
   Carrito,
@@ -496,6 +497,16 @@ export function useArmarMazo(id: number) {
     onSuccess: (_r, pedido) => {
       if (pedido.guardar || !pedido.armado) invalidar()
     },
+  })
+}
+
+/** Sin `guardar` es la vista previa con los avisos; con avisos, guardar pide `aceptar_avisos`. */
+export function useCambiarComandante(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (pedido: { comandantes: string[]; quitar_anteriores: boolean; guardar: boolean; aceptar_avisos?: boolean }) =>
+      api.post<ResultadoComandante>(`/api/mazos/${id}/comandante`, pedido),
+    onSuccess: (r) => { if (r.guardado) invalidar() },
   })
 }
 
