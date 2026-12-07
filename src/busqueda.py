@@ -61,7 +61,7 @@ from src.analytics.dolar_efectivo import (
 )
 from src.db.busquedas import guardar_busqueda
 from src.db.consultas_tienda import consultas_vigentes, guardar_consultas
-from src.db.entregas import entrega_preferida
+from src.db.entregas import entregas_por_tienda
 from src.db.veredictos import clave_publicacion, veredictos_de
 from src.db.tiendas import listar_tiendas, normalizar_url
 from src.extractors.cardkingdom import CardKingdomExtractor
@@ -361,16 +361,17 @@ async def _extraer(
     return filas, errores
 
 
-def condiciones_tiendas(session: Session) -> pd.DataFrame:
-    """Comisión, descuento y entrega preferida de cada tienda, por nombre.
+def condiciones_tiendas(session: Session, persona: Optional[str] = None) -> pd.DataFrame:
+    """Comisión, descuento y la entrega de cada tienda para `persona`, por nombre.
 
     Son las mismas columnas que trae la consulta del snapshot vigente, con el
-    mismo criterio de modalidad (`entrega_preferida`): así `calcular_precio_total`
-    da exactamente el total que daría el ranking.
+    mismo criterio de modalidad (`entrega_de`): así `calcular_precio_total`
+    da exactamente el total que daría el ranking a esa persona.
     """
     filas = []
+    entregas = entregas_por_tienda(session, persona)
     for tienda in listar_tiendas(session):
-        entrega = entrega_preferida(session, tienda.id)
+        entrega = entregas.get(tienda.id)
         filas.append({
             "Tienda": tienda.nombre,
             "_url": normalizar_url(tienda.url_base),
@@ -620,13 +621,17 @@ def medir(
     engine: Engine,
     canasta: int = CANASTA_CARTAS,
     tolerancia: float = TOLERANCIA_PREFERENCIA,
+    persona: Optional[str] = None,
 ) -> ResultadoBusqueda:
     """Mide lo extraído como lo mediría el ranking. Local y rápido: solo lee
-    configuración (condiciones, rechazos, veredictos) y no escribe nada."""
+    configuración (condiciones, rechazos, veredictos) y no escribe nada.
+
+    La entrega, los rechazos y los veredictos son los de `persona` (2026-12-07); sin ella, los
+    del administrador (el bot, el historial)."""
     with Session(engine) as session:
-        condiciones = condiciones_tiendas(session)
+        condiciones = condiciones_tiendas(session, persona)
         veredictos = (
-            veredictos_de(session, carta.nombre, carta.impresion.set_code, carta.impresion.numero)
+            veredictos_de(session, carta.nombre, carta.impresion.set_code, carta.impresion.numero, persona)
             if carta.impresion else {}
         )
     df, descartadas = armar_ofertas(extraccion.registros, carta, condiciones)
@@ -639,7 +644,7 @@ def medir(
     df = aplicar_entrega_vendedores(df, cargar_entrega_vendedores(engine))
     # Los rechazos a mano se respetan si la carta alguna vez estuvo en la
     # wishlist; las impresiones de token no aplican (esto es una carta suelta).
-    _, excluidas, _ = cargar_elegibilidad(engine)
+    _, excluidas, _ = cargar_elegibilidad(engine, persona)
     df = marcar_elegibilidad(df, excluidas=excluidas)
     df = marcar_impresion(df, carta, veredictos)
 

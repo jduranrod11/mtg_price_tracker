@@ -13,7 +13,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.db.models import Tienda, TiendaEntrega
+from src.db.models import EntregaPersona, Tienda, TiendaEntrega
+from src.db.wishlist import DUENO_POR_DEFECTO
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -37,6 +38,11 @@ ENTREGA_EDITABLE: Dict[str, Any] = {
     "comuna": {"tipo": str, "obligatorio": False},
     "preferida": {"tipo": bool, "obligatorio": True},
 }
+
+
+# Con qué recibe una persona que no eligió (2026-12-07, decisión del usuario): el envío sirve
+# viva donde viva; el retiro supone que la tienda le queda cerca.
+MODALIDAD_POR_DEFECTO = "envio_domicilio"
 
 
 class ModalidadDesconocida(ValueError):
@@ -260,3 +266,77 @@ def tiendas_sin_entrega(session: Session) -> List[str]:
             .order_by(Tienda.nombre)
         ).all()
     ]
+
+
+# --- La entrega de cada persona (2026-12-07) --------------------------------
+# La modalidad es decisión de cada uno: «yo no puedo decidir si comprar en una tienda particular
+# es más beneficioso para todos o solo para mí». La del administrador sigue siendo `preferida`
+# (la usan la corrida, las alertas, el reporte y el móvil, que son suyos); la de los demás vive
+# en `dim_entrega_persona`. Lo que ofrece cada tienda y cuánto cuesta lo sigue diciendo
+# `dim_tienda_entrega`, que configura el administrador.
+
+def es_del_administrador(persona: Optional[str]) -> bool:
+    """`None` es la vista del administrador (todas las personas), que mira con su entrega."""
+    return persona is None or persona == DUENO_POR_DEFECTO
+
+
+def _elegir(entregas: List[TiendaEntrega], modalidad: Optional[str]) -> Optional[TiendaEntrega]:
+    """La elegida si la tienda la sigue ofreciendo; si no, el envío; si no despacha, la más barata."""
+    if not entregas:
+        return None
+    por_modalidad = {e.modalidad: e for e in entregas}
+    if modalidad in por_modalidad:
+        return por_modalidad[modalidad]
+    if MODALIDAD_POR_DEFECTO in por_modalidad:
+        return por_modalidad[MODALIDAD_POR_DEFECTO]
+    return min(entregas, key=lambda e: (float(e.costo or 0), e.id))
+
+
+def elecciones_de(session: Session, persona: str) -> Dict[int, str]:
+    """`{tienda_id: modalidad}` de lo que eligió una persona (no el administrador)."""
+    filas = session.execute(
+        select(EntregaPersona.tienda_id, EntregaPersona.modalidad).where(EntregaPersona.persona == persona)
+    ).all()
+    return {tienda_id: modalidad for tienda_id, modalidad in filas}
+
+
+def entrega_de(session: Session, persona: Optional[str], tienda_id: int) -> Optional[TiendaEntrega]:
+    """Con qué modalidad se le compara esta tienda a esta persona. `None` si la tienda no
+    declaró ninguna (la analítica la trata como si no cobrara entrega)."""
+    if es_del_administrador(persona):
+        return entrega_preferida(session, tienda_id)
+    return _elegir(listar_entregas(session, tienda_id), elecciones_de(session, persona).get(tienda_id))
+
+
+def entregas_por_tienda(session: Session, persona: Optional[str]) -> Dict[int, TiendaEntrega]:
+    """`entrega_de` de todas las tiendas que declaran alguna modalidad, de una vez."""
+    por_tienda: Dict[int, List[TiendaEntrega]] = {}
+    for entrega in listar_entregas(session):
+        por_tienda.setdefault(entrega.tienda_id, []).append(entrega)
+    if es_del_administrador(persona):
+        return {tienda_id: entregas[0] for tienda_id, entregas in por_tienda.items()}
+    elegidas = elecciones_de(session, persona)
+    return {tienda_id: _elegir(entregas, elegidas.get(tienda_id)) for tienda_id, entregas in por_tienda.items()}
+
+
+def elegir_entrega(session: Session, persona: str, tienda_id: int, modalidad: str) -> TiendaEntrega:
+    """Cómo recibe esta persona de esta tienda. Re-evalúa también las corridas ya cargadas
+    (Reglas #7: es configuración). Una modalidad que la tienda no ofrece no se guarda."""
+    entregas = listar_entregas(session, tienda_id)
+    fila = next((e for e in entregas if e.modalidad == modalidad), None)
+    if fila is None:
+        raise ModalidadDesconocida(f"Esa tienda no ofrece '{MODALIDADES.get(modalidad, modalidad)}'.")
+    if es_del_administrador(persona):
+        fila.preferida = True
+        _marcar_unica_preferida(session, fila)
+    else:
+        eleccion = session.execute(
+            select(EntregaPersona).where(EntregaPersona.persona == persona, EntregaPersona.tienda_id == tienda_id)
+        ).scalar_one_or_none()
+        if eleccion is None:
+            session.add(EntregaPersona(persona=persona, tienda_id=tienda_id, modalidad=modalidad))
+        else:
+            eleccion.modalidad = modalidad
+    session.commit()
+    logger.info(f"Entrega: {persona} recibe de la tienda {tienda_id} por {modalidad}.")
+    return fila

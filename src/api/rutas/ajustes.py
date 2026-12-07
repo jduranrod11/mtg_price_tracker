@@ -76,6 +76,7 @@ from src.db import (
     tokens_sin_identidad,
 )
 from src.db.models import OfertaExcluida, Tienda, TiendaEntrega, TokenImpresion, Wishlist
+from src.db.wishlist import DUENO_POR_DEFECTO
 from src.identidad_tokens import identificar_varios
 from src.mazos import (
     SECCIONES,
@@ -434,7 +435,8 @@ def rechazos(cache: CacheDatos = Depends(obtener_cache)) -> List[dict]:
         return [
             {"id": e.id, "carta_nombre": e.carta_nombre, "tienda": e.tienda, "etiqueta": e.etiqueta or "",
              "motivo": e.motivo or "", "activa": bool(e.activa)}
-            for e in listar_exclusiones(sesion)
+            # Los del administrador: desde el 2026-12-07 cada persona rechaza para sí.
+            for e in listar_exclusiones(sesion, persona=DUENO_POR_DEFECTO)
         ]
 
 
@@ -442,7 +444,8 @@ def rechazos(cache: CacheDatos = Depends(obtener_cache)) -> List[dict]:
 def cambiar_rechazo(id_rechazo: int, cambio: CambioActiva, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """`activa=False` deshace el rechazo: la oferta vuelve a competir, también hacia atrás."""
     with cache.sesiones() as sesion:
-        if sesion.get(OfertaExcluida, id_rechazo) is None:
+        fila = sesion.get(OfertaExcluida, id_rechazo)
+        if fila is None or fila.persona != DUENO_POR_DEFECTO:
             raise HTTPException(404, "Ese rechazo ya no existe.")
         reactivadas, rechazadas = aplicar_cambios_exclusiones(sesion, {0: {"activa": cambio.activa}}, [{"id": id_rechazo}])
     cache.invalidar()

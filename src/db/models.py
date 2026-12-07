@@ -111,6 +111,31 @@ class TiendaEntrega(Base):
     )
 
 
+class EntregaPersona(Base):
+    """Cómo recibe **cada persona** de cada tienda (2026-12-07).
+
+    Con la app abierta a amigos, el usuario decidió que la modalidad es de cada uno: «yo no
+    puedo decidir si comprar en una tienda particular es más beneficioso para todos o solo
+    para mí». `dim_tienda_entrega` sigue diciendo qué modalidades ofrece la tienda y cuánto
+    cuestan (configuración del administrador); acá cada persona elige una. La del
+    administrador sigue siendo `dim_tienda_entrega.preferida` (la usan la corrida, las
+    alertas, el reporte y el móvil, que son suyos). Sin fila, una persona recibe por envío a
+    domicilio, lo que sirve viva donde viva; si la tienda no despacha, su opción más barata
+    (`src/db/entregas.py`, `entrega_de`).
+    """
+    __tablename__ = 'dim_entrega_persona'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    persona = Column(String, nullable=False)
+    tienda_id = Column(Integer, ForeignKey('dim_tiendas.id'), nullable=False)
+    modalidad = Column(String, nullable=False)
+    elegida_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        Index('uq_entrega_persona', 'persona', 'tienda_id', unique=True),
+    )
+
+
 class VendedorEntrega(Base):
     """Cómo entrega **un vendedor** del marketplace, cuando se sabe.
 
@@ -475,9 +500,12 @@ class OfertaExcluida(Base):
     motivo = Column(String, nullable=True)
     creada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     activa = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+    # De quién es el rechazo (2026-12-07): cada persona decide qué ofertas no le sirven, y el
+    # de una no saca la oferta del ranking de las demás. Los anteriores son del administrador.
+    persona = Column(String, nullable=False, default="Pepe", server_default=text("'Pepe'"))
 
     __table_args__ = (
-        Index('uq_oferta_excluida', 'carta_nombre', 'tienda', 'clave', unique=True),
+        Index('uq_oferta_excluida', 'persona', 'carta_nombre', 'tienda', 'clave', unique=True),
     )
 
 
@@ -508,6 +536,8 @@ class OfertaImpresion(Base):
     tienda = Column(String, nullable=False)
     clave = Column(String, nullable=False)
     es_la_impresion = Column(Boolean, nullable=False)
+    # De quién es el veredicto (2026-12-07), como los rechazos: cada persona decide por la suya.
+    persona = Column(String, nullable=False, default="Pepe", server_default=text("'Pepe'"))
     # Cómo se veía la oferta, para revisar la lista sin abrir la URL.
     etiqueta = Column(String, nullable=True)
     creada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
@@ -515,7 +545,7 @@ class OfertaImpresion(Base):
     __table_args__ = (
         Index(
             'uq_oferta_impresion',
-            'carta_nombre', 'set_code', 'numero', 'tienda', 'clave', unique=True,
+            'persona', 'carta_nombre', 'set_code', 'numero', 'tienda', 'clave', unique=True,
         ),
     )
 

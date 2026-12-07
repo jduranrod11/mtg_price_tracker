@@ -83,6 +83,17 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   Lo demás de *Ajustes* sigue siendo del administrador porque afecta a todos: el interruptor de las
   cartas sueltas y los tokens (las de mazo no tienen, 2026-12-07), cambiar el dueño de un mazo,
   qué tiendas se recorren, sus costos, vendedores y tasa.
+* **Lo que antes decidía el administrador por todos ahora es de cada uno** (2026-12-07, pedido
+  del usuario: «mis decisiones en ajustes no debieran afectar la experiencia de los usuarios»):
+  el interruptor de la wishlist ya no decide por los mazos (`catalogo.md`); cada persona elige
+  cómo recibe de cada tienda (`costos-compra.md`); y «No es esta» y los veredictos de *Buscar
+  carta* son de quien los da (`persona` en `dim_oferta_excluida` y `dim_oferta_impresion`; los
+  8 rechazos y 2 veredictos que había quedaron del administrador). Un amigo rechaza y deshace
+  desde el panel de la carta (`POST /api/rechazos`, `/api/rechazos/deshacer`); *Ajustes →
+  Rechazos* lista solo los del administrador. Consecuencia aceptada: un amigo ve las ofertas
+  erróneas que el administrador ya había rechazado (el Demonic Tutor Emeritus de cardnexus, la
+  Art Series de Galadriel's Dismissal) hasta que las rechace él. Qué tiendas se recorren sigue
+  siendo del administrador (lacripta, en mantención).
 
 * **«Ver como»** (2026-12-07, pedido del usuario: «ver exactamente lo que ve Mari, Adriano, o bien
   Pepe pero no como admin»). Se eligió esto y no un segundo Gmail para Pepe o un interruptor

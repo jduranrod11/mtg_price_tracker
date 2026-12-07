@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from src.utils.logger import get_logger
 
 from .models import OfertaImpresion
+from .wishlist import DUENO_POR_DEFECTO
 
 logger = get_logger(__name__)
 
@@ -39,10 +40,11 @@ def clave_publicacion(url_oferta, titulo) -> str:
 
 
 def _buscar(
-    session: Session, carta_nombre: str, set_code: str, numero: str, tienda: str, clave: str
+    session: Session, carta_nombre: str, set_code: str, numero: str, tienda: str, clave: str, persona: str
 ) -> Optional[OfertaImpresion]:
     return session.execute(
         select(OfertaImpresion).where(
+            OfertaImpresion.persona == persona,
             OfertaImpresion.carta_nombre == carta_nombre,
             OfertaImpresion.set_code == set_code.lower(),
             OfertaImpresion.numero == str(numero),
@@ -61,9 +63,13 @@ def guardar_veredicto(
     clave: str,
     es_la_impresion: Optional[bool],
     etiqueta: Optional[str] = None,
+    persona: str = DUENO_POR_DEFECTO,
 ) -> Optional[OfertaImpresion]:
-    """Anota (o corrige) el veredicto. `None` lo borra: vuelve a automático."""
-    fila = _buscar(session, carta_nombre, set_code, numero, tienda, clave)
+    """Anota (o corrige) el veredicto de una persona. `None` lo borra: vuelve a automático.
+
+    Desde el 2026-12-07 es de quien lo da, como los rechazos: no cambia lo que ven los demás.
+    """
+    fila = _buscar(session, carta_nombre, set_code, numero, tienda, clave, persona)
 
     if es_la_impresion is None:
         if fila is not None:
@@ -76,6 +82,7 @@ def guardar_veredicto(
         fila = OfertaImpresion(
             carta_nombre=carta_nombre, set_code=set_code.lower(), numero=str(numero),
             tienda=tienda, clave=clave, es_la_impresion=bool(es_la_impresion), etiqueta=etiqueta,
+            persona=persona,
         )
         session.add(fila)
     else:
@@ -92,11 +99,13 @@ def guardar_veredicto(
 
 
 def veredictos_de(
-    session: Session, carta_nombre: str, set_code: str, numero: str
+    session: Session, carta_nombre: str, set_code: str, numero: str, persona: Optional[str] = None
 ) -> Dict[Tuple[str, str], bool]:
-    """`{(tienda, clave): es_la_impresion}` de una impresión, para clasificar."""
+    """`{(tienda, clave): es_la_impresion}` de una impresión según una persona (por defecto, el
+    administrador), para clasificar."""
     filas = session.execute(
         select(OfertaImpresion).where(
+            OfertaImpresion.persona == (persona or DUENO_POR_DEFECTO),
             OfertaImpresion.carta_nombre == carta_nombre,
             OfertaImpresion.set_code == set_code.lower(),
             OfertaImpresion.numero == str(numero),

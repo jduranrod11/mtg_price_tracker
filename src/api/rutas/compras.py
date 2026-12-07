@@ -109,7 +109,7 @@ def registrar_compra(pedido: NuevaCompra, request: Request, cache: CacheDatos = 
     tasa = cache.tasa()
     if not tasa:
         raise HTTPException(status_code=409, detail="No hay tasa de cambio vigente (Reglas #3).")
-    medida = medir_oferta(cache.snapshot(), pedido.carta, pedido.tienda, pedido.url, pedido.edicion, pedido.idioma,
+    medida = medir_oferta(cache.snapshot(pedido.persona), pedido.carta, pedido.tienda, pedido.url, pedido.edicion, pedido.idioma,
                           pedido.estado, pedido.acabado, pedido.precio, tasa, pedido.canasta)
     if medida is None:
         raise HTTPException(status_code=409, detail="Esa oferta ya no está en los precios vigentes: recarga la carta.")

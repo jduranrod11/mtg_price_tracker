@@ -90,7 +90,7 @@ def test_un_amigo_no_toca_lo_del_administrador(app) -> None:
     mari = _entrar(app, "mari")
     for metodo, ruta in [("post", "/api/corridas"), ("post", "/api/pase/renovacion"), ("get", "/api/ajustes/tiendas"),
                          ("post", "/api/ajustes/tasa"), ("get", "/api/whatsapp"), ("get", "/api/sondeos"),
-                         ("post", "/api/rechazos"), ("post", "/api/personas"), ("get", "/api/evolucion"),
+                         ("post", "/api/personas"), ("get", "/api/evolucion"),
                          ("get", "/api/catalogo.csv")]:
         respuesta = getattr(mari, metodo)(ruta, **({"json": {}} if metodo == "post" else {}))
         assert respuesta.status_code == 403, (ruta, respuesta.status_code)

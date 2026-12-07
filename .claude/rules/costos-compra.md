@@ -6,6 +6,8 @@ paths:
   - "src/db/vendedores.py"
   - "src/db/tiendas.py"
   - "src/api/rutas/mercado.py"
+  - "src/api/rutas/entregas.py"
+  - "tests/test_por_persona.py"
   - "tests/test_costos_tienda.py"
   - "tests/test_entregas.py"
   - "tests/test_optimizador.py"
@@ -114,7 +116,35 @@ paths:
      `Modalidad_Entrega`, no `Costo_Envio`: con el retiro como modalidad de primera clase,
      "envío" era falso la mitad de las veces.
 
+### Cómo recibe cada persona (2026-12-07)
+
+Con la app abierta a amigos, el usuario decidió que retiro o envío **es de cada persona**: «yo no
+puedo decidir si comprar en una tienda particular es más beneficioso para todos o solo para mí».
+Antes la `preferida` de *Ajustes* (retiro en Las Condes o Providencia en cuatro tiendas) armaba el
+total de todos, y un amigo de otra comuna veía totales que suponían retirar donde vive Pepe.
+
+* **Qué ofrece cada tienda y cuánto cuesta** sigue siendo configuración del administrador
+  (`dim_tienda_entrega`). **Con cuál se le compara a cada persona** es suya: la del administrador
+  sigue siendo `preferida` (la usan la corrida, las alertas, el reporte y el móvil, que son
+  suyos); la de los demás, `dim_entrega_persona` (migración `b8f1d3a6e249`).
+* **Sin elegir, envío a domicilio** (decisión del usuario): sirve viva donde viva. Si la tienda
+  no despacha, su opción más barata. Una sola regla en `src/db/entregas.py` (`entrega_de`,
+  `entregas_por_tienda`), que usan el snapshot de la persona y la búsqueda puntual.
+* **El snapshot de la persona** (`cargar_precios_vigentes(persona=...)`, `cache.snapshot(persona)`)
+  reemplaza la entrega de cada tienda **antes** de la de los vendedores del marketplace, que
+  sigue mandando. Card Kingdom no tiene modalidades y no se toca. Lo usan el carrito, el
+  optimizador, las ofertas de una carta, el costo de completar un mazo (el de su dueño), armar y
+  mejorar, «La compré» (el de quien compra) y *Buscar carta*.
+* Cada persona elige en **«Cómo recibo de cada tienda»** (`/entregas`, en su menú;
+  `GET/PUT /api/entregas`). *Comprar* le avisa a un amigo cuántas tiendas con retiro todavía
+  suponen envío. Elegir re-evalúa también las corridas ya cargadas, como toda condición.
+
 ## Deuda conocida (actualizar al resolverla)
+
+* **La entrega de un vendedor del marketplace es una para todos** (`dim_vendedor_entrega`): el
+  punto de entrega de un vendedor es un dato suyo, pero si conviene ir a buscarlo es de cada
+  persona. Hoy manda sobre la elección de cada uno.
+* **El historial de 30 días y las alertas miden con la entrega del administrador.**
 
 * **El envío gratis se estima, no se calcula, al comparar cartas sueltas** (Reglas de
   Negocio #7): `calcular_precio_total` decide si el pedido alcanza el umbral multiplicando el
@@ -155,6 +185,8 @@ paths:
 | Ruta | Rol |
 |---|---|
 | `src/db/tiendas.py` | Qué tiendas se recorren (`dim_tiendas.activa`), su selección por corrida y sus condiciones comerciales |
-| `src/db/entregas.py` | Modalidades de entrega por tienda y su costo (`dim_tienda_entrega`) |
+| `src/db/entregas.py` | Modalidades de entrega por tienda y su costo (`dim_tienda_entrega`), y con cuál se le compara a cada persona (`dim_entrega_persona`) |
+| `src/api/rutas/entregas.py`, `web/src/paginas/Entregas.tsx` | «Cómo recibo de cada tienda»: cada persona elige la modalidad |
+| `tests/test_por_persona.py` | Entrega, rechazos y veredictos de cada persona |
 | `src/db/vendedores.py` | Cómo entrega cada vendedor del marketplace, cuando se sabe (`dim_vendedor_entrega`) |
 | `src/analytics/optimizador.py` | Optimizador de pedido: asignación carta→pedido que minimiza precios + entregas (MILP exacto) |

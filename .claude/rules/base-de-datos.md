@@ -38,12 +38,14 @@ paths:
   marcado a mano) y `dim_copia` (sus copias: de ManaBox, de un mazo armado o sueltas), ver `catalogo.md`,
   `dim_tasa_cambio` (historial de la tasa CLP/USD por fecha de vigencia),
   `dim_tienda_entrega` (cómo llega la carta y cuánto cuesta, una fila por modalidad),
+  `dim_entrega_persona` (con qué modalidad recibe cada persona, salvo el administrador, desde el
+  2026-12-07; ver `costos-compra.md`),
   `dim_persona` (quiénes usan el sistema: nombre y correo opcional; las columnas `dueno` de las
   demás tablas **siguen siendo texto**, porque una FK obligaba a reconstruir `dim_wishlist` y
   `dim_mazo`, que tienen FK apuntándoles; ver `compras.md`),
   `dim_token_impresion` (qué impresiones son el token buscado), `dim_oferta_excluida`
   (ofertas rechazadas a mano) y `dim_oferta_impresion` (si una publicación es la impresión
-  pedida en la búsqueda puntual). Las dos últimas deciden **qué oferta puede ganar**, no qué se
+  pedida en la búsqueda puntual), las dos **de cada persona** desde el 2026-12-07 (`persona`). Las dos últimas deciden **qué oferta puede ganar**, no qué se
   busca: el pipeline sigue trayendo todo y el descarte es de la analítica, así que cambiar de
   opinión no obliga a volver a extraer. Las dos
   primeras sacaron del código al diccionario `CARTAS_TARGET` y a la constante

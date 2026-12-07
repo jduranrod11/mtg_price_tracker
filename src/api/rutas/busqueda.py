@@ -37,6 +37,7 @@ from src.analytics import (
     TOLERANCIA_PREFERENCIA,
 )
 from src.api.acceso import persona_de, usuario_de
+from src.db.wishlist import DUENO_POR_DEFECTO
 from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.rutas.mercado import CODIGO_EVALUACION, _tasa_o_409
@@ -442,8 +443,10 @@ def resultado_busqueda(
             return {**base, "estado": "en_cola", "posicion": posicion}
         return {**base, "estado": "buscando"}
 
+    # Con la entrega, los rechazos y los veredictos de quien mira (2026-12-07).
     resultado = busqueda_puntual.medir(
         carta, guardada["extraccion"], guardada["tasa"], cache.engine, canasta=canasta, tolerancia=tolerancia,
+        persona=_quien_mira(request),
     )
     ofertas = resultado.ofertas
     if not ofertas.empty:
@@ -499,11 +502,18 @@ class Veredicto(BaseModel):
     es_la_impresion: Optional[bool] = None
 
 
+def _quien_mira(request: Request) -> Optional[str]:
+    """La persona con cuya configuración se mide: un amigo (o «ver como»); None, el administrador."""
+    usuario = usuario_de(request)
+    return None if usuario.admin else usuario.persona
+
+
 @router.post("/busquedas/{id_busqueda}/veredictos")
 def anotar_veredicto(
-    id_busqueda: str, veredicto: Veredicto, cache: CacheDatos = Depends(obtener_cache)
+    id_busqueda: str, veredicto: Veredicto, request: Request, cache: CacheDatos = Depends(obtener_cache)
 ) -> Dict[str, bool]:
-    """Lo que dice el usuario manda sobre la clasificación (`dim_oferta_impresion`)."""
+    """Lo que dice la persona manda sobre la clasificación **para ella** (`dim_oferta_impresion`,
+    de cada persona desde el 2026-12-07)."""
     carta = _guardada_o_404(id_busqueda, cache)["carta"]
     if carta.impresion is None:
         raise HTTPException(409, "Se pidió cualquier impresión: no hay una impresión que confirmar.")
@@ -511,5 +521,6 @@ def anotar_veredicto(
         guardar_veredicto(
             sesion, carta.nombre, carta.impresion.set_code, carta.impresion.numero,
             veredicto.tienda, veredicto.clave, veredicto.es_la_impresion, etiqueta=veredicto.titulo,
+            persona=_quien_mira(request) or DUENO_POR_DEFECTO,
         )
     return {"ok": True}

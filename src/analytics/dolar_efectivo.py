@@ -16,8 +16,10 @@ import pandas as pd
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from src.db.entregas import entregas_por_tienda, es_del_administrador
 from src.db.exclusiones import clave_oferta, claves_excluidas
 from src.db.impresiones import alias_locales_por_token, alias_por_token
+from src.db.models import Tienda
 from src.db.wishlist import SEPARADOR_MAZOS
 from src.utils.parsers import normalizar_edicion
 
@@ -583,12 +585,58 @@ def solo_activas(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def cargar_elegibilidad(
-    engine: Engine,
+    engine: Engine, persona: Optional[str] = None,
 ) -> Tuple[Dict[str, set], Set[Tuple[str, str, str]], Dict[str, set]]:
     """Lee de la base las reglas: impresiones aceptadas, rechazos y la vara
-    local de los tokens homónimos. Va en el orden de `marcar_elegibilidad`."""
+    local de los tokens homónimos. Va en el orden de `marcar_elegibilidad`.
+    Los rechazos son los de `persona` (por defecto, el administrador)."""
     with Session(engine) as session:
-        return alias_por_token(session), claves_excluidas(session), alias_locales_por_token(session)
+        return alias_por_token(session), claves_excluidas(session, persona), alias_locales_por_token(session)
+
+
+def cargar_entrega_persona(engine: Engine, persona: Optional[str]) -> pd.DataFrame:
+    """La entrega con que se le compara cada tienda a una persona (`src.db.entregas.entrega_de`).
+
+    Vacío para el administrador: la consulta del snapshot ya trae la suya (`preferida`).
+    """
+    if es_del_administrador(persona):
+        return pd.DataFrame(columns=['Tienda', *_COLUMNAS_ENTREGA])
+    with Session(engine) as session:
+        nombres = {t.id: t.nombre for t in session.query(Tienda)}
+        filas = [
+            {"Tienda": nombres.get(tienda_id), "Modalidad_Entrega": e.modalidad,
+             "Costo_Entrega": float(e.costo or 0), "Entrega_Gratis_Desde": e.gratis_desde,
+             "Plazo_Dias": e.plazo_dias, "Comuna": e.comuna}
+            for tienda_id, e in entregas_por_tienda(session, persona).items() if e is not None
+        ]
+    return pd.DataFrame(filas, columns=['Tienda', *_COLUMNAS_ENTREGA])
+
+
+def aplicar_entrega_persona(df: pd.DataFrame, condiciones: pd.DataFrame) -> pd.DataFrame:
+    """Reemplaza la entrega de cada tienda por la que eligió la persona (2026-12-07).
+
+    Va **antes** de `aplicar_entrega_vendedores`: lo declarado por un vendedor del marketplace
+    sigue mandando sobre la condición de la tienda. Una tienda sin modalidades declaradas (Card
+    Kingdom, Reglas #7) no está en `condiciones` y no se toca.
+    """
+    if df.empty or condiciones is None or condiciones.empty:
+        return df
+    resultado = df.copy()
+    propias = condiciones.drop_duplicates('Tienda').set_index('Tienda')
+    con_eleccion = resultado['Tienda'].isin(propias.index)
+    if not con_eleccion.any():
+        return resultado
+    valores = propias.reindex(resultado.loc[con_eleccion, 'Tienda'])
+    for columna in _COLUMNAS_ENTREGA:
+        nuevos = valores[columna]
+        if columna in ('Costo_Entrega', 'Entrega_Gratis_Desde', 'Plazo_Dias'):
+            nuevos = pd.to_numeric(nuevos, errors='coerce').astype(float)
+            if columna not in resultado.columns or resultado[columna].dtype == object:
+                resultado[columna] = pd.to_numeric(resultado.get(columna), errors='coerce')
+        elif columna in resultado.columns:
+            resultado[columna] = resultado[columna].astype(object)
+        resultado.loc[con_eleccion, columna] = nuevos.to_numpy()
+    return resultado
 
 
 def cargar_entrega_vendedores(engine: Engine) -> pd.DataFrame:
@@ -639,7 +687,7 @@ def aplicar_entrega_vendedores(df: pd.DataFrame, condiciones: pd.DataFrame) -> p
 
 
 def cargar_precios_vigentes(
-    engine: Engine, umbral_cobertura: float = UMBRAL_COBERTURA
+    engine: Engine, umbral_cobertura: float = UMBRAL_COBERTURA, persona: Optional[str] = None,
 ) -> pd.DataFrame:
     """Trae el último snapshot **sano** de precios de cada tienda (independiente
     entre sí, CLAUDE.md, Reglas de Negocio Críticas #2).
@@ -652,14 +700,18 @@ def cargar_precios_vigentes(
     `Fecha_Registro` sale siempre como UTC con zona explícita: SQLite guarda la
     marca sin zona y quien la consuma no tiene cómo saber que es UTC, que es
     justo lo que hacía que el dashboard le sumara horas de antigüedad falsa.
+
+    Con `persona`, el snapshot es **el que ve ella** (2026-12-07): su entrega en cada tienda y
+    sus rechazos. Sin persona, el del administrador (corrida, alertas, reporte, móvil).
     """
     df = pd.read_sql_query(construir_query_precios_vigentes(umbral_cobertura), engine)
 
     if 'Fecha_Registro' in df.columns:
         df['Fecha_Registro'] = pd.to_datetime(df['Fecha_Registro'], utc=True)
 
+    df = aplicar_entrega_persona(df, cargar_entrega_persona(engine, persona))
     df = aplicar_entrega_vendedores(df, cargar_entrega_vendedores(engine))
-    return marcar_elegibilidad(df, *cargar_elegibilidad(engine))
+    return marcar_elegibilidad(df, *cargar_elegibilidad(engine, persona))
 
 
 def a_hora_local(fechas: pd.Series) -> pd.Series:

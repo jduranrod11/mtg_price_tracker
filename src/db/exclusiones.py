@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from src.utils.logger import get_logger
 
 from .models import OfertaExcluida
+from .wishlist import DUENO_POR_DEFECTO
 
 logger = get_logger(__name__)
 
@@ -49,8 +50,12 @@ def excluir_oferta(
     clave: str,
     etiqueta: Optional[str] = None,
     motivo: str = MOTIVO_NO_ES_ESTA,
+    persona: str = DUENO_POR_DEFECTO,
 ) -> OfertaExcluida:
-    """Rechaza una oferta, o reactiva el rechazo si ya existía.
+    """Rechaza una oferta **para esta persona**, o reactiva su rechazo si ya existía.
+
+    Desde el 2026-12-07 el rechazo es de quien lo hace (decisión del usuario: «corresponde que
+    cada uno decida»): saca la oferta de su ranking, no del de los demás.
 
     Idempotente a propósito: rechazar dos veces la misma oferta no es un error
     ni deja dos filas, y volver a rechazar una que se había reactivado
@@ -58,6 +63,7 @@ def excluir_oferta(
     """
     fila = session.execute(
         select(OfertaExcluida).where(
+            OfertaExcluida.persona == persona,
             OfertaExcluida.carta_nombre == carta_nombre,
             OfertaExcluida.tienda == tienda,
             OfertaExcluida.clave == clave,
@@ -67,7 +73,7 @@ def excluir_oferta(
     if fila is None:
         fila = OfertaExcluida(
             carta_nombre=carta_nombre, tienda=tienda, clave=clave,
-            etiqueta=etiqueta, motivo=motivo,
+            etiqueta=etiqueta, motivo=motivo, persona=persona,
         )
         session.add(fila)
     else:
@@ -77,13 +83,37 @@ def excluir_oferta(
             fila.etiqueta = etiqueta
 
     session.commit()
-    logger.info(f"Oferta rechazada: {carta_nombre} en {tienda} ({clave}).")
+    logger.info(f"Oferta rechazada por {persona}: {carta_nombre} en {tienda} ({clave}).")
     return fila
 
 
-def listar_exclusiones(session: Session, solo_activas: bool = False) -> List[OfertaExcluida]:
-    """Los rechazos, del más nuevo al más viejo."""
+def reactivar_oferta(session: Session, persona: str, carta_nombre: str, tienda: str, clave: str) -> bool:
+    """Deshace el rechazo de esta persona (la fila queda, inactiva: como `aplicar_cambios_exclusiones`).
+    Devuelve si había uno vigente."""
+    fila = session.execute(
+        select(OfertaExcluida).where(
+            OfertaExcluida.persona == persona,
+            OfertaExcluida.carta_nombre == carta_nombre,
+            OfertaExcluida.tienda == tienda,
+            OfertaExcluida.clave == clave,
+            OfertaExcluida.activa.is_(True),
+        )
+    ).scalar_one_or_none()
+    if fila is None:
+        return False
+    fila.activa = False
+    session.commit()
+    logger.info(f"Rechazo deshecho por {persona}: {carta_nombre} en {tienda} ({clave}).")
+    return True
+
+
+def listar_exclusiones(
+    session: Session, solo_activas: bool = False, persona: Optional[str] = None
+) -> List[OfertaExcluida]:
+    """Los rechazos, del más nuevo al más viejo; con `persona`, solo los suyos."""
     consulta = select(OfertaExcluida)
+    if persona is not None:
+        consulta = consulta.where(OfertaExcluida.persona == persona)
     if solo_activas:
         consulta = consulta.where(OfertaExcluida.activa.is_(True))
     return list(
@@ -116,9 +146,10 @@ def aplicar_cambios_exclusiones(
     return reactivadas, rechazadas
 
 
-def claves_excluidas(session: Session) -> Set[Tuple[str, str, str]]:
-    """`(carta, tienda, clave)` de los rechazos vigentes, para filtrar el snapshot."""
+def claves_excluidas(session: Session, persona: Optional[str] = None) -> Set[Tuple[str, str, str]]:
+    """`(carta, tienda, clave)` de los rechazos vigentes de una persona (por defecto, el
+    administrador), para filtrar el snapshot que ve ella."""
     return {
         (fila.carta_nombre, fila.tienda, fila.clave)
-        for fila in listar_exclusiones(session, solo_activas=True)
+        for fila in listar_exclusiones(session, solo_activas=True, persona=persona or DUENO_POR_DEFECTO)
     }

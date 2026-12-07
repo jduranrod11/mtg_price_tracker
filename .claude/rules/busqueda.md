@@ -45,6 +45,10 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
 * Un motor que revienta (Card Kingdom sin pricelist) deja la búsqueda sin benchmark, no sin
   precios: a diferencia del pipeline, acá no se aborta.
 * **Tus veredictos mandan sobre la clasificación** (`dim_oferta_impresion`, `src/db/veredictos.py`).
+  **Desde el 2026-12-07 son de cada persona** (columna `persona`; los de antes, del administrador),
+  como los rechazos y la entrega: `medir(persona=...)` mide con los de quien mira, y cualquier
+  persona puede darlos (decisión del usuario: «corresponde que cada uno decida»). El bot y el
+  resumen del historial miden con los del administrador.
   La edición sin número no se resuelve leyendo: hay que abrir el enlace. Lo que respondes
   ("es esta" / "no es esta") se guarda por **carta + impresión + tienda + publicación** y
   manda en las dos direcciones. No va en `dim_oferta_excluida` porque esa es por carta:

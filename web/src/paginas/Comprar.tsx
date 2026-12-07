@@ -6,7 +6,7 @@ import clsx from 'clsx'
 import { Clock, Download, Search, SlidersHorizontal, Tag } from 'lucide-react'
 import { useDeferredValue, useMemo, useState, type PointerEvent } from 'react'
 
-import { urlCatalogo, useCarrito, useEstado, useWhatsapp } from '../api/consultas'
+import { urlCatalogo, useCarrito, useEntregas, useEstado, useWhatsapp } from '../api/consultas'
 import { ErrorApi, urlImagen } from '../api/cliente'
 import type { CartaCarrito, CartaWhatsapp } from '../api/tipos'
 import { DetalleCarta } from '../componentes/DetalleCarta'
@@ -232,6 +232,7 @@ export function Comprar() {
           Los precios se actualizan cada día.
         </Aviso>
       )}
+      {!admin && <AvisoEntrega />}
       {carrito.isLoading && <Cargando texto="Calculando el carrito…" />}
 
       {datos && (
@@ -326,5 +327,18 @@ export function Comprar() {
       <DetalleCarta carta={elegida} canasta={parametros.canasta} alCerrar={() => setElegida(null)} />
       <Optimizador abierto={optimizando} alCerrar={() => setOptimizando(false)} parametros={parametros} />
     </div>
+  )
+}
+
+/** Para un amigo que todavía no eligió cómo recibe (2026-12-07): sus totales suponen envío a domicilio. */
+function AvisoEntrega() {
+  const { data } = useEntregas()
+  const sinElegir = data?.filter((t) => t.por_defecto && t.opciones.length > 1).length ?? 0
+  if (sinElegir === 0) return null
+  return (
+    <p className="text-sm text-suave">
+      Tus totales suponen envío a domicilio en {sinElegir === 1 ? '1 tienda' : `${sinElegir} tiendas`} donde también
+      se puede retirar. <Link to="/entregas" className="text-acento underline">Elige cómo recibes</Link>.
+    </p>
   )
 }

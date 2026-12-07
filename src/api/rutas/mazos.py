@@ -304,7 +304,7 @@ def armar_nuevo(pedido: PedidoArmar, request: Request, cache: CacheDatos = Depen
         if not es_cedh:
             restricciones.tierras = arq.tierras_de(plantilla_arq)
     con_plata = pedido.presupuesto_clp is not None
-    pedido_de, tasar = _tasadores(cache, con_plata)
+    pedido_de, tasar = _tasadores(cache, con_plata, pedido.dueno)
     resultado = desde_cero.armar([comandante], identidad, [candidata(c) for c in hechizos], [candidata(c) for c in tierras],
                                  restricciones, tasar if con_plata else None, excluidas=comandantes_ajenos,
                                  aseguradas=set(edhrec.mas_sinergicas(resumen_edhrec)) | set(edhrec.mas_sinergicas(pagina_tema))
@@ -342,13 +342,14 @@ def armar_nuevo(pedido: PedidoArmar, request: Request, cache: CacheDatos = Depen
                        "modo": "coleccion" if pedido.presupuesto_clp is None else "presupuesto"})
 
 
-def _tasadores(cache: CacheDatos, con_plata: bool) -> Tuple[Callable[[List[str]], dict], constructor.Tasador]:
+def _tasadores(cache: CacheDatos, con_plata: bool, dueno: Optional[str] = None
+               ) -> Tuple[Callable[[List[str]], dict], constructor.Tasador]:
     """`(pedido_de, tasar)`: el costo de comprar unas cartas (el mismo cálculo que "para
-    completarlo": la oferta local que gana o Card Kingdom × tasa) y su precio por carta.
-    Sin presupuesto no se lee nada: "solo mi colección" no compra."""
+    completarlo": la oferta local que gana o Card Kingdom × tasa) y su precio por carta, con la
+    entrega y los rechazos de `dueno`. Sin presupuesto no se lee nada: "solo mi colección" no compra."""
     tasa = cache.tasa() if con_plata else None
     indice = cargar_indice() if con_plata else None
-    snapshot = cache.snapshot() if con_plata else None
+    snapshot = cache.snapshot(dueno) if con_plata else None
 
     def pedido_de(nombres: List[str]) -> dict:
         return costo_de_completar([{"carta_nombre": n, "cantidad": 1, "scryfall_id": None, "acabado": "nonfoil"}
@@ -370,6 +371,7 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
             raise HTTPException(status_code=404, detail=str(e))
         entradas = db_mazos.entradas_de(sesion, mazo_id)
         tiene = quien_la_tiene(sesion)
+        dueno = mazo.dueno
         marcadas = marcas_de(sesion, mazo.dueno)
         resumen = _resumen(mazo, entradas, tiene)
         usadas = db_coleccion.mazos_por_impresion(sesion, mazo.dueno)
@@ -398,7 +400,8 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
         for f in lista if f["seccion"] in SECCIONES_ARMADAS and not f["basica"] and not f["la_tiene"]
     ]
     tasa = cache.tasa()
-    costo = costo_de_completar(faltantes, cache.snapshot(), tasa, cargar_indice())
+    # Con la entrega y los rechazos de su dueño (2026-12-07): es lo que le costaría a él.
+    costo = costo_de_completar(faltantes, cache.snapshot(dueno), tasa, cargar_indice())
     # Por entrada: la misma carta en dos impresiones tiene dos referencias de Card Kingdom.
     precios = {(c["carta_nombre"], c["scryfall_id"], c["acabado"]): c for c in costo["cartas"]}
     for fila in lista:
@@ -722,7 +725,7 @@ def mejorar(mazo_id: int, pedido: Mejora, request: Request, cache: CacheDatos = 
         pisos=pisos, promedios=promedios, protegidas=protegidas | set(pedido.fijas))
     # Precios solo si hay presupuesto: "solo mi colección" no compra nada.
     con_plata = pedido.presupuesto_clp is not None
-    pedido_de, tasar = _tasadores(cache, con_plata)
+    pedido_de, tasar = _tasadores(cache, con_plata, dueno)
 
     # Lo que Commander Salt ve en las cartas del mazo y las etiquetas no (maná rápido, stax...).
     extra_mazo: Dict[str, float] = {}

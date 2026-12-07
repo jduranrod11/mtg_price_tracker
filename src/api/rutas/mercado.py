@@ -43,6 +43,8 @@ from src.api.cache import CacheDatos
 from src.api.dependencias import obtener_cache
 from src.api.serializar import registros, valor_json
 from src.db import TIPO_CARTA, TIPO_TOKEN, clave_oferta, excluir_oferta, listar_wishlist, separar_mazos
+from src.db.exclusiones import reactivar_oferta
+from src.db.wishlist import DUENO_POR_DEFECTO
 
 router = APIRouter(prefix="/api", tags=["mercado"])
 
@@ -197,7 +199,7 @@ def carrito(
     propios = _mazos_propios(cache, persona) if persona is not None else set()
     if persona is not None:
         incluir_inactivas = False
-    df = cache.snapshot()
+    df = cache.snapshot(persona)
     base_filtros = df if incluir_inactivas else solo_activas(df)
     if persona is not None:
         base_filtros = _filtrar(df, False, None, [], [], persona)
@@ -309,9 +311,10 @@ def ofertas_de_carta(
     """Todas las ofertas vigentes de una carta, también las que no pueden ganar.
 
     Las que están fuera del ranking se muestran con su motivo: una oferta que
-    desaparece sin explicación parece un filtro roto (Reglas #4).
+    desaparece sin explicación parece un filtro roto (Reglas #4). Con la entrega y los rechazos
+    de quien mira (2026-12-07).
     """
-    df = cache.snapshot()
+    df = cache.snapshot(_de_amigo(usuario_de(request)))
     ofertas = df[df["Carta"] == nombre]
     if ofertas.empty:
         raise HTTPException(404, f"No hay ofertas vigentes de '{nombre}'.")
@@ -347,9 +350,15 @@ class Rechazo(BaseModel):
     precio: Optional[float] = Field(None, ge=0)
 
 
+def _quien_decide(request: Request) -> str:
+    """De quién es un rechazo: el administrador decide por él (no por todos), un amigo por él."""
+    return usuario_de(request).persona or DUENO_POR_DEFECTO
+
+
 @router.post("/rechazos", status_code=201)
-def rechazar_oferta(rechazo: Rechazo, cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    """«No es esta»: la oferta deja de competir, también en las corridas ya cargadas."""
+def rechazar_oferta(rechazo: Rechazo, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """«No es esta»: la oferta deja de competir **para quien la rechaza**, también en las corridas
+    ya cargadas. Desde el 2026-12-07 es de cada persona (decisión del usuario)."""
     etiqueta = (
         f"{rechazo.edicion or 's/ edición'} · {rechazo.idioma or ''} {rechazo.estado or ''} · "
         f"${(rechazo.precio or 0):,.0f}".replace(",", ".")
@@ -361,10 +370,23 @@ def rechazar_oferta(rechazo: Rechazo, cache: CacheDatos = Depends(obtener_cache)
             tienda=rechazo.tienda,
             clave=clave_oferta(rechazo.url, rechazo.edicion),
             etiqueta=etiqueta,
+            persona=_quien_decide(request),
         )
     # La vigía también lo vería, pero así el próximo pedido no depende de eso.
     cache.invalidar()
     return {"ok": True, "etiqueta": etiqueta}
+
+
+@router.post("/rechazos/deshacer")
+def deshacer_rechazo(rechazo: Rechazo, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Vuelve a dejar competir una oferta que **esta persona** había rechazado."""
+    with cache.sesiones() as sesion:
+        cambio = reactivar_oferta(sesion, _quien_decide(request), rechazo.carta, rechazo.tienda,
+                                  clave_oferta(rechazo.url, rechazo.edicion))
+    if not cambio:
+        raise HTTPException(404, "No tenías rechazada esa oferta.")
+    cache.invalidar()
+    return {"ok": True}
 
 
 @router.get("/optimizador")
@@ -383,7 +405,7 @@ def optimizador(
     amigo, con las cartas que le faltan a él."""
     tasa = _tasa_o_409(cache)
     persona = _de_amigo(usuario_de(request))
-    filtrado = _filtrar(cache.snapshot(), incluir_inactivas and persona is None, tipo, mazo, tienda, persona)
+    filtrado = _filtrar(cache.snapshot(persona), incluir_inactivas and persona is None, tipo, mazo, tienda, persona)
 
     def _resolver():
         bench = calcular_benchmark_dolar_efectivo(filtrado, tasa_ref=tasa, canasta=canasta, tolerancia=tolerancia)

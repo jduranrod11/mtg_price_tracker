@@ -57,9 +57,7 @@ RUTAS_DE_ADMINISTRADOR: List[Tuple[str, "re.Pattern[str]"]] = [
     ("*", re.compile(r"^/api/catalogo\.csv$")),
     # Ajustes es la configuración de todos; importar un mazo propio es la excepción (abajo).
     ("*", re.compile(r"^/api/ajustes(/|$)")),
-    # Rechazar una oferta o dar un veredicto cambia el ranking de todos.
-    ("POST", re.compile(r"^/api/rechazos$")),
-    ("POST", re.compile(r"^/api/busquedas/[^/]+/veredictos$")),
+    # Rechazar una oferta y dar un veredicto son de cada persona desde el 2026-12-07: ya no van aquí.
     # El historial y las comparaciones son de todos (y del bot); `fact_busqueda` no tiene persona.
     ("GET", re.compile(r"^/api/busquedas/(historial|[^/]+/comparar/[^/]+)$")),
     ("POST", re.compile(r"^/api/personas$")),

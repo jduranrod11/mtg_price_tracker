@@ -30,6 +30,7 @@ import pandas as pd
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from src.db.entregas import es_del_administrador
 from src.analytics import (
     CANASTA_CARTAS,
     DIAS_HISTORIAL,
@@ -125,9 +126,15 @@ class CacheDatos:
             return valor
 
     # -- Datos -----------------------------------------------------------
-    def snapshot(self) -> pd.DataFrame:
-        """Snapshot vigente: la última corrida sana de cada tienda (Reglas #2)."""
-        return self.obtener("snapshot", lambda: cargar_precios_vigentes(self.engine))
+    def snapshot(self, persona: Optional[str] = None) -> pd.DataFrame:
+        """Snapshot vigente: la última corrida sana de cada tienda (Reglas #2).
+
+        Con `persona`, el que ve ella: su entrega en cada tienda y sus rechazos (2026-12-07).
+        Sin persona (o el administrador), el del administrador, que es el que se precalienta.
+        """
+        if es_del_administrador(persona):
+            return self.obtener("snapshot", lambda: cargar_precios_vigentes(self.engine))
+        return self.obtener(("snapshot", persona), lambda: cargar_precios_vigentes(self.engine, persona=persona))
 
     def tasa(self) -> Optional[float]:
         """Tasa CLP/USD vigente hoy, o None si no hay ninguna (Reglas #3)."""

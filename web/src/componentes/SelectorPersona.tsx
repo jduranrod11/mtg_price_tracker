@@ -3,8 +3,9 @@
 // entrará cuando la app tenga cuentas).
 
 import clsx from 'clsx'
-import { Check, ChevronDown, Eye, LogOut, ShieldCheck, UserRound, UserRoundPlus } from 'lucide-react'
+import { Check, ChevronDown, Eye, LogOut, ShieldCheck, Truck, UserRound, UserRoundPlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { useCrearPersona, usePersonas } from '../api/consultas'
 import { elegirPersona, usePersonaActiva } from '../lib/persona'
@@ -130,6 +131,10 @@ export function SelectorPersona() {
               Agregar
             </Boton>
           </form>}
+          <Link to="/entregas" role="menuitem" onClick={() => setAbierto(false)}
+                className="mt-2 flex w-full items-center gap-2 rounded-md border-t border-borde px-2 pt-2 pb-1.5 text-left text-sm hover:bg-superficie-2">
+            <Truck className="size-4 text-suave" /> Cómo recibo de cada tienda
+          </Link>
           {conLogin && (
             <button type="button" role="menuitem" onClick={() => void sesion?.salir()}
                     className="mt-2 flex w-full items-center gap-2 rounded-md border-t border-borde px-2 pt-2 pb-1.5 text-left text-sm text-suave hover:text-texto">

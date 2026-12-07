@@ -738,3 +738,55 @@ export function useCompras(persona: string | null) {
     queryFn: () => api.get<ResumenCompras>(`/api/compras${construirConsulta({ persona })}`),
   })
 }
+
+// --- Cómo recibe cada persona de cada tienda (2026-12-07) --------------------------------
+
+export interface OpcionEntrega {
+  modalidad: string
+  etiqueta: string
+  costo: number
+  gratis_desde: number | null
+  plazo_dias: number | null
+  comuna: string
+}
+
+export interface EntregaTienda {
+  tienda_id: number
+  tienda: string
+  url: string
+  elegida: string | null
+  // Sin elegir: se supone envío a domicilio.
+  por_defecto: boolean
+  opciones: OpcionEntrega[]
+}
+
+export function useEntregas() {
+  return useQuery({ queryKey: ['entregas'], queryFn: () => api.get<EntregaTienda[]>('/api/entregas') })
+}
+
+export function useElegirEntrega() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: ({ tienda_id, modalidad }: { tienda_id: number; modalidad: string }) =>
+      api.enviar<{ ok: boolean }>('PUT', `/api/entregas/${tienda_id}`, { modalidad }),
+    // Cambia los totales de todo lo que se compra: el carrito, las ofertas y el costo de los mazos.
+    onSuccess: () => {
+      for (const clave of ['entregas', 'carrito', 'ofertas', 'optimizador', 'mazo', 'mazos']) {
+        cliente.invalidateQueries({ queryKey: [clave] })
+      }
+    },
+  })
+}
+
+export function useDeshacerRechazo() {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (datos: Pick<DatosRechazo, 'carta' | 'tienda' | 'url' | 'edicion'>) =>
+      api.post<{ ok: boolean }>('/api/rechazos/deshacer', datos),
+    onSuccess: () => {
+      cliente.invalidateQueries({ queryKey: ['carrito'] })
+      cliente.invalidateQueries({ queryKey: ['ofertas'] })
+      cliente.invalidateQueries({ queryKey: ['optimizador'] })
+    },
+  })
+}

@@ -8,10 +8,9 @@ import { Ban, ExternalLink, ShoppingBag } from 'lucide-react'
 import { Fragment, useState } from 'react'
 
 import { urlImagen } from '../api/cliente'
-import { useOfertas, useRechazarOferta } from '../api/consultas'
+import { useDeshacerRechazo, useOfertas, useRechazarOferta } from '../api/consultas'
 import type { CartaCarrito, Oferta, OfertasCarta } from '../api/tipos'
 import { clp, entero, tiendaCorta, usd } from '../lib/formato'
-import { useEsAdmin } from '../lib/sesion'
 import { FormularioCompra } from './FormularioCompra'
 import { ETIQUETA_EVALUACION, Impresion, TONO_EVALUACION } from './TablaCarrito'
 import { Boton, Cargando, EnlaceBoton, Insignia, PanelLateral } from './ui/base'
@@ -57,6 +56,7 @@ function FilaOferta({ oferta, carta, ganadora, rechazable, comprable, canasta }:
   oferta: Oferta; carta: string; ganadora: boolean; rechazable: boolean; comprable: boolean; canasta: number
 }) {
   const rechazar = useRechazarOferta()
+  const deshacer = useDeshacerRechazo()
   const [confirmar, setConfirmar] = useState(false)
   const [comprando, setComprando] = useState(false)
 
@@ -110,6 +110,17 @@ function FilaOferta({ oferta, carta, ganadora, rechazable, comprable, canasta }:
               <Ban className="size-4" />
             </button>
           )}
+          {rechazable && oferta.motivo_descarte === 'rechazada a mano' && (
+            <Boton
+              tamano="sm" variante="secundario" cargando={deshacer.isPending}
+              title="Volver a dejarla competir en tu carrito"
+              onClick={() =>
+                deshacer.mutate({ carta, tienda: oferta.tienda, url: oferta.url, edicion: oferta.edicion })
+              }
+            >
+              Deshacer
+            </Boton>
+          )}
           {confirmar && (
             <Boton
               tamano="sm" variante="peligro" cargando={rechazar.isPending}
@@ -141,11 +152,10 @@ export function DetalleCarta({ carta, canasta, alCerrar }: {
   carta: CartaCarrito | null; canasta: number; alCerrar: () => void
 }) {
   const { data, isLoading } = useOfertas(carta?.carta ?? null, canasta)
-  const admin = useEsAdmin()
   if (!carta) return null
   return (
-    // «No es esta» cambia el ranking de todos: solo el administrador (`cuentas.md`).
-    <FichaCarta carta={carta} canasta={canasta} datos={data} cargando={isLoading} alCerrar={alCerrar} rechazable={admin}
+    // «No es esta» es de quien lo dice desde el 2026-12-07: saca la oferta de su ranking, no del de los demás.
+    <FichaCarta carta={carta} canasta={canasta} datos={data} cargando={isLoading} alCerrar={alCerrar} rechazable
                 comprable />
   )
 }

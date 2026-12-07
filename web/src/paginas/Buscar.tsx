@@ -69,9 +69,8 @@ function SelectorVeredicto({ oferta, idBusqueda }: { oferta: OfertaBuscada; idBu
 function Resultado({ busqueda, alActualizar, actualizando }: {
   busqueda: Busqueda; alActualizar?: () => void; actualizando?: boolean
 }) {
-  // El veredicto cambia cómo se mide la carta para todos: es del administrador (`cuentas.md`).
-  const esAdmin = useEsAdmin()
-  const editable = busqueda.editable && esAdmin
+  // El veredicto es de quien lo da desde el 2026-12-07: cada persona decide por la suya.
+  const editable = busqueda.editable
   const [verOtras, setVerOtras] = useState(false)
   const { carta, mejor } = busqueda
   const ofertas = busqueda.ofertas ?? []
