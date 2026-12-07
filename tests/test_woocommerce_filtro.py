@@ -227,3 +227,51 @@ def test_el_hijo_comprable_con_la_edicion_partida_sale_igual_que_desde_la_ficha(
     [fila] = _extraer([hijo], carta="Sol Ring")
     assert "[Warhammer 40,000 Commander]" in fila["titulo_tienda"]
     assert "Warhammer 40 " not in fila["titulo_tienda"].replace("[Warhammer 40,000 Commander]", "")
+
+
+# ---------- huntercardtcg (2026-12-07): variantes en el título y edición en la categoría ----------
+
+import json
+from pathlib import Path
+
+from src.utils.parsers import parsear_atributos_carta
+
+_HUNTERCARD = json.loads((Path(__file__).parent / "fixtures" / "woocommerce" / "huntercard_2026-12-07.json")
+                         .read_text(encoding="utf-8"))
+
+
+def _extraer_hunter(productos, carta):
+    extractor = WooCommerceExtractor()
+
+    async def _get(client, url):
+        return _RespuestaFalsa(productos)
+
+    extractor._get_with_retry = _get
+    return asyncio.run(extractor._fetch_single_card(None, "https://www.huntercardtcg.com", carta))
+
+
+@pytest.mark.parametrize("carta", ["Dwarven Warriors", "Lake-town Toymaker", "Elrond, Moon-Reader"])
+def test_huntercard_calza_el_nombre_aunque_traiga_variantes_entre_parentesis(carta):
+    """Volvió con singles el 2026-12-07 y salía en 0: "Lake-town Toymaker (Foil) – #19 – ..."
+    no calzaba con el filtro exacto. El nombre se compara sin los paréntesis."""
+    filas = _extraer_hunter(_HUNTERCARD["en_stock"], carta)
+    assert len(filas) == 1
+    atributos = parsear_atributos_carta(filas[0]["titulo_tienda"])
+    # La edición sale de la categoría (la tienda no publica atributos) y el resto, del título.
+    assert atributos["edicion"] == "The Hobbit"
+    assert atributos["acabado"] == "Foil" and atributos["idioma"] == "EN"
+
+
+def test_huntercard_toma_el_numero_y_la_variante_del_titulo():
+    fila = _extraer_hunter(_HUNTERCARD["en_stock"], "Dwarven Warriors")[0]
+    assert fila["titulo_tienda"] == "Dwarven Warriors [The Hobbit] - (Borderless) (Dwarvish) (Foil) #93 Mythic Inglés"
+    assert fila["precio_clp"] == 24990
+    assert fila["url_oferta"].startswith("https://www.huntercardtcg.com/producto/dwarven-warriors-")
+
+
+def test_huntercard_lo_agotado_no_es_oferta_y_los_parentesis_no_aflojan_el_filtro():
+    assert _extraer_hunter(_HUNTERCARD["sol_ring_agotado"], "Sol Ring") == []
+    # Sin paréntesis el filtro sigue siendo exacto: "Dwarven Warriors" no es "Dwarven".
+    assert _extraer_hunter(_HUNTERCARD["en_stock"], "Dwarven") == []
+    assert WooCommerceExtractor._limpiar_nombre("Sol Ring (Foil)") == "Sol Ring"
+    assert WooCommerceExtractor._limpiar_nombre("Sol Ring — Near Mint · Spanish") == "Sol Ring"

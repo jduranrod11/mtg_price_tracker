@@ -1,0 +1,172 @@
+{
+ "_origen": "huntercardtcg.com /wp-json/wc/store/products, 2026-12-07: en stock (category=491) y la búsqueda de Sol Ring agotada (stock_status=outofstock).",
+ "en_stock": [
+  {
+   "id": 235617,
+   "name": "Dwarven Warriors (Borderless) (Dwarvish) (Foil) &#8211; #93 &#8211; Mythic &#8211; Inglés",
+   "sku": "",
+   "permalink": "https://www.huntercardtcg.com/producto/dwarven-warriors-borderless-dwarvish-foil-93-mythic-ingles/",
+   "is_purchasable": true,
+   "is_in_stock": true,
+   "prices": {
+    "price": "24990",
+    "currency_minor_unit": 0
+   },
+   "attributes": [],
+   "categories": [
+    {
+     "id": 490,
+     "name": "MTG",
+     "slug": "mtg",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/"
+    },
+    {
+     "id": 491,
+     "name": "Singles MTG",
+     "slug": "mtg-singles",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/"
+    },
+    {
+     "id": 637,
+     "name": "The Hobbit",
+     "slug": "the-hobbit",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/the-hobbit/"
+    }
+   ]
+  },
+  {
+   "id": 235614,
+   "name": "Lake-town Toymaker (Foil) &#8211; #19 &#8211; Uncommon &#8211; Inglés",
+   "sku": "",
+   "permalink": "https://www.huntercardtcg.com/producto/lake-town-toymaker-foil-19-uncommon-ingles/",
+   "is_purchasable": true,
+   "is_in_stock": true,
+   "prices": {
+    "price": "490",
+    "currency_minor_unit": 0
+   },
+   "attributes": [],
+   "categories": [
+    {
+     "id": 490,
+     "name": "MTG",
+     "slug": "mtg",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/"
+    },
+    {
+     "id": 491,
+     "name": "Singles MTG",
+     "slug": "mtg-singles",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/"
+    },
+    {
+     "id": 637,
+     "name": "The Hobbit",
+     "slug": "the-hobbit",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/the-hobbit/"
+    }
+   ]
+  },
+  {
+   "id": 235605,
+   "name": "Elrond, Moon-Reader (Extended Art) (Foil) &#8211; #290 &#8211; Mythic &#8211; Inglés",
+   "sku": "",
+   "permalink": "https://www.huntercardtcg.com/producto/elrond-moon-reader-extended-art-foil-290-mythic-ingles/",
+   "is_purchasable": true,
+   "is_in_stock": true,
+   "prices": {
+    "price": "4490",
+    "currency_minor_unit": 0
+   },
+   "attributes": [],
+   "categories": [
+    {
+     "id": 490,
+     "name": "MTG",
+     "slug": "mtg",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/"
+    },
+    {
+     "id": 491,
+     "name": "Singles MTG",
+     "slug": "mtg-singles",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/"
+    },
+    {
+     "id": 637,
+     "name": "The Hobbit",
+     "slug": "the-hobbit",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/the-hobbit/"
+    }
+   ]
+  }
+ ],
+ "sol_ring_agotado": [
+  {
+   "id": 229634,
+   "name": "Sol Ring (Foil) &#8211; #212 &#8211; Uncommon &#8211; Inglés",
+   "sku": "",
+   "permalink": "https://www.huntercardtcg.com/producto/sol-ring-foil-212-uncommon-ingles/",
+   "is_purchasable": false,
+   "is_in_stock": false,
+   "prices": {
+    "price": "0",
+    "currency_minor_unit": 0
+   },
+   "attributes": [],
+   "categories": [
+    {
+     "id": 627,
+     "name": "Marvel Super Heroes",
+     "slug": "marvel-super-heroes-mtg-singles",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/marvel-super-heroes-mtg-singles/"
+    },
+    {
+     "id": 490,
+     "name": "MTG",
+     "slug": "mtg",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/"
+    },
+    {
+     "id": 491,
+     "name": "Singles MTG",
+     "slug": "mtg-singles",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/"
+    }
+   ]
+  },
+  {
+   "id": 229455,
+   "name": "Sol Ring (Foil) &#8211; #213 &#8211; Uncommon &#8211; Inglés",
+   "sku": "",
+   "permalink": "https://www.huntercardtcg.com/producto/sol-ring-foil-213-uncommon-ingles/",
+   "is_purchasable": false,
+   "is_in_stock": false,
+   "prices": {
+    "price": "0",
+    "currency_minor_unit": 0
+   },
+   "attributes": [],
+   "categories": [
+    {
+     "id": 627,
+     "name": "Marvel Super Heroes",
+     "slug": "marvel-super-heroes-mtg-singles",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/marvel-super-heroes-mtg-singles/"
+    },
+    {
+     "id": 490,
+     "name": "MTG",
+     "slug": "mtg",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/"
+    },
+    {
+     "id": 491,
+     "name": "Singles MTG",
+     "slug": "mtg-singles",
+     "link": "https://www.huntercardtcg.com/categoria-producto/mtg/mtg-singles/"
+    }
+   ]
+  }
+ ]
+}

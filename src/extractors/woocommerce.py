@@ -17,6 +17,15 @@ _SUFIJO_ATRIBUTOS = re.compile(r"\s+[—–·|]\s+")
 # La continuación de un número partido en la coma de los miles: "000 Commander".
 _GRUPO_DE_MILES = re.compile(r"\d{3}\b")
 
+# Las variantes que huntercardtcg pone entre paréntesis detrás del nombre (2026-12-07):
+# "Dwarven Warriors (Borderless) (Dwarvish) (Foil) – #93 – Mythic – Inglés".
+_PARENTESIS_FINALES = re.compile(r"(?:\s*\([^()]*\))+\s*$")
+# La categoría de la edición en huntercardtcg, que no publica atributos: cuelga de
+# "Singles MTG" (`/categoria-producto/mtg/mtg-singles/the-hobbit/`).
+_CATEGORIA_DE_EDICION = re.compile(r"/mtg-singles/([^/]+)/?$")
+# Las subcategorías de "Singles MTG" que no son una edición.
+_CATEGORIAS_SIN_EDICION = {"otras-ediciones-mtg"}
+
 class WooCommerceExtractor(BaseExtractor):
     def __init__(self, delay_entre_peticiones: float = 2.0):
         super().__init__(
@@ -34,9 +43,32 @@ class WooCommerceExtractor(BaseExtractor):
         rhysticbazaar.cl publica "Sol Ring — Near Mint · Spanish"; la condición y el
         idioma vienen además en `attributes`, así que acá solo nos interesa quedarnos
         con el nombre de la carta para poder compararlo de forma exacta.
+        huntercardtcg (desde el 2026-12-07) pone además las variantes entre paréntesis
+        ("Sol Ring (Foil) – #212 – Uncommon – Inglés"): también se recortan, y
+        `_detalle_del_titulo` las conserva para el título. Una carta cuyo nombre
+        oficial termina en paréntesis (las de Un-sets, "B.F.M. (Big Furry Monster)")
+        deja de calzar: se pierde una oferta, nunca se acepta otra carta.
         cardnexus.cl y el resto, que ya publican el nombre limpio, quedan intactos.
         """
-        return _SUFIJO_ATRIBUTOS.split(nombre_producto, maxsplit=1)[0].strip()
+        nombre = _SUFIJO_ATRIBUTOS.split(nombre_producto, maxsplit=1)[0].strip()
+        return _PARENTESIS_FINALES.sub("", nombre).strip()
+
+    @staticmethod
+    def _detalle_del_titulo(nombre_producto: str, nombre_limpio: str) -> str:
+        """Lo que el título trae además del nombre, sin los separadores:
+        "(Foil) #212 Uncommon Inglés". De ahí salen acabado, idioma y número
+        cuando la tienda no publica `attributes` (huntercardtcg)."""
+        resto = nombre_producto[len(nombre_limpio):] if nombre_producto.startswith(nombre_limpio) else ""
+        return " ".join(_SUFIJO_ATRIBUTOS.sub(" ", resto).split())
+
+    @staticmethod
+    def _edicion_por_categoria(prod: Dict) -> str:
+        """La edición según la categoría "Singles MTG → <set>" (huntercardtcg), o vacío."""
+        for categoria in prod.get('categories', []):
+            encontrada = _CATEGORIA_DE_EDICION.search(categoria.get('link') or '')
+            if encontrada and encontrada.group(1) not in _CATEGORIAS_SIN_EDICION:
+                return html.unescape(categoria.get('name') or '').strip()
+        return ''
 
     @staticmethod
     def _indexar_fichas(productos: List[Dict]) -> Dict[str, Dict]:
@@ -138,7 +170,8 @@ class WooCommerceExtractor(BaseExtractor):
         for prod in productos:
             # WooCommerce devuelve el nombre con entidades HTML ("Inventors&#8217; Fair",
             # "R&amp;D's Secret Lair"); html.unescape cubre todas, no solo dos casos.
-            nombre_producto = self._limpiar_nombre(html.unescape(prod.get('name', '')))
+            nombre_crudo = html.unescape(prod.get('name', ''))
+            nombre_producto = self._limpiar_nombre(nombre_crudo)
 
             # El buscador de WooCommerce responde por subcadena y trae homónimos
             # ('Defiler of Flesh' al buscar 'Defile'): exigimos el nombre exacto.
@@ -166,13 +199,18 @@ class WooCommerceExtractor(BaseExtractor):
             # edición sale de `_edicion_de`, la misma que se usa con la ficha:
             # antes este bucle se quedaba con el último término y la ficha con
             # el primero, y una edición partida en dos salía distinta por cada lado.
-            edicion_api = self._edicion_de(prod)
+            edicion_api = self._edicion_de(prod) or self._edicion_por_categoria(prod)
             otros_atributos = [
                 term.get('name', '')
                 for attr in prod.get('attributes', [])
                 if not self._es_atributo_edicion(attr.get('name', ''))
                 for term in attr.get('terms', [])
             ]
+            # Sin atributos (huntercardtcg) el acabado, el idioma y el número vienen en el título.
+            if not prod.get('attributes'):
+                detalle = self._detalle_del_titulo(nombre_crudo, nombre_producto)
+                if detalle:
+                    otros_atributos = [detalle]
 
             # En cardnexus el hijo comprable no tiene página pública ni edición:
             # ambas salen de su ficha. Sin ficha en la respuesta queda el

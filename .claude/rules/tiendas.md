@@ -395,8 +395,18 @@ No hay API pública: el JavaScript solo habla con el carrito, `/search.json` es 
 
 * `ShopifyExtractor._normalizar` duplica `BaseExtractor._normalizar_nombre`; se mantiene así
   a propósito para no tocar el filtro de Shopify ya validado.
-* **huntercardtcg.com responde 200 con lista vacía** para casi toda consulta: su catálogo o
-  su buscador están caídos del lado de la tienda. Quedó con 0 filas en la última corrida.
+* **huntercardtcg volvió con singles y se mudó a `www.`** (medido el 2026-12-07; antes respondía
+  200 con lista vacía). Salía en 0 por dos cosas: la Store API del dominio sin `www.` responde
+  301, y sus títulos traen las variantes entre paréntesis y el resto con guiones largos
+  (`Dwarven Warriors (Borderless) (Dwarvish) (Foil) – #93 – Mythic – Inglés`), sin
+  `attributes`. `_limpiar_nombre` recorta los paréntesis del final (una carta de Un-set cuyo
+  nombre termina en paréntesis deja de calzar: se pierde, nunca se acepta otra),
+  `_detalle_del_titulo` los conserva para el título y `_edicion_por_categoria` toma la edición
+  de la subcategoría de *Singles MTG* (salvo `otras-ediciones-mtg`). La URL se cambió con
+  `cambiar_url_tienda`. Su catálogo: ~1.230 singles por set reciente (Foundations, MH3, EOE,
+  The Hobbit...), **477 en stock** en todo *Singles MTG*; lo agotado viene con
+  `is_in_stock: false` y precio 0 (Sol Ring: 12 publicaciones, todas agotadas). Fixture:
+  `tests/fixtures/woocommerce/huntercard_2026-12-07.json`.
 * **Las impresiones publicadas con el nombre traducido se pierden.** En marketplace.scry.cl
   algunos vendedores cargan la carta por su nombre localizado (`anillo solar`,
   `torre de mando`, `befehlsturm`), y el filtro estricto —que compara contra el nombre de
