@@ -10,6 +10,7 @@ import type {
   AlcanceWhatsapp,
   AnalisisMazo,
   AvanceCorrida,
+  ResultadoComandante,
   AvanceSondeo,
   Busqueda,
   Carrito,
@@ -499,6 +500,16 @@ export function useArmarMazo(id: number) {
   })
 }
 
+/** Sin `guardar` es la vista previa con los avisos; con avisos, guardar pide `aceptar_avisos`. */
+export function useCambiarComandante(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (pedido: { comandantes: string[]; quitar_anteriores: boolean; guardar: boolean; aceptar_avisos?: boolean }) =>
+      api.post<ResultadoComandante>(`/api/mazos/${id}/comandante`, pedido),
+    onSuccess: (r) => { if (r.guardado) invalidar() },
+  })
+}
+
 export function useReimportarMazo(id: number) {
   const invalidar = useInvalidarMazos()
   return useMutation({
@@ -605,11 +616,13 @@ export function useAnalisisMazo(id: number, habilitado: boolean) {
 }
 
 /** Cartas que pueden ser comandante con ese texto (el buscador de armar un mazo). */
-export function useComandantes(texto: string) {
+/** Con `companero`, también los Background (el segundo comandante de un mazo). */
+export function useComandantes(texto: string, companero = false) {
   const q = texto.trim()
   return useQuery({
-    queryKey: ['comandantes', q],
-    queryFn: () => api.get<{ comandantes: string[] }>(`/api/mazos/comandantes?q=${encodeURIComponent(q)}`),
+    queryKey: ['comandantes', q, companero],
+    queryFn: () => api.get<{ comandantes: string[] }>(
+      `/api/mazos/comandantes?q=${encodeURIComponent(q)}${companero ? '&companero=true' : ''}`),
     enabled: q.length >= 2,
     staleTime: 60 * 60 * 1000,
   })

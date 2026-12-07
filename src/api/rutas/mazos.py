@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from src import commander_salt, edhrec, edhtop16, spellbook
 from src.analytics.consistencia import probabilidades
 from src.analytics import analisis_mazo, constructor
+from src.analytics import comandante as reglas_comandante
 from src.analytics import armar_mazo as desde_cero
 from src.analytics import arquetipos as arq
 from src.analytics import senal_juego
@@ -36,12 +37,17 @@ from src.db.models import Mazo
 from src.db.modelos_catalogo import CartaOracle
 from src.db.wishlist import borrar_mazo, cambiar_mazo_activo, marcar_en_coleccion, marcas_de, quien_la_tiene
 from src.mazos import (
+    COMANDANTE,
+    MAINBOARD,
     SECCIONES_POR_DEFECTO,
+    CartaImportada,
     MazoEnConflicto,
     MazoNoDisponible,
     descargar_mazo,
     es_tierra_basica,
+    cambiar_comandantes,
     importar_a_wishlist,
+    poner_comandantes,
 )
 
 router = APIRouter(prefix="/api/mazos", tags=["mazos"])
@@ -119,13 +125,14 @@ def listar(request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict
 
 
 @router.get("/comandantes")
-def comandantes(q: str = "") -> dict:
-    """Cartas que pueden ser comandante con ese texto (el buscador de *armar un mazo*)."""
+def comandantes(q: str = "", companero: bool = False) -> dict:
+    """Cartas que pueden ser comandante con ese texto (el buscador de *armar un mazo*). Con
+    `companero`, también los Background (el segundo comandante de *cambiar el comandante*)."""
     sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
     if sesion_catalogo is None:
         return {"comandantes": []}
     try:
-        return {"comandantes": db_catalogo.comandantes_que_calzan(sesion_catalogo, q)}
+        return {"comandantes": db_catalogo.comandantes_que_calzan(sesion_catalogo, q, con_fondos=companero)}
     finally:
         sesion_catalogo.close()
 
@@ -410,8 +417,116 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
         fila["precio_clp"] = precio["precio_clp"] * fila["cantidad"] if precio and precio["precio_clp"] is not None else None
         fila["origen_precio"] = precio["origen_precio"] if precio else None
         fila["tienda"] = precio["tienda"] if precio else None
+    revision = _revisar_comandante([(e.carta_nombre, e.cantidad, e.seccion) for e in entradas]) if lista else None
     return valor_json({**resumen, "tasa": tasa, "costo": {k: v for k, v in costo.items() if k != "cartas"},
-                       "entradas": lista})
+                       "entradas": lista, **(revision or {"avisos_comandante": None, "posibles_comandantes": []})})
+
+
+# --- Cambiar el comandante (2026-12-07) -----------------------------------------------------------
+
+def _revisar_comandante(filas: List[Tuple[str, int, str]]) -> Optional[dict]:
+    """Los avisos del comandante del mazo (`src/analytics/comandante.py`) y las cartas del mazo que
+    podrían serlo. None sin catálogo: no se puede revisar."""
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
+    if sesion_catalogo is None:
+        return None
+    try:
+        cartas: Dict[str, Optional[CartaOracle]] = {}
+        for nombre, _, _ in filas:
+            if nombre not in cartas:
+                cartas[nombre] = db_catalogo.carta_por_nombre(sesion_catalogo, nombre)
+        comandantes = [(n, cartas[n]) for n, _, s in filas if s == COMANDANTE]
+        resto = [(n, q, cartas[n]) for n, q, s in filas if s == MAINBOARD]
+        avisos = reglas_comandante.validar(comandantes, resto)
+        posibles = sorted({n for n, _, s in filas if s == MAINBOARD and cartas[n] is not None
+                           and reglas_comandante.puede_mandar(cartas[n]) and cartas[n].legal_commander == "legal"})
+    finally:
+        sesion_catalogo.close()
+    return {"avisos_comandante": avisos, "posibles_comandantes": posibles}
+
+
+def _carta_escrita(sesion_catalogo: Session, texto: str) -> Optional[CartaOracle]:
+    """La carta con ese nombre, sin importar mayúsculas («ekthi, contaminator priest»): exacta, y si
+    no, la que se llama igual en el buscador del catálogo. Nunca una que solo lo contiene."""
+    carta = db_catalogo.carta_por_nombre(sesion_catalogo, texto)
+    if carta is not None:
+        return carta
+    buscado = texto.lower()
+    for nombre in db_catalogo.buscar_nombres(sesion_catalogo, texto, 50):
+        if nombre.lower() == buscado or nombre.split(" // ")[0].lower() == buscado:
+            return db_catalogo.carta_por_nombre(sesion_catalogo, nombre)
+    return None
+
+
+class PedidoComandante(BaseModel):
+    comandantes: List[Annotated[str, Field(min_length=1, max_length=200)]] = Field(min_length=1, max_length=2)
+    # El comandante que estaba: al principal (por defecto) o fuera del mazo.
+    quitar_anteriores: bool = False
+    # Sin guardar es la vista previa: los avisos, sin tocar nada (como armar y ManaBox).
+    guardar: bool = False
+    # Guardar con avisos (un comandante ilegal, cartas fuera de su identidad) exige decirlo.
+    aceptar_avisos: bool = False
+
+
+@router.post("/{mazo_id}/comandante", dependencies=[Depends(_mazo_propio)])
+def cambiar_comandante(mazo_id: int, pedido: PedidoComandante, request: Request,
+                       cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Cambia el comandante de un mazo ya cargado, con la vista previa de lo que no calza.
+
+    Para un mazo que llegó sin comandante (una lista pegada sin «Commander») o para probar otra
+    carta. Se valida contra el catálogo: que sea legal, que pueda ser comandante, que dos vayan
+    juntos, la identidad de color del resto del mazo y su tamaño.
+    """
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
+    if sesion_catalogo is None:
+        raise HTTPException(status_code=409, detail="El catálogo de Scryfall no está cargado: uv run scripts/actualizar_catalogo.py")
+    with cache.sesiones() as sesion:
+        try:
+            mazo = db_mazos.obtener_mazo(sesion, mazo_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        entradas = db_mazos.entradas_de(sesion, mazo_id)
+    if not entradas:
+        raise HTTPException(status_code=422, detail="El mazo no tiene su lista completa: tráela desde su fuente.")
+    try:
+        # El nombre con que queda: el de la carta en el mazo si ya está (aunque esté con su cara de
+        # adelante), y si no, el del catálogo.
+        por_oracle = {}
+        for e in entradas:
+            carta = db_catalogo.carta_por_nombre(sesion_catalogo, e.carta_nombre)
+            if carta is not None:
+                por_oracle.setdefault(carta.oracle_id, e.carta_nombre)
+        elegidos: List[str] = []
+        for texto in pedido.comandantes:
+            carta = _carta_escrita(sesion_catalogo, texto.strip())
+            nombre = por_oracle.get(carta.oracle_id, carta.nombre) if carta is not None else texto.strip()
+            if nombre not in elegidos:
+                elegidos.append(nombre)
+    finally:
+        sesion_catalogo.close()
+    anteriores = [e.carta_nombre for e in entradas if e.seccion == COMANDANTE]
+    despues = poner_comandantes(
+        [CartaImportada(e.carta_nombre, e.cantidad, e.seccion) for e in entradas], elegidos,
+        anteriores if pedido.quitar_anteriores else ())
+    revision = _revisar_comandante([(c.nombre, c.cantidad, c.seccion) for c in despues]) or {}
+    avisos = revision.get("avisos_comandante") or []
+    respuesta = {"comandantes": elegidos, "anteriores": anteriores, "avisos": avisos, "guardado": False}
+    if not pedido.guardar:
+        return valor_json(respuesta)
+    # Una carta que no está en el catálogo no se acepta nunca: entraría a la wishlist con el nombre
+    # mal escrito y la corrida la buscaría en todas las tiendas (lo encontró `revisor-reglas`).
+    desconocidas = [n for a in avisos if a["codigo"] == "desconocida" for n in a["cartas"]]
+    if desconocidas:
+        raise HTTPException(status_code=422, detail=f"{', '.join(desconocidas)}: no está en el catálogo de Scryfall.")
+    if avisos and not pedido.aceptar_avisos:
+        raise HTTPException(status_code=409, detail="Hay avisos sobre este comandante: revísalos y acéptalos para cambiarlo igual.")
+    with cache.sesiones() as sesion:
+        try:
+            cambiar_comandantes(sesion, mazo_id, elegidos, pedido.quitar_anteriores)
+        except MazoEnConflicto as e:
+            raise HTTPException(status_code=409, detail=str(e))
+    cache.invalidar()
+    return valor_json({**respuesta, "guardado": True})
 
 
 class Armado(BaseModel):

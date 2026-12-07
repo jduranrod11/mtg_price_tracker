@@ -28,7 +28,7 @@ function entrada(extra: Partial<EntradaMazo>): EntradaMazo {
 }
 
 const DETALLE: DetalleMazo = {
-  ...RESUMEN, tasa: 950,
+  ...RESUMEN, tasa: 950, avisos_comandante: [], posibles_comandantes: [],
   costo: {
     local_clp: 5490, referencia_clp: 3316, total_clp: 8806,
     pedidos: [{ Tienda: 'La Comarca', Cartas: 1, Subtotal_CLP: 2490, Entrega_CLP: 3000, Total_CLP: 5490 }],
@@ -107,6 +107,13 @@ function servidor(detalle: DetalleMazo = DETALLE) {
       ] })
     }
     if (opciones?.method === 'POST' && url.includes('/entradas/')) return responder({ carta_nombre: 'Darksteel Citadel', copia_movida: null })
+    if (opciones?.method === 'POST' && url.includes('/comandante')) {
+      const pedido = JSON.parse(String(opciones.body))
+      return responder({
+        comandantes: pedido.comandantes, anteriores: [], guardado: pedido.guardar,
+        avisos: [{ codigo: 'identidad', gravedad: 'aviso', mensaje: '1 carta queda fuera de la identidad del comandante (W): Damn.', cartas: ['Damn'] }],
+      })
+    }
     if (opciones?.method === 'POST') {
       const pedido = JSON.parse(String(opciones.body))
       return responder({
@@ -128,6 +135,28 @@ const enMazo = (): ReturnType<typeof renderizar> => renderizar(<Routes><Route pa
 
 describe('Mazos', () => {
   afterEach(() => vi.unstubAllGlobals())
+  it('un mazo sin comandante lo dice, y elegirlo pasa por la vista previa con sus avisos', async () => {
+    // Como el de Matías (2026-12-07): pegado sin la línea «Commander».
+    const fetchFalso = servidor({
+      ...DETALLE, comandantes: [], posibles_comandantes: ['Ekthi, Contaminator Priest'],
+      avisos_comandante: [{ codigo: 'sin_comandante', gravedad: 'error', mensaje: 'El mazo no tiene comandante.', cartas: [] }],
+    })
+    enMazo()
+    expect(await screen.findByText('Este mazo no tiene comandante')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Elegir comandante' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ekthi, Contaminator Priest' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar' }))
+    expect(await screen.findByText(/fuera de la identidad del comandante/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar igual' }))
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Cambiar igual' })).not.toBeInTheDocument())
+    const posts = fetchFalso.mock.calls.filter(([u, o]) => o?.method === 'POST' && String(u).includes('/comandante'))
+      .map(([, o]) => JSON.parse(String(o?.body)))
+    expect(posts).toEqual([
+      { comandantes: ['Ekthi, Contaminator Priest'], quitar_anteriores: false, guardar: false },
+      { comandantes: ['Ekthi, Contaminator Priest'], quitar_anteriores: false, guardar: true, aceptar_avisos: true },
+    ])
+  })
+
 
   it('lista los mazos y avisa de los que no tienen su lista completa', async () => {
     servidor()

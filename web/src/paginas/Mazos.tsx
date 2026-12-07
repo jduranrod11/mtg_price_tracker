@@ -4,7 +4,7 @@
 // columna para el bracket según varias fuentes, que llega con la F4.
 // Marcar un mazo como armado pasa sus cartas a la colección del dueño, en dos pasos.
 
-import { ArrowLeft, Check, Download, ExternalLink, Hammer, Layers, Pause, Pencil, Play, RefreshCw, Shield, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Check, Crown, Download, ExternalLink, Hammer, Layers, Pause, Pencil, Play, RefreshCw, Shield, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
@@ -15,6 +15,7 @@ import {
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
 import { ArmarMazo } from '../componentes/ArmarMazo'
+import { CambiarComandante, ListaAvisos } from '../componentes/CambiarComandante'
 import { Deckbox } from '../componentes/Deckbox'
 import { ManoDePrueba } from '../componentes/ManoDePrueba'
 import { MejorarMazo } from '../componentes/MejorarMazo'
@@ -427,6 +428,7 @@ export function Mazo() {
   const jugables = useMemo(() => analisis.data ? new Set(analisis.data.curva.cartas.map((c) => c.nombre)) : null,
                            [analisis.data])
   const sinCatalogo = useMemo(() => new Set(analisis.data?.sin_catalogo ?? []), [analisis.data])
+  const [cambiandoComandante, setCambiandoComandante] = useState(false)
 
   if (isLoading) return <Cargando texto="Cargando el mazo…" />
   if (error) return <Aviso tono="malo" titulo="No se pudo cargar el mazo">{error.message}</Aviso>
@@ -503,7 +505,31 @@ export function Mazo() {
                 Sus cartas no se buscan ni aparecen en Comprar. Reanúdalo cuando quieras completarlo.
               </Aviso>
             )}
-            <div className="flex flex-wrap items-start gap-2"><Reimportar mazo={mazo} /><AccionesDelMazo mazo={mazo} /></div>
+            {/* Lo que no calza con el comandante (2026-12-07): sin comandante, ilegal o con cartas
+                fuera de su identidad. Se dice arriba, con el botón para arreglarlo. */}
+            {!cambiandoComandante && (mazo.avisos_comandante?.length ?? 0) > 0 && (
+              <Aviso tono={mazo.avisos_comandante!.some((a) => a.gravedad === 'error') ? 'malo' : 'medio'}
+                     titulo={mazo.avisos_comandante!.some((a) => a.codigo === 'sin_comandante')
+                       ? 'Este mazo no tiene comandante' : 'El comandante no calza con el mazo'}
+                     accion={<Boton tamano="sm" icono={<Crown className="size-4" />} onClick={() => setCambiandoComandante(true)}>
+                       {mazo.comandantes.length ? 'Cambiar comandante' : 'Elegir comandante'}
+                     </Boton>}>
+                {mazo.avisos_comandante!.some((a) => a.codigo === 'sin_comandante')
+                  ? 'Se importó sin la sección «Commander». Elígelo para ver su identidad, su imagen y el análisis completo.'
+                  : <ListaAvisos avisos={mazo.avisos_comandante!} />}
+              </Aviso>
+            )}
+            <div className="flex flex-wrap items-start gap-2">
+              <Reimportar mazo={mazo} />
+              {!mazo.sin_lista && (
+                <Boton tamano="sm" variante="fantasma" icono={<Crown className="size-4" />}
+                       onClick={() => setCambiandoComandante((c) => !c)} aria-expanded={cambiandoComandante}>
+                  Cambiar comandante
+                </Boton>
+              )}
+              <AccionesDelMazo mazo={mazo} />
+            </div>
+            {cambiandoComandante && <CambiarComandante mazo={mazo} alCerrar={() => setCambiandoComandante(false)} />}
             <Armado mazo={mazo} />
             {costo.pedidos.length > 0 && (
               <p className="text-sm text-suave">

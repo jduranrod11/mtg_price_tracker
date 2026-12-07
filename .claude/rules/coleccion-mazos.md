@@ -1,5 +1,8 @@
 ---
 paths:
+  - "src/analytics/comandante.py"
+  - "tests/test_comandante.py"
+  - "web/src/componentes/CambiarComandante.tsx"
   - "src/mazos.py"
   - "src/db/wishlist.py"
   - "tests/test_mazos.py"
@@ -359,6 +362,41 @@ El usuario armó sus 7 mazos reales ("atraxa irl", "jin irl"...) y pidió tres c
   W, U, B, R, G y C, guardados en `web/src/assets/mana/` (sin red al mostrarlos). Una
   identidad vacía es el símbolo incoloro.
 
+## Cambiar el comandante (2026-12-07)
+
+Pedido del usuario al ver el mazo de Matías, pegado sin la línea «Commander» (sus 100 cartas
+quedaron en el principal y el mazo sin comandante, imagen ni identidad): poder cambiar el
+comandante de un mazo ya cargado, para arreglarlo o para probar otra carta, **con cuidado**: los
+avisos de un comandante ilegal o que no calza.
+
+* **Validar** (`src/analytics/comandante.py`, puro): error si no está en el catálogo, si está
+  prohibida o no es legal en Commander, si no puede mandar (no es criatura legendaria por su cara
+  de adelante ni su texto dice «can be your commander»), si son más de dos o si la pareja no
+  vale (Partner a secas los dos; «Partner with» entre ellos; la misma variante «Partner—…»;
+  «Choose a Background» con un Background; «Doctor's companion» con un Time Lord Doctor). **Las
+  variantes se leen del texto**: Scryfall las guarda todas como la palabra clave "Partner", y con
+  eso Ellie (Survivors) pasaba con Thrasios (lo encontró `revisor-reglas`).
+  Aviso si hay cartas fuera de la identidad (las lista) o si el mazo no queda en 100.
+* **Vista previa y aceptar** (`POST /api/mazos/{id}/comandante`, como armar y ManaBox): sin
+  `guardar` no escribe; con avisos, guardar exige `aceptar_avisos` (409 si no). La vista muestra
+  la carta elegida, las del mazo que pueden mandar (`posibles_comandantes`), el buscador de
+  comandantes y «compañero» para el segundo, y el botón dice «Cambiar igual» si hay avisos.
+* **El detalle avisa** (`avisos_comandante`) con un botón para arreglarlo: sin comandante, ilegal
+  o con cartas fuera de su identidad. None sin catálogo.
+* **Cambiar** (`cambiar_comandantes` en `src/mazos.py`, una transacción) toca solo las entradas y
+  la membresía de los comandantes: **no** la sincronización de `importar_a_wishlist`, que daba
+  por salidas las cartas agregadas al mazo desde la wishlist (no tienen entrada). Un elegido que
+  ya está en el principal **se mueve** (una copia, con su impresión): el mazo sigue en 100. El
+  anterior pasa al principal, o sale si se pide. Lo corregido a mano (`editada`) sigue corregido.
+  Un comandante de fuera del mazo entra a la wishlist y se busca para el dueño, como al importar.
+  Una carta que no está en el catálogo no se acepta nunca (422). El buscador del compañero ofrece
+  también los Background (`comandantes_que_calzan(con_fondos=True)`).
+* **La elección se guarda** (`dim_mazo.comandantes_elegidos`, migración `d7b3e2f8a164`) y
+  **volver a importar la respeta** (`poner_comandantes` dentro de `importar_a_wishlist`). Si se
+  pidió sacar al anterior y la fuente lo vuelve a traer, vuelve al principal.
+* Pruebas: `tests/test_comandante.py` (filas reales del catálogo para las parejas) y
+  `web/src/paginas/Mazos.test.tsx`.
+
 **La F5 (el constructor) tiene su regla: `constructor.md`.**
 
 ## Fuentes de datos y cómo se usan
@@ -386,6 +424,12 @@ acá y se pasan a `agentes.md` cuando se hacen.
 
 ## Deuda conocida
 
+* **No hay botón para volver al comandante de la fuente** (`dim_mazo.comandantes_elegidos` no
+  vuelve a None): si el dueño pega de nuevo su lista, ahora con «Commander», manda la elección
+  guardada y el de la lista pasa al principal sin aviso. Se arregla eligiéndolo a mano.
+* Cambiar el comandante no avisa de las cartas sin catálogo (no se revisa su identidad); el
+  análisis del mazo ya las lista.
+
 * **Archidekt no trae la impresión** de cada carta al importar (solo Moxfield y el texto con
   `(SET) número`): armar un mazo de Archidekt usa la impresión más reciente de cada carta.
 * **La referencia de Card Kingdom usa la impresión del mazo**, y lo local, la oferta ganadora
@@ -405,6 +449,7 @@ acá y se pasan a `agentes.md` cuando se hacen.
 | Ruta | Rol |
 |---|---|
 | `src/mazos.py` | Importar un mazo de Moxfield o Archidekt: a la wishlist y, desde la F3, entero con su impresión |
+| `src/analytics/comandante.py`, `web/src/componentes/CambiarComandante.tsx`, `tests/test_comandante.py` | Cambiar el comandante: la validación (legalidad, compañeros, identidad, tamaño) y el panel |
 | `src/db/wishlist.py` | `dim_mazo`, `dim_mazo_carta`, `dim_coleccion` y `quien_la_tiene` (que también lee `dim_copia`) |
 | `src/catalogo_scryfall.py` | F1: bajar los archivos masivos de Scryfall y convertirlos en filas |
 | `src/db/modelos_catalogo.py` | F1: las tablas del catálogo, con su propia `Base` y `VERSION_ESQUEMA` |

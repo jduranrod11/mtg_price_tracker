@@ -531,6 +531,8 @@ def test_un_amigo_pausa_y_borra_su_mazo_desde_mazos(app, base) -> None:  # noqa:
         id_pepe = sesion.query(Mazo).filter(Mazo.dueno == "Pepe").first().id
     assert mari.patch(f"/api/mazos/{id_pepe}", json={"activo": False}).status_code == 403
     assert mari.delete(f"/api/mazos/{id_pepe}").status_code == 403
+    # Cambiar el comandante (2026-12-07), ni siquiera la vista previa.
+    assert mari.post(f"/api/mazos/{id_pepe}/comandante", json={"comandantes": ["Sol Ring"]}).status_code == 403
     # Pausado: sus cartas salen de su carrito, sin borrar el mazo.
     assert mari.patch(f"/api/mazos/{id_mari}", json={"activo": False}).json()["activo"] is False
     assert mari.get("/api/carrito").json()["cartas"] == []
