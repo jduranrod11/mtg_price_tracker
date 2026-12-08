@@ -133,8 +133,9 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
 ## Mazos públicos (Fase 4 del feedback, 2026-12-08)
 
 Pedido de los amigos («opción de mazo público/privado»). Decisiones del usuario: **el enlace solo
-sirve a quien entró a la app** (nunca sin cuenta: el middleware da 401) y **el costo de completarlo
-lo ve todo el mundo**.
+sirve a quien entró a la app** (nunca sin cuenta: el middleware da 401; la única excepción es la
+vista previa, abajo). ~~El costo de completarlo lo ve todo el mundo~~: **cambiado el 2026-12-08**
+(abajo, *Compartir con un amigo*).
 * `dim_mazo.publico` (privado por defecto). Lo cambia solo su dueño (`PUT /api/mazos/{id}/publico`,
   con `_mazo_propio`); «Compartir» en la página del mazo lo hace público y copia el enlace.
 * **Un mazo público ajeno se abre en solo lectura** (`propio: false`) y **se mide con quien mira**
@@ -149,6 +150,34 @@ lo ve todo el mundo**.
   mazo en su sitio desde la URL del dueño, y eso no lo decide otro (`revisor-reglas`).
 * «Públicos» (`GET /api/mazos/publicos`) trae los de los demás (sin lista no), con un buscador por
   comandante, mazo o persona en el front.
+
+### Compartir con un amigo (2026-12-08)
+
+El usuario, mirando el mazo de Adriano como usuario: «si un usuario comparte un mazo no es para que
+el resto vea cuánto le falta para completarlo en pesos (quizás sí en cartas), ni dónde completarlo»,
+y pidió funciones de impacto. Eligió las cuatro propuestas:
+* **Sin pesos para quien mira**: el detalle manda `costo: null` y las filas sin precio ni tienda
+  (el servidor ni lo calcula). Ve cuántas cartas le faltan con su colección; no ve «Para completarlo»,
+  la columna «Para completar» ni «Dónde comprarlo». El dueño lo ve igual que antes.
+* **Copiar a mis mazos** (`POST /api/mazos/{id}/copiar`, `copiar_mazo` en `src/mazos.py`): una copia
+  privada a nombre de quien mira, «Nombre (de Dueño)», con las secciones e impresiones del original
+  y **sin su fuente** (la URL del dueño no se pasa). Entra por `importar_a_wishlist` como un mazo pegado.
+* **Propuestas** (`dim_propuesta_mazo`, `src/db/propuestas.py`): quien mira **ofrece** una carta
+  que al dueño le falta y él tiene («yo la tengo»; solo si el dueño marcó **«Que me ofrezcan lo que
+  me falta»** al compartir, `dim_mazo.pide_ofertas`, porque revela qué le falta) o **sugiere un
+  cambio** (saca, pon, o las dos, con nota de hasta 280). La carta que entra pasa por el catálogo,
+  la legalidad en Commander, la identidad del comandante y no estar ya en el mazo (salvo básicas).
+  El dueño **acepta** (un cambio se aplica: `aplicar_cambio`, que nunca saca un comandante) o
+  **descarta**; su tarjeta dice cuántas esperan. Quien mira ve solo las suyas. Tope de 20 pendientes
+  por mazo; sin duplicados. Un cambio aceptado en un mazo de Moxfield se pierde al volver a importar:
+  el panel se lo advierte al dueño.
+* **Vista previa del enlace** (`src/api/vista_previa.py`): WhatsApp y Telegram piden `/mazos/{id}`
+  sin sesión. De un mazo **público** el index sale con etiquetas Open Graph: **solo el nombre y la
+  imagen del comandante** (`art_crop` del CDN de Scryfall, que no pide login), escapados. Uno privado
+  o inexistente recibe el index de siempre: no delata que existe. La API sigue cerrada (401).
+* **El número en la dirección** (`/mazos/31`): cambiarlo solo abre otro mazo **público**, que ya
+  está en «Públicos»; uno privado responde 403. Decisión del usuario: el código al azar llega con un
+  modo **«solo con el enlace»** (fuera de «Públicos»), en la deuda.
 
 ## Registro con aprobación (2026-12-07)
 
@@ -218,6 +247,12 @@ una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 
 ## Deuda conocida
 
+* **Modo «solo con el enlace»** (pedido el 2026-12-08): un mazo que no sale en «Públicos» y se abre
+  con un código al azar en la dirección, no con su número.
+* **Sugerencias de cartas para un mazo público** (Fase 4.3): el constructor ya sabe sugerir; falta
+  ofrecerlo a quien mira.
+* **Una propuesta no avisa**: el dueño la ve al abrir *Mazos*; no llega por Telegram.
+
 * **Depende del PC encendido y del servidor corriendo**: no hay arranque automático del servidor
   ni de Funnel todavía.
 * **Falta verificar con un pedido real por Funnel** que trae `X-Forwarded-For` y el Host `ts.net`
@@ -239,7 +274,8 @@ una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 | `src/api/rutas/sesion.py` | `/api/auth/config`, `POST /api/sesion`, salir, `/api/sesion/ver-como`; `verify_firebase_token` |
 | `scripts/configurar_cuentas.py` | Escribe `auth.env`, da y quita acceso, rota el secreto |
 | `src/db/solicitudes.py`, `web/src/componentes/Solicitudes.tsx`, `tests/test_solicitudes.py` | Registro con aprobación: solicitudes de acceso |
-| `tests/test_cuentas.py` | Las pruebas de cuentas, una por hallazgo, y las de «Ver como» |
+| `tests/test_cuentas.py` | Las pruebas de cuentas, una por hallazgo, y las de «Ver como» y de compartir |
+| `src/db/propuestas.py`, `src/api/vista_previa.py`, `web/src/componentes/PropuestasMazo.tsx` | Compartir con un amigo: propuestas y vista previa del enlace |
 | `web/src/lib/sesion.tsx` | Contexto de sesión del front (entrar, salir, administrador, `verComo`) |
 | `web/src/componentes/Entrar.tsx` | Pantalla de entrada con Google (Firebase dinámico) |
 | `src/api/rutas/{mercado,mazos,coleccion,compras,ajustes,operacion,busqueda,entregas}.py`, `src/db/{personas,mazos}.py`, `src/api/app.py`, `src/movil.py` | Acotan por persona (sus reglas de tema están en su propio archivo de reglas) |

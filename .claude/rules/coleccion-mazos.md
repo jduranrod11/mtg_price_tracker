@@ -428,9 +428,12 @@ oficial (la cara de adelante), y *mejorar* y *armar* nombran sus candidatas igua
 
 ## Deuda conocida
 
-* **No hay botón para volver al comandante de la fuente** (`dim_mazo.comandantes_elegidos` no
-  vuelve a None): si el dueño pega de nuevo su lista, ahora con «Commander», manda la elección
-  guardada y el de la lista pasa al principal sin aviso. Se arregla eligiéndolo a mano.
+* ~~No hay botón para volver al comandante de la fuente~~ (resuelto el 2026-12-08): una lista
+  **pegada** que declara «Commander» manda y olvida la elección (Moxfield siempre trae el suyo, así
+  que ahí la elección sigue mandando); un mazo con fuente tiene **«Volver al de la fuente»**
+  (`POST /api/mazos/{id}/comandante/fuente`), que baja primero la lista y olvida la elección en la
+  misma transacción que la importación: si algo falla, la elección queda. `comandante_elegido` en el
+  resumen del mazo dice cuándo mostrarlo.
 * Cambiar el comandante no avisa de las cartas sin catálogo (no se revisa su identidad); el
   análisis del mazo ya las lista.
 
