@@ -486,14 +486,14 @@ function FilaEntrada({ mazoId, e, propio }: { mazoId: number; e: EntradaMazo; pr
       </td>
       <td className="px-3 py-1.5">{ACABADOS[e.acabado] ?? e.acabado}</td>
       <td className="px-3 py-1.5"><LaTiene mazoId={mazoId} e={e} propio={propio} /></td>
-      <td className="cifra px-3 py-1.5 text-right">
+      {propio && <td className="cifra px-3 py-1.5 text-right">
         {e.precio_clp !== null ? clp(e.precio_clp) : ''}
         {e.origen_precio === 'card_kingdom' && (
           <Insignia tono="medio" className="ml-1" title="Sin oferta en Chile todavía: Card Kingdom × tasa, como referencia">CK</Insignia>
         )}
         {e.origen_precio === 'local' && e.tienda && <span className="ml-1 text-xs text-tenue">{e.tienda}</span>}
         {e.origen_precio === 'sin_precio' && <span className="text-xs text-tenue">sin precio</span>}
-      </td>
+      </td>}
     </tr>
   )
 }
@@ -510,12 +510,12 @@ function ListaDelMazo({ mazoId, entradas, propio }: { mazoId: number; entradas: 
         <thead className="bg-superficie-2 text-left text-xs text-tenue">
           <tr>
             <th className="px-3 py-2 text-right">Cant.</th><th className="px-3 py-2">Carta</th><th className="px-3 py-2">Edición</th>
-            <th className="px-3 py-2">Acabado</th><th className="px-3 py-2">{propio ? '¿La tiene?' : '¿La tienes?'}</th><th className="px-3 py-2 text-right">Para completar</th>
+            <th className="px-3 py-2">Acabado</th><th className="px-3 py-2">{propio ? '¿La tiene?' : '¿La tienes?'}</th>{propio && <th className="px-3 py-2 text-right">Para completar</th>}
           </tr>
         </thead>
         {grupos.map(([seccion, filas]) => (
           <tbody key={seccion}>
-            <tr><td colSpan={6} className="bg-superficie px-3 py-1.5 text-xs font-medium text-suave">
+            <tr><td colSpan={propio ? 6 : 5} className="bg-superficie px-3 py-1.5 text-xs font-medium text-suave">
               {SECCIONES[seccion]} · {entero(filas.reduce((s, e) => s + e.cantidad, 0))}
             </td></tr>
             {filas.map((e) => <FilaEntrada key={e.id} mazoId={mazoId} e={e} propio={propio} />)}
@@ -596,8 +596,7 @@ export function Mazo() {
             </div>
             {!propio && (
               <Aviso tono="info" titulo={`El mazo de ${mazo.dueno}`}>
-                Lo compartió para que lo veas. Lo que te falta y lo que cuesta completarlo se calculan con tu colección
-                y tu forma de recibir de cada tienda.
+                Lo compartió para que lo veas. Lo que te falta se calcula con tu colección.
               </Aviso>
             )}
             {mazo.sin_lista ? (
@@ -606,11 +605,12 @@ export function Mazo() {
               </Aviso>
             ) : (
               <Cifras items={[
-                // Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso.
-                { etiqueta: <Concepto termino="costo_completar">Para completarlo</Concepto>, valor: mazo.tasa ? clp(costo.total_clp) : '—',
+                // Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso. Un mazo
+                // ajeno no se cotiza (2026-12-08): se comparte para mostrarlo.
+                ...(costo ? [{ etiqueta: <Concepto termino="costo_completar">Para completarlo</Concepto>, valor: mazo.tasa ? clp(costo.total_clp) : '—',
                   detalle: !mazo.tasa ? 'sin tasa de cambio registrada'
                     : costo.referencia_clp ? `${clp(costo.local_clp)} en tiendas · ${clp(costo.referencia_clp)} referencia CK`
-                    : 'precios de tiendas chilenas' },
+                    : 'precios de tiendas chilenas' }] : []),
                 { etiqueta: propio ? 'Le faltan' : 'Te faltan', valor: entero(mazo.faltan), detalle: `de ${entero(mazo.distintas)} cartas (sin básicas)` },
                 { etiqueta: 'Cartas', valor: entero(mazo.cartas), detalle: 'comandante y mazo principal' },
               ]} />
@@ -647,7 +647,7 @@ export function Mazo() {
             </div>}
             {propio && cambiandoComandante && <CambiarComandante mazo={mazo} alCerrar={() => setCambiandoComandante(false)} />}
             {propio && <Armado mazo={mazo} />}
-            {mazo.tasa != null && mazo.tasa > 0 && !mazo.sin_lista && <DondeComprarlo costo={costo} entradas={mazo.entradas} />}
+            {costo && mazo.tasa != null && mazo.tasa > 0 && !mazo.sin_lista && <DondeComprarlo costo={costo} entradas={mazo.entradas} />}
           </div>
 
           {mazo.sin_lista ? (

@@ -707,6 +707,9 @@ def test_un_mazo_publico_lo_abre_cualquiera_sin_poder_cambiarlo(app, base) -> No
     assert visto["propio"] is False and visto["publico"] is True and visto["fuente_url"] is None
     assert {e["carta_nombre"]: e["la_tiene"] for e in visto["entradas"]}["Sol Ring"] is False
     assert visto["faltan"] == 2
+    # Sin pesos ni dónde comprarlo (2026-12-08): se comparte para mostrarlo, no para cotizarlo.
+    assert visto["costo"] is None
+    assert all(e["precio_clp"] is None and e["tienda"] is None for e in visto["entradas"])
     # Sin poder cambiarlo.
     assert adriano.patch(f"/api/mazos/{id_mari}", json={"activo": False}).status_code == 403
     assert adriano.delete(f"/api/mazos/{id_mari}").status_code == 403
@@ -714,6 +717,7 @@ def test_un_mazo_publico_lo_abre_cualquiera_sin_poder_cambiarlo(app, base) -> No
     # Su dueña lo sigue viendo como suyo, con su colección y su fuente; y no le sale en «Públicos».
     propio = mari.get(f"/api/mazos/{id_mari}").json()
     assert propio["propio"] is True and propio["faltan"] == 1 and propio["fuente_url"]
+    assert propio["costo"] is not None
     assert mari.get("/api/mazos/publicos").json()["mazos"] == []
     # Deja de compartirlo: se cierra al instante.
     mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": False})

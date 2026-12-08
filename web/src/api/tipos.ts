@@ -723,12 +723,13 @@ export interface DetalleMazo extends ResumenMazo {
   avisos_comandante: AvisoComandante[] | null
   posibles_comandantes: string[]
   tasa: number | null
+  /** null en un mazo ajeno: se comparte para mostrarlo, no para cotizarlo (2026-12-08). */
   costo: {
     local_clp: number
     referencia_clp: number
     total_clp: number
     pedidos: { Tienda: string; Cartas: number; Subtotal_CLP: number; Entrega_CLP: number; Total_CLP: number }[]
-  }
+  } | null
   entradas: EntradaMazo[]
 }
 

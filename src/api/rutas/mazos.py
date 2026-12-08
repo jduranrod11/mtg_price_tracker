@@ -421,8 +421,9 @@ def _tasadores(cache: CacheDatos, con_plata: bool, dueno: Optional[str] = None
 @router.get("/{mazo_id}", dependencies=[Depends(_mazo_visible)])
 def detalle(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Un mazo: comandante(s), indicadores, el costo de completarlo y su lista con lo que falta.
-    Un mazo público ajeno (Fase 4) se mide con la colección, la entrega y los rechazos de quien lo
-    mira: «¿cuánto me cuesta armarlo?», sin ver la colección ni los otros mazos del dueño."""
+    Un mazo público ajeno (Fase 4) dice qué cartas le faltan a quien lo mira, con su colección, sin
+    ver la colección ni los otros mazos del dueño. **Sin pesos ni dónde comprarlo** (2026-12-08):
+    «un mazo se comparte para mostrarlo, no para cotizarlo»."""
     with cache.sesiones() as sesion:
         try:
             mazo = db_mazos.obtener_mazo(sesion, mazo_id)
@@ -460,8 +461,10 @@ def detalle(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_
         for f in lista if f["seccion"] in SECCIONES_ARMADAS and not f["basica"] and not f["la_tiene"]
     ]
     tasa = cache.tasa()
-    # Con la entrega y los rechazos de su dueño (2026-12-07): es lo que le costaría a él.
-    costo = costo_de_completar(faltantes, cache.snapshot(dueno), tasa, cargar_indice())
+    # Con la entrega y los rechazos de su dueño (2026-12-07): es lo que le costaría a él. A quien
+    # mira un mazo ajeno no se le cotiza: ni se calcula.
+    costo = (costo_de_completar(faltantes, cache.snapshot(dueno), tasa, cargar_indice()) if espectador is None
+             else {"cartas": []})
     # Por entrada: la misma carta en dos impresiones tiene dos referencias de Card Kingdom.
     precios = {(c["carta_nombre"], c["scryfall_id"], c["acabado"]): c for c in costo["cartas"]}
     for fila in lista:
@@ -482,7 +485,7 @@ def detalle(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_
             # confunde y no los puede corregir.
             fila["otros_mazos"], fila["otra_impresion_en"] = [], []
     return valor_json({**resumen, "propio": espectador is None, "tasa": tasa,
-                       "costo": {k: v for k, v in costo.items() if k != "cartas"},
+                       "costo": {k: v for k, v in costo.items() if k != "cartas"} if espectador is None else None,
                        "entradas": lista, **(revision or {"avisos_comandante": None, "posibles_comandantes": []})})
 
 
