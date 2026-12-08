@@ -867,3 +867,47 @@ def test_sugerir_un_cambio_y_aceptarlo_lo_aplica(app, base, tmp_path, monkeypatc
         assert sesion.scalar(select(Wishlist).where(Wishlist.carta_nombre == "Dark Ritual")) is not None
     # Ya respondida: no se responde dos veces.
     assert mari.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).status_code == 422
+
+
+def test_la_vista_previa_del_enlace_solo_dice_nombre_e_imagen_de_un_mazo_publico(
+        base, entorno, tmp_path, monkeypatch) -> None:  # noqa: F811
+    """2026-12-08: WhatsApp y Telegram piden el enlace sin sesión. De un mazo público ven el nombre
+    y la imagen del comandante (el CDN de Scryfall, que se abre sin login); de uno privado o que no
+    existe, el index de siempre, sin nada que delate que existe."""
+    from fastapi.testclient import TestClient
+
+    from src.api import crear_app
+    from src.db import catalogo as db_catalogo
+    from src.db.models import MazoEntrada
+
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+    engine, Sesion, _ = base
+    _sembrar(Sesion)
+    with Sesion() as sesion:
+        sesion.add(Persona(nombre="Mari", correo="mari@ejemplo.cl"))
+        mazo = Mazo(nombre="Tergrid <de Mari>", dueno="Mari", publico=False)
+        sesion.add(mazo)
+        sesion.flush()
+        sesion.add(MazoEntrada(mazo_id=mazo.id, seccion="comandante", carta_nombre="Tergrid, God of Fright", cantidad=1,
+                               scryfall_id="4a2e9ba1-c254-41e3-9845-4e81f9fec38d"))
+        sesion.commit()
+        mazo_id = mazo.id
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html><head><title>MTG Price Tracker</title></head><body></body></html>",
+                                     encoding="utf-8")
+    anonimo = TestClient(crear_app(engine=engine, sesiones=Sesion, vigilar=False, web_dist=dist, auth=CONFIG))
+
+    privado = anonimo.get(f"/mazos/{mazo_id}").text
+    assert "og:" not in privado and "Tergrid" not in privado
+    assert "og:" not in anonimo.get("/mazos/9999").text
+    with Sesion() as sesion:
+        sesion.get(Mazo, mazo_id).publico = True
+        sesion.commit()
+    publico = anonimo.get(f"/mazos/{mazo_id}").text
+    assert 'property="og:title" content="Tergrid &lt;de Mari&gt;"' in publico           # escapado
+    assert "Mazo de Commander con Tergrid, God of Fright" in publico
+    assert ("https://cards.scryfall.io/art_crop/front/4/a/4a2e9ba1-c254-41e3-9845-4e81f9fec38d.jpg" in publico)
+    assert "MTG Price Tracker" not in publico and "Mari" not in publico.replace("de Mari", "")   # ni el dueño
+    # La API sigue cerrada sin sesión.
+    assert anonimo.get(f"/api/mazos/{mazo_id}").status_code == 401
