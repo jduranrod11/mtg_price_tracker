@@ -364,12 +364,12 @@ def test_el_login_de_google_corre_en_el_dominio_de_la_app(app, monkeypatch) -> N
 
     cliente = TestClient(app)
     local = cliente.get("/api/auth/config").json()["firebase"]["authDomain"]
-    publico = cliente.get("/api/auth/config", headers={"Host": "pepe.tail657337.ts.net",
+    publico = cliente.get("/api/auth/config", headers={"Host": "mi-pc.tail000000.ts.net",
                                                        "X-Forwarded-For": "200.1.2.3"}).json()
-    assert local == "mtg-prueba.firebaseapp.com" and publico["firebase"]["authDomain"] == "pepe.tail657337.ts.net"
-    con_puerto = cliente.get("/api/auth/config", headers={"Host": "Pepe.Tail657337.ts.net:443",
+    assert local == "mtg-prueba.firebaseapp.com" and publico["firebase"]["authDomain"] == "mi-pc.tail000000.ts.net"
+    con_puerto = cliente.get("/api/auth/config", headers={"Host": "Mi-PC.Tail000000.ts.net:443",
                                                           "X-Forwarded-For": "200.1.2.3"}).json()
-    assert con_puerto["firebase"]["authDomain"] == "pepe.tail657337.ts.net"   # Google compara letra por letra
+    assert con_puerto["firebase"]["authDomain"] == "mi-pc.tail000000.ts.net"   # Google compara letra por letra
 
     pedidos = []
 
