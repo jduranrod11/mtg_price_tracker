@@ -5,15 +5,15 @@
 // Marcar un mazo como armado pasa sus cartas a la colección del dueño, en dos pasos.
 
 import {
-  ArrowLeft, Check, Copy, Crown, Download, ExternalLink, Globe, Hammer, Layers, Lock, Pause, Pencil, Play, RefreshCw, Search, Shield,
-  Trash2, X,
+  ArrowLeft, Check, Copy, CopyPlus, Crown, Download, ExternalLink, Globe, Hammer, Layers, Lock, Pause, Pencil, Play, RefreshCw, Search,
+  Shield, Trash2, X,
 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
 import {
-  useAnalisisMazo, useArmarMazo, useBorrarMazo, useCompartirMazo, useCorregirEntrada, useImpresiones, useMarcarLaTengo, useMazo,
+  useAnalisisMazo, useArmarMazo, useBorrarMazo, useCompartirMazo, useCopiarMazo, useCorregirEntrada, useImpresiones, useMarcarLaTengo, useMazo,
   useMazos, useMazosPublicos, usePausarMazo, useReimportarMazo, usePersonas,
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
@@ -77,6 +77,23 @@ function AccionesDelMazo({ mazo }: { mazo: ResumenMazo }) {
       </Boton>
       {(pausar.error ?? borrar.error) && <span className="text-sm text-malo">{(pausar.error ?? borrar.error)?.message}</span>}
     </>
+  )
+}
+
+/** Llevarse una copia de un mazo compartido para armar la propia versión (2026-12-08): queda
+ *  privada, a tu nombre, y se abre de una vez. */
+function CopiarAMisMazos({ mazo }: { mazo: ResumenMazo }) {
+  const copiar = useCopiarMazo(mazo.id)
+  const navegar = useNavigate()
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Boton tamano="sm" icono={<CopyPlus className="size-4" />} cargando={copiar.isPending}
+             title="Una copia privada a tu nombre, medida con tu colección, para armar tu versión"
+             onClick={() => copiar.mutate(undefined, { onSuccess: (nuevo) => navegar(`/mazos/${nuevo.id}`) })}>
+        Copiar a mis mazos
+      </Boton>
+      {copiar.error && <span className="text-sm text-malo">{copiar.error.message}</span>}
+    </div>
   )
 }
 
@@ -595,7 +612,8 @@ export function Mazo() {
               </div>
             </div>
             {!propio && (
-              <Aviso tono="info" titulo={`El mazo de ${mazo.dueno}`}>
+              <Aviso tono="info" titulo={`El mazo de ${mazo.dueno}`}
+                     accion={!mazo.sin_lista ? <CopiarAMisMazos mazo={mazo} /> : undefined}>
                 Lo compartió para que lo veas. Lo que te falta se calcula con tu colección.
               </Aviso>
             )}

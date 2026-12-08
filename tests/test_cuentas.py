@@ -756,3 +756,28 @@ def test_el_analisis_de_un_mazo_ajeno_no_usa_la_fuente_del_dueno(app, base, cata
     assert consultas == []
     assert fuentes["moxfield"]["url"] is None
     assert "enlace" not in fuentes["commander_salt"]
+
+
+def test_copiar_un_mazo_compartido_a_los_propios(app, base) -> None:  # noqa: F811
+    """2026-12-08: quien mira un mazo compartido se lleva una copia para armar su versión: a su
+    nombre, privada, sin la fuente del original y medida con su colección."""
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    adriano = _entrar(app, "adriano")
+    assert adriano.post(f"/api/mazos/{id_mari}/copiar").status_code == 403   # privado: ni copiarlo
+    with Sesion() as sesion:
+        sesion.get(Mazo, id_mari).fuente_url = "https://moxfield.com/decks/privado-de-mari"
+        sesion.commit()
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True})
+    copia = adriano.post(f"/api/mazos/{id_mari}/copiar").json()
+    assert copia["nombre"] == "Mazo de Mari (de Mari)"
+    vista = adriano.get(f"/api/mazos/{copia['id']}").json()
+    original = mari.get(f"/api/mazos/{id_mari}").json()
+    assert vista["propio"] is True and vista["dueno"] == "Adriano" and vista["publico"] is False
+    assert vista["fuente_url"] is None and vista["costo"] is not None
+    assert sorted((e["seccion"], e["carta_nombre"], e["cantidad"]) for e in vista["entradas"]) == sorted(
+        (e["seccion"], e["carta_nombre"], e["cantidad"]) for e in original["entradas"])
+    # Otra vez: otro nombre, no se mezcla con la primera copia.
+    assert adriano.post(f"/api/mazos/{id_mari}/copiar").json()["nombre"] == "Mazo de Mari (de Mari) 2"
+    # El original no cambió de dueño ni de cartas.
+    assert mari.get(f"/api/mazos/{id_mari}").json()["entradas"] == original["entradas"]

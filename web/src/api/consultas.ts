@@ -472,6 +472,15 @@ export function useCompartirMazo(id: number) {
   })
 }
 
+/** Copiar un mazo compartido a los propios (2026-12-08): devuelve el nuevo, para abrirlo. */
+export function useCopiarMazo(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: () => api.enviar<{ id: number; nombre: string }>('POST', `/api/mazos/${id}/copiar`, {}),
+    onSuccess: invalidar,
+  })
+}
+
 export function useMazo(id: number | null) {
   return useQuery({
     queryKey: ['mazo', id],

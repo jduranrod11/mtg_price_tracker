@@ -35,7 +35,8 @@ from src.db import catalogo as db_catalogo
 from src.db import mazos as db_mazos
 from src.db.models import Mazo
 from src.db.modelos_catalogo import CartaOracle
-from src.db.wishlist import borrar_mazo, cambiar_mazo_activo, marcar_en_coleccion, marcas_de, quien_la_tiene
+from src.db.wishlist import (DUENO_POR_DEFECTO, borrar_mazo, cambiar_mazo_activo, marcar_en_coleccion, marcas_de,
+                             quien_la_tiene)
 from src.nombres import frente, nombre_oficial
 from src.mazos import (
     COMANDANTE,
@@ -47,6 +48,7 @@ from src.mazos import (
     descargar_mazo,
     es_tierra_basica,
     cambiar_comandantes,
+    copiar_mazo,
     importar_a_wishlist,
     poner_comandantes,
 )
@@ -667,6 +669,23 @@ class Interruptor(BaseModel):
 
 class Compartir(BaseModel):
     publico: bool
+
+
+@router.post("/{mazo_id}/copiar", dependencies=[Depends(_mazo_visible)])
+def copiar(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Copia un mazo que se puede abrir (uno compartido, o el propio) a los mazos de quien mira,
+    para armar su versión (2026-12-08). Privado y sin la fuente del original."""
+    dueno = usuario_de(request).persona or DUENO_POR_DEFECTO
+    with cache.sesiones() as sesion:
+        try:
+            nuevo = copiar_mazo(sesion, mazo_id, dueno)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        except MazoEnConflicto as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        respuesta = {"id": nuevo.id, "nombre": nuevo.nombre}
+    cache.invalidar()
+    return respuesta
 
 
 @router.put("/{mazo_id}/publico", dependencies=[Depends(_mazo_propio)])

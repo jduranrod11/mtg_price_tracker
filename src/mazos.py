@@ -330,6 +330,36 @@ def parsear_texto(texto: str, nombre: str = "Mazo pegado") -> MazoImportado:
     return MazoImportado(nombre=nombre, fuente="texto", cartas=cartas)
 
 
+# --- Copiar un mazo compartido a los propios (2026-12-08) ---------------------
+
+def nombre_libre(session: Session, base: str) -> str:
+    """`base`, o `base 2`, `base 3`…: los nombres de mazo son únicos entre todas las personas."""
+    existentes = set(session.scalars(select(Mazo.nombre)))
+    if base not in existentes:
+        return base
+    return next(f"{base} {n}" for n in range(2, len(existentes) + 3) if f"{base} {n}" not in existentes)
+
+
+def copiar_mazo(session: Session, mazo_id: int, dueno: str) -> Mazo:
+    """Una copia del mazo para `dueno`: sus cartas con su impresión y su sección, por la misma
+    importación de siempre (la wishlist y la membresía, como un mazo pegado). Sin la fuente del
+    original, que es del dueño (Fase 4), y privada. Con commit."""
+    from src.db.mazos import obtener_mazo
+
+    original = obtener_mazo(session, mazo_id)
+    entradas = entradas_de(session, mazo_id)
+    if not entradas:
+        raise ValueError("Este mazo no tiene su lista completa: no hay qué copiar.")
+    nombre = nombre_libre(session, f"{original.nombre} (de {original.dueno})"[:120])
+    cartas = [CartaImportada(e.carta_nombre, e.cantidad, e.seccion, scryfall_id=e.scryfall_id, set_code=e.set_code,
+                             numero=e.numero, acabado=e.acabado or "nonfoil", idioma=e.idioma, proxy=bool(e.proxy))
+              for e in entradas]
+    secciones = {e.seccion for e in entradas}
+    importar_a_wishlist(session, MazoImportado(nombre=nombre, fuente="texto", cartas=cartas), secciones,
+                        nombre_mazo=nombre, dueno=dueno)
+    return session.execute(select(Mazo).where(Mazo.nombre == nombre)).scalar_one()
+
+
 # --- El comandante elegido a mano (2026-12-07) -------------------------------
 
 def comandantes_elegidos(mazo: Mazo) -> List[str]:
