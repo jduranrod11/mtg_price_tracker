@@ -41,7 +41,7 @@ function TarjetaPedido({ activa, alElegir, children, fraccion, referencia = fals
   )
 }
 
-export function DondeComprarlo({ costo, entradas }: { costo: DetalleMazo['costo']; entradas: EntradaMazo[] }) {
+export function DondeComprarlo({ costo, entradas }: { costo: NonNullable<DetalleMazo['costo']>; entradas: EntradaMazo[] }) {
   const [elegido, setElegido] = useState<string | null>(null)
   const pedidos = [...costo.pedidos].sort((a, b) => b.Total_CLP - a.Total_CLP)
   const copiasSinOferta = cartasDe(entradas, REFERENCIA).reduce((s, e) => s + e.cantidad, 0)

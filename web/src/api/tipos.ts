@@ -482,6 +482,8 @@ export interface EntradaHistorial {
 
 export interface MejorComparada {
   tienda: string
+  /** El precio de la tienda (el que se muestra grande); `precio_total` es el costo real. */
+  precio: number | null
   precio_total: number | null
   dolar_efectivo: number | null
   idioma: string
@@ -503,6 +505,9 @@ export interface Comparacion {
     url: string | null
     precio_antes: number | null
     precio_ahora: number | null
+    /** Lo publicado por la tienda; `precio_antes`/`precio_ahora` son el costo real, con el que se mide el cambio. */
+    publicado_antes: number | null
+    publicado_ahora: number | null
     variacion: number | null
     cambio: 'baja' | 'alza' | 'nueva' | 'ya_no_esta' | 'igual'
   }[]
@@ -669,6 +674,24 @@ export interface ResumenMazo {
   faltan: number
   /** Un mazo de antes de la F3: hay que volver a importarlo para tener su lista. */
   sin_lista: boolean
+  /** El comandante se eligió a mano: se puede volver al de la fuente (2026-12-08). */
+  comandante_elegido?: boolean
+  /** En «Mis mazos»: lo que le propusieron sus amigos y espera respuesta (2026-12-08). */
+  propuestas_pendientes?: number
+}
+
+/** Lo que un amigo le propone al dueño de un mazo compartido (2026-12-08). */
+export interface PropuestaMazo {
+  id: number
+  autor: string
+  /** tengo: le ofrece una carta que le falta; cambio: saca esta, pon esta. */
+  tipo: 'tengo' | 'cambio'
+  pon: string | null
+  saca: string | null
+  nota: string | null
+  estado: 'pendiente' | 'aceptada' | 'descartada'
+  creada_utc: string
+  resuelta_utc: string | null
 }
 
 export interface EntradaMazo {
@@ -723,12 +746,19 @@ export interface DetalleMazo extends ResumenMazo {
   avisos_comandante: AvisoComandante[] | null
   posibles_comandantes: string[]
   tasa: number | null
+  /** El dueño ve todas; quien mira un mazo ajeno, solo las suyas. */
+  propuestas: PropuestaMazo[]
+  /** El dueño deja que quien mira vea cuáles de las que le faltan tiene («yo la tengo»). */
+  pide_ofertas: boolean
+  /** A quien mira: las cartas que le faltan al dueño y él tiene (si el dueño lo pidió). */
+  puedes_ofrecer: string[]
+  /** null en un mazo ajeno: se comparte para mostrarlo, no para cotizarlo (2026-12-08). */
   costo: {
     local_clp: number
     referencia_clp: number
     total_clp: number
     pedidos: { Tienda: string; Cartas: number; Subtotal_CLP: number; Entrega_CLP: number; Total_CLP: number }[]
-  }
+  } | null
   entradas: EntradaMazo[]
 }
 

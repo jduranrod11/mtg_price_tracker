@@ -29,6 +29,7 @@ function entrada(extra: Partial<EntradaMazo>): EntradaMazo {
 
 const DETALLE: DetalleMazo = {
   ...RESUMEN, propio: true, tasa: 950, avisos_comandante: [], posibles_comandantes: [],
+  propuestas: [], pide_ofertas: false, puedes_ofrecer: [],
   costo: {
     local_clp: 5490, referencia_clp: 3316, total_clp: 8806,
     pedidos: [{ Tienda: 'La Comarca', Cartas: 1, Subtotal_CLP: 2490, Entrega_CLP: 3000, Total_CLP: 5490 }],
@@ -160,7 +161,9 @@ describe('Mazos', () => {
 
 
   it('un mazo público de otro se ve sin poder cambiarlo y con lo que te falta a ti (Fase 4)', async () => {
-    servidor({ ...DETALLE, propio: false, publico: true, dueno: 'Mari', fuente_url: null })
+    // Sin pesos (2026-12-08): el servidor no manda el costo ni los precios a quien mira.
+    servidor({ ...DETALLE, propio: false, publico: true, dueno: 'Mari', fuente_url: null, costo: null,
+               entradas: DETALLE.entradas.map((e) => ({ ...e, precio_clp: null, origen_precio: null, tienda: null })) })
     enMazo()
     expect(await screen.findByText('El mazo de Mari')).toBeInTheDocument()
     expect(screen.getByText('Te faltan')).toBeInTheDocument()
@@ -171,6 +174,41 @@ describe('Mazos', () => {
     }
     expect(screen.queryByRole('button', { name: /Corregir la impresión/ })).not.toBeInTheDocument()
     expect(screen.queryByText('fuente')).not.toBeInTheDocument()
+    expect(screen.queryByText('Para completarlo')).not.toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Para completar' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Dónde comprarlo')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copiar a mis mazos' })).toBeInTheDocument()
+  })
+
+  it('quien mira ofrece una carta que le falta al dueño y le sugiere un cambio', async () => {
+    const fetchFalso = servidor({ ...DETALLE, propio: false, publico: true, dueno: 'Mari', fuente_url: null, costo: null,
+                                  pide_ofertas: true, puedes_ofrecer: ['Damn'] })
+    enMazo()
+    expect(await screen.findByText('Ayúdale con su mazo')).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('Te la presto el sábado'), { target: { value: 'te la presto' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ofrecer' }))
+    await vi.waitFor(() => expect(fetchFalso.mock.calls.some(([u, o]) => o?.method === 'POST' && String(u).includes('/propuestas'))).toBe(true))
+    const [, opciones] = fetchFalso.mock.calls.find(([u, o]) => o?.method === 'POST' && String(u).includes('/propuestas'))!
+    expect(JSON.parse(String(opciones?.body))).toEqual({ tipo: 'tengo', pon: 'Damn', nota: 'te la presto' })
+    // Sugerir: sin nada elegido no se puede enviar.
+    expect(screen.getByRole('button', { name: 'Enviar sugerencia' })).toBeDisabled()
+  })
+
+  it('el dueño ve lo que le proponen y aplica un cambio', async () => {
+    const fetchFalso = servidor({ ...DETALLE, propuestas: [
+      { id: 4, autor: 'Mari', tipo: 'cambio', saca: 'Damn', pon: 'Swords to Plowshares', nota: 'más barata',
+        estado: 'pendiente', creada_utc: '2026-12-08T12:00:00Z', resuelta_utc: null },
+      { id: 3, autor: 'Adriano', tipo: 'tengo', saca: null, pon: 'Sol Ring', nota: null,
+        estado: 'aceptada', creada_utc: '2026-12-07T12:00:00Z', resuelta_utc: '2026-12-07T13:00:00Z' },
+    ] })
+    enMazo()
+    expect(await screen.findByText('Lo que te proponen')).toBeInTheDocument()
+    expect(screen.getByText('«más barata»')).toBeInTheDocument()
+    expect(screen.getByText(/anótalo también en tu fuente/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar el cambio' }))
+    await vi.waitFor(() => expect(fetchFalso.mock.calls.some(([u, o]) => o?.method === 'PUT' && String(u).includes('/propuestas/4'))).toBe(true))
+    const [, opciones] = fetchFalso.mock.calls.find(([u, o]) => o?.method === 'PUT' && String(u).includes('/propuestas/4'))!
+    expect(JSON.parse(String(opciones?.body))).toEqual({ estado: 'aceptada' })
   })
 
   it('compartir un mazo lo hace público y copia su enlace', async () => {

@@ -533,3 +533,17 @@ def cambiar_dueno_mazo(session: Session, nombre: str, dueno: str) -> None:
     # Un mazo armado se lleva sus copias: si no, seguirían contando para el dueño anterior.
     seguir_copias_armadas(session, fila, antes, fila.nombre)
     session.commit()
+
+
+def buscar_para_mazo(session: Session, mazo: Mazo, carta_nombre: str, seccion: Optional[str] = None) -> None:
+    """La carta entra a un mazo después de importarlo (cambiar el comandante, aceptar un cambio):
+    se da de alta si no estaba, se **reactiva solo si la había apagado un mazo borrado**
+    (`apagada_por_mazo`: el interruptor manual del administrador manda) y queda en el mazo.
+    `agregar_a_wishlist` hace commit si la da de alta."""
+    nombre = guardado(session, carta_nombre)
+    entrada = session.execute(select(Wishlist).where(Wishlist.carta_nombre == nombre)).scalar_one_or_none()
+    if entrada is None:
+        agregar_a_wishlist(session, carta_nombre)
+    elif not entrada.activa and entrada.apagada_por_mazo:
+        entrada.activa, entrada.apagada_por_mazo = True, False
+    poner_en_mazo(session, mazo, carta_nombre, seccion=seccion)

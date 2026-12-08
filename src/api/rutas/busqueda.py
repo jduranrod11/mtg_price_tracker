@@ -365,6 +365,8 @@ def _mejor_json(resultado) -> Optional[dict]:
         return None
     return {
         "tienda": m.get("Tienda"), "precio_total": valor_json(m.get("Precio_Total_CLP")),
+        # El de la tienda, arriba en la app (Fase 3: el precio publicado grande, el costo real abajo).
+        "precio": valor_json(m.get("Precio_CLP")),
         "dolar_efectivo": valor_json(m.get("Dolar_Efectivo")), "idioma": m.get("Idioma"), "estado": m.get("Estado"),
         "acabado": m.get("Acabado"), "evaluacion": CODIGO_EVALUACION.get(m.get("Evaluación")),
     }
@@ -389,7 +391,7 @@ def comparar(
     resultado_viejo, ofertas_viejas = _medidas(vieja, canasta, tolerancia, cache)
     resultado_nuevo, ofertas_nuevas = _medidas(nueva, canasta, tolerancia, cache)
 
-    columnas = LLAVE_OFERTA + ["Edicion", "Precio_Total_CLP", "URL_Oferta", "Titulo"]
+    columnas = LLAVE_OFERTA + ["Edicion", "Precio_CLP", "Precio_Total_CLP", "URL_Oferta", "Titulo"]
     izquierda = ofertas_viejas[columnas] if not ofertas_viejas.empty else pd.DataFrame(columns=columnas)
     derecha = ofertas_nuevas[columnas] if not ofertas_nuevas.empty else pd.DataFrame(columns=columnas)
     unidas = izquierda.merge(derecha, on=LLAVE_OFERTA, how="outer", suffixes=("_antes", "_ahora"))
@@ -410,6 +412,8 @@ def comparar(
             "titulo": valor_json(f["Titulo_ahora"]) or valor_json(f["Titulo_antes"]),
             "url": valor_json(f["URL_Oferta_ahora"]) or valor_json(f["URL_Oferta_antes"]),
             "precio_antes": precio_antes, "precio_ahora": precio_ahora, "variacion": variacion, "cambio": cambio,
+            # Lo publicado por la tienda: lo que se muestra grande. La variación es del costo real.
+            "publicado_antes": valor_json(f["Precio_CLP_antes"]), "publicado_ahora": valor_json(f["Precio_CLP_ahora"]),
         })
     orden = {"baja": 0, "nueva": 1, "alza": 2, "ya_no_esta": 3, "igual": 4}
     filas.sort(key=lambda f: (orden[f["cambio"]], f["precio_ahora"] or f["precio_antes"] or 0))

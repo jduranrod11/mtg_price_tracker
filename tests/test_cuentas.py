@@ -707,6 +707,9 @@ def test_un_mazo_publico_lo_abre_cualquiera_sin_poder_cambiarlo(app, base) -> No
     assert visto["propio"] is False and visto["publico"] is True and visto["fuente_url"] is None
     assert {e["carta_nombre"]: e["la_tiene"] for e in visto["entradas"]}["Sol Ring"] is False
     assert visto["faltan"] == 2
+    # Sin pesos ni dónde comprarlo (2026-12-08): se comparte para mostrarlo, no para cotizarlo.
+    assert visto["costo"] is None
+    assert all(e["precio_clp"] is None and e["tienda"] is None for e in visto["entradas"])
     # Sin poder cambiarlo.
     assert adriano.patch(f"/api/mazos/{id_mari}", json={"activo": False}).status_code == 403
     assert adriano.delete(f"/api/mazos/{id_mari}").status_code == 403
@@ -714,6 +717,7 @@ def test_un_mazo_publico_lo_abre_cualquiera_sin_poder_cambiarlo(app, base) -> No
     # Su dueña lo sigue viendo como suyo, con su colección y su fuente; y no le sale en «Públicos».
     propio = mari.get(f"/api/mazos/{id_mari}").json()
     assert propio["propio"] is True and propio["faltan"] == 1 and propio["fuente_url"]
+    assert propio["costo"] is not None
     assert mari.get("/api/mazos/publicos").json()["mazos"] == []
     # Deja de compartirlo: se cierra al instante.
     mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": False})
@@ -752,3 +756,187 @@ def test_el_analisis_de_un_mazo_ajeno_no_usa_la_fuente_del_dueno(app, base, cata
     assert consultas == []
     assert fuentes["moxfield"]["url"] is None
     assert "enlace" not in fuentes["commander_salt"]
+
+
+def test_copiar_un_mazo_compartido_a_los_propios(app, base) -> None:  # noqa: F811
+    """2026-12-08: quien mira un mazo compartido se lleva una copia para armar su versión: a su
+    nombre, privada, sin la fuente del original y medida con su colección."""
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    adriano = _entrar(app, "adriano")
+    assert adriano.post(f"/api/mazos/{id_mari}/copiar").status_code == 403   # privado: ni copiarlo
+    with Sesion() as sesion:
+        sesion.get(Mazo, id_mari).fuente_url = "https://moxfield.com/decks/privado-de-mari"
+        sesion.commit()
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True})
+    copia = adriano.post(f"/api/mazos/{id_mari}/copiar").json()
+    assert copia["nombre"] == "Mazo de Mari (de Mari)"
+    vista = adriano.get(f"/api/mazos/{copia['id']}").json()
+    original = mari.get(f"/api/mazos/{id_mari}").json()
+    assert vista["propio"] is True and vista["dueno"] == "Adriano" and vista["publico"] is False
+    assert vista["fuente_url"] is None and vista["costo"] is not None
+    assert sorted((e["seccion"], e["carta_nombre"], e["cantidad"]) for e in vista["entradas"]) == sorted(
+        (e["seccion"], e["carta_nombre"], e["cantidad"]) for e in original["entradas"])
+    # Otra vez: otro nombre, no se mezcla con la primera copia.
+    assert adriano.post(f"/api/mazos/{id_mari}/copiar").json()["nombre"] == "Mazo de Mari (de Mari) 2"
+    # El original no cambió de dueño ni de cartas.
+    assert mari.get(f"/api/mazos/{id_mari}").json()["entradas"] == original["entradas"]
+
+
+def test_yo_la_tengo_solo_si_el_dueno_lo_pide(app, base, monkeypatch) -> None:  # noqa: F811
+    """2026-12-08: quien mira un mazo compartido ve cuáles de las cartas que le faltan al dueño tiene
+    él, para ofrecérselas; solo si el dueño lo pidió, y solo esas (no todo lo que le falta)."""
+    from src.db import catalogo as db_catalogo
+    from src.db.wishlist import marcar_en_coleccion
+
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    adriano = _entrar(app, "adriano")
+    with Sesion() as sesion:
+        marcar_en_coleccion(sesion, "Adriano", "Sol Ring", True)
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True})
+    visto = adriano.get(f"/api/mazos/{id_mari}").json()
+    assert visto["puedes_ofrecer"] == [] and visto["pide_ofertas"] is False
+    assert adriano.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "tengo", "pon": "Sol Ring"}).status_code == 403
+
+    assert mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True, "pide_ofertas": True}).json()["pide_ofertas"]
+    assert adriano.get(f"/api/mazos/{id_mari}").json()["puedes_ofrecer"] == ["Sol Ring"]   # Defile no: no la tiene
+    oferta = adriano.post(f"/api/mazos/{id_mari}/propuestas",
+                          json={"tipo": "tengo", "pon": "Sol Ring", "nota": "te la presto"})
+    assert oferta.status_code == 200 and oferta.json()["estado"] == "pendiente"
+    assert adriano.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "tengo", "pon": "Sol Ring"}).status_code == 422
+    assert adriano.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "tengo", "pon": "Defile"}).status_code == 422
+    # Mari la ve en su mazo y en la tarjeta; Adriano no puede responder por ella.
+    assert [(p["autor"], p["pon"], p["nota"]) for p in mari.get(f"/api/mazos/{id_mari}").json()["propuestas"]] == [
+        ("Adriano", "Sol Ring", "te la presto")]
+    assert mari.get("/api/mazos").json()["mazos"][0]["propuestas_pendientes"] == 1
+    pid = oferta.json()["id"]
+    assert adriano.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).status_code == 403
+    assert mari.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).json()["estado"] == "aceptada"
+    assert adriano.get(f"/api/mazos/{id_mari}").json()["propuestas"][0]["estado"] == "aceptada"
+    # Dejar de compartirlo apaga también el «yo la tengo».
+    assert mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": False}).json()["pide_ofertas"] is False
+
+
+def test_sugerir_un_cambio_y_aceptarlo_lo_aplica(app, base, tmp_path, monkeypatch) -> None:  # noqa: F811
+    """2026-12-08: el amigo propone «saca esta, pon esta»; se valida que la carta exista, sea legal
+    y calce con la identidad; el dueño la acepta y el mazo cambia (y lo que se busca para él)."""
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session as SesionCatalogo
+
+    from src.db import catalogo as db_catalogo
+    from src.db.modelos_catalogo import CartaOracle
+    from src.db.models import MazoCarta, MazoEntrada, Wishlist
+
+    motor = create_engine(f"sqlite:///{(tmp_path / 'catalogo.db').as_posix()}")
+    db_catalogo.asegurar_esquema(motor)
+    with SesionCatalogo(motor) as s:
+        for oid, nombre, identidad, legal in [("t", "Tergrid, God of Fright // Tergrid's Lantern", "B", "legal"),
+                                              ("d", "Dark Ritual", "B", "legal"), ("b", "Lightning Bolt", "R", "legal"),
+                                              ("l", "Black Lotus", "", "banned"), ("s", "Sol Ring", "", "legal")]:
+            s.add(CartaOracle(oracle_id=oid, nombre=nombre, layout="modal_dfc" if oid == "t" else "normal",
+                              identidad_color=identidad, legal_commander=legal))
+        s.commit()
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: SesionCatalogo(motor))
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    with Sesion() as sesion:
+        sesion.add(MazoEntrada(mazo_id=id_mari, seccion="comandante", carta_nombre="Tergrid, God of Fright", cantidad=1))
+        sesion.commit()
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True})
+    adriano = _entrar(app, "adriano")
+
+    def proponer(**cuerpo) -> object:
+        return adriano.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "cambio", **cuerpo})
+    assert proponer(saca="Defile", pon="Lightning Bolt").status_code == 422   # rojo en un mazo negro
+    assert proponer(pon="Black Lotus").status_code == 422                     # prohibida
+    assert proponer(pon="Nonexistent Card").status_code == 422
+    assert proponer(pon="Sol Ring").status_code == 422                        # ya está
+    assert proponer(saca="Tergrid, God of Fright").status_code == 422         # el comandante no
+    cambio = proponer(saca="Defile", pon="dark ritual", nota="más rápido")
+    assert cambio.status_code == 200 and (cambio.json()["saca"], cambio.json()["pon"]) == ("Defile", "Dark Ritual")
+
+    pid = cambio.json()["id"]
+    assert mari.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).status_code == 200
+    with Sesion() as sesion:
+        entradas = {e.carta_nombre: e.seccion for e in sesion.scalars(select(MazoEntrada).where(MazoEntrada.mazo_id == id_mari))}
+        assert "Defile" not in entradas and entradas["Dark Ritual"] == "mainboard"
+        miembros = {m.carta_nombre: m.en_mazo for m in sesion.scalars(select(MazoCarta).where(MazoCarta.mazo_id == id_mari))}
+        assert miembros["Dark Ritual"] is True and miembros["Defile"] is False
+        assert sesion.scalar(select(Wishlist).where(Wishlist.carta_nombre == "Dark Ritual")) is not None
+    # Ya respondida: no se responde dos veces (ni se aplica dos veces: el UPDATE condicional de `tomar`).
+    assert mari.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).status_code == 422
+    with Sesion() as sesion:
+        assert sum(e.cantidad for e in sesion.scalars(select(MazoEntrada).where(
+            MazoEntrada.mazo_id == id_mari, MazoEntrada.carta_nombre == "Dark Ritual"))) == 1
+
+    # Revisión (2026-12-08): solo se saca del principal, y la que estaba en el maybeboard se mueve.
+    with Sesion() as sesion:
+        sesion.add(MazoEntrada(mazo_id=id_mari, seccion="considerando", carta_nombre="Black Lotus", cantidad=1))
+        ritual = sesion.scalars(select(MazoEntrada).where(
+            MazoEntrada.mazo_id == id_mari, MazoEntrada.carta_nombre == "Dark Ritual")).one()
+        ritual.seccion = "considerando"
+        sesion.commit()
+    assert proponer(saca="Black Lotus").status_code == 422          # solo en el maybeboard: no se juega
+    movida = proponer(pon="Dark Ritual", nota="del maybeboard al mazo")
+    assert movida.status_code == 200
+    assert mari.put(f"/api/mazos/{id_mari}/propuestas/{movida.json()['id']}", json={"estado": "aceptada"}).status_code == 200
+    with Sesion() as sesion:
+        secciones = [e.seccion for e in sesion.scalars(select(MazoEntrada).where(
+            MazoEntrada.mazo_id == id_mari, MazoEntrada.carta_nombre == "Dark Ritual"))]
+    assert secciones == ["mainboard"]
+
+    # Un tercer amigo no ve lo que le propuso otro; en un mazo privado no se propone nada.
+    with Sesion() as sesion:
+        sesion.add(Persona(nombre="Extraño", correo="extrano@ejemplo.cl"))
+        sesion.commit()
+    tercero = _entrar(app, "extrano")
+    assert tercero.get(f"/api/mazos/{id_mari}").json()["propuestas"] == []
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": False})
+    assert tercero.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "cambio", "pon": "Dark Ritual"}).status_code == 403
+
+
+def test_la_vista_previa_del_enlace_solo_dice_nombre_e_imagen_de_un_mazo_publico(
+        base, entorno, tmp_path, monkeypatch) -> None:  # noqa: F811
+    """2026-12-08: WhatsApp y Telegram piden el enlace sin sesión. De un mazo público ven el nombre
+    y la imagen del comandante (el CDN de Scryfall, que se abre sin login); de uno privado o que no
+    existe, el index de siempre, sin nada que delate que existe."""
+    from fastapi.testclient import TestClient
+
+    from src.api import crear_app
+    from src.db import catalogo as db_catalogo
+    from src.db.models import MazoEntrada
+
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+    engine, Sesion, _ = base
+    _sembrar(Sesion)
+    with Sesion() as sesion:
+        sesion.add(Persona(nombre="Mari", correo="mari@ejemplo.cl"))
+        mazo = Mazo(nombre="Tergrid <de Mari>", dueno="Mari", publico=False)
+        sesion.add(mazo)
+        sesion.flush()
+        sesion.add(MazoEntrada(mazo_id=mazo.id, seccion="comandante", carta_nombre="Tergrid, God of Fright", cantidad=1,
+                               scryfall_id="4a2e9ba1-c254-41e3-9845-4e81f9fec38d"))
+        sesion.commit()
+        mazo_id = mazo.id
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html><head><title>MTG Price Tracker</title></head><body></body></html>",
+                                     encoding="utf-8")
+    anonimo = TestClient(crear_app(engine=engine, sesiones=Sesion, vigilar=False, web_dist=dist, auth=CONFIG))
+
+    privado = anonimo.get(f"/mazos/{mazo_id}").text
+    assert "og:" not in privado and "Tergrid" not in privado
+    assert "og:" not in anonimo.get("/mazos/9999").text
+    with Sesion() as sesion:
+        sesion.get(Mazo, mazo_id).publico = True
+        sesion.commit()
+    publico = anonimo.get(f"/mazos/{mazo_id}").text
+    assert 'property="og:title" content="Tergrid &lt;de Mari&gt;"' in publico           # escapado
+    assert "God of Fright" not in publico      # solo el nombre del mazo y la imagen
+    assert "og:" not in anonimo.get("/mazos/99999999999999999999").text   # sin desbordar (antes, un 500)
+    assert ("https://cards.scryfall.io/art_crop/front/4/a/4a2e9ba1-c254-41e3-9845-4e81f9fec38d.jpg" in publico)
+    assert "MTG Price Tracker" not in publico and "Mari" not in publico.replace("de Mari", "")   # ni el dueño
+    # La API sigue cerrada sin sesión.
+    assert anonimo.get(f"/api/mazos/{mazo_id}").status_code == 401

@@ -259,6 +259,10 @@ def test_comparar_dos_busquedas_de_la_misma_carta(cliente, monkeypatch):
     assert catlotus["cambio"] == "baja" and catlotus["precio_antes"] == pytest.approx(35850)
     assert catlotus["variacion"] == pytest.approx(30000 / 35850 - 1)
     assert cambios[("catlotus.cl", "Foil")]["cambio"] == "nueva"
+    # 2026-12-08: también lo publicado por la tienda, que la app muestra grande (el costo real abajo).
+    assert catlotus["publicado_antes"] is not None and catlotus["publicado_ahora"] is not None
+    assert catlotus["publicado_ahora"] <= catlotus["precio_ahora"]
+    assert comparacion["ahora"]["mejor"]["precio"] is not None
     # La baja va primero: es la que hay que mirar.
     assert comparacion["ofertas"][0]["cambio"] == "baja"
 

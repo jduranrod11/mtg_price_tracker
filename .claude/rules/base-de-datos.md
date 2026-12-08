@@ -94,8 +94,8 @@ paths:
   (`currency_minor_unit` en WooCommerce; Shopify `.js` siempre devuelve centésimas).
   No adivinar la escala a partir del valor.
 
-* **Nunca `batch_alter_table` sobre una tabla con hijos en cascada** (`dim_mazo`: `dim_mazo_carta`
-  y `dim_mazo_entrada` con ON DELETE CASCADE, y `PRAGMA foreign_keys=ON` también corre en Alembic).
+* **Nunca `batch_alter_table` sobre una tabla con hijos en cascada** (`dim_mazo`: `dim_mazo_carta`,
+  `dim_mazo_entrada` y `dim_propuesta_mazo` con ON DELETE CASCADE, y `PRAGMA foreign_keys=ON` también corre en Alembic).
   El modo batch reconstruye la tabla (copia, DROP, RENAME) y el DROP borra los hijos. Medido el
   2026-12-08 con la primera versión de `a4c9e1f7b352` sobre una copia de producción: los 14 mazos
   quedaron sin sus 1281 cartas. Para agregar o quitar una columna simple, `op.add_column` /

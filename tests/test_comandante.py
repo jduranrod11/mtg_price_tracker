@@ -189,3 +189,44 @@ def test_una_carta_fuera_del_catalogo_no_se_acepta_nunca(base, entorno, catalogo
         r = cliente.post(f"/api/mazos/{_id(cliente)}/comandante",
                          json={"comandantes": ["Ekthy Contaminatr"], "guardar": True, "aceptar_avisos": True})
     assert r.status_code == 422
+
+
+def test_una_lista_pegada_con_commander_manda_sobre_la_eleccion(base, entorno, catalogo) -> None:  # noqa: F811
+    """2026-12-08 (deuda de `coleccion-mazos.md`): la elección quedaba pegada. Una lista pegada que
+    declara su comandante lo está eligiendo: manda ella y la elección se olvida."""
+    _mazo_sin_comandante(base)
+    _, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        mazo_id = _id(cliente)
+        cliente.post(f"/api/mazos/{mazo_id}/comandante", json={"comandantes": ["Ekthi, Contaminator Priest"],
+                                                               "guardar": True, "aceptar_avisos": True})
+        assert cliente.get(f"/api/mazos/{mazo_id}").json()["comandante_elegido"] is True
+        with Sesion() as sesion:
+            importar_a_wishlist(sesion, parsear_texto("Commander\n1 Damn\nDeck\n1 Ekthi, Contaminator Priest\n1 Sol Ring"),
+                                nombre_mazo="Mazo pegado", dueno="Pepe")
+        detalle = cliente.get(f"/api/mazos/{mazo_id}").json()
+    assert detalle["comandantes"] == ["Damn"] and detalle["comandante_elegido"] is False
+
+
+def test_volver_al_comandante_de_la_fuente(base, entorno, catalogo, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    from src.api.rutas import mazos as ruta_mazos
+    from src.db.models import Mazo
+
+    fuente = parsear_texto("Commander\n1 Ekthi, Contaminator Priest\nDeck\n1 Idyllic Tutor\n1 Damn\n1 Sol Ring\n96 Plains")
+    fuente.url = "https://moxfield.com/decks/de-prueba"
+    monkeypatch.setattr(ruta_mazos, "descargar_mazo", lambda url: fuente)
+    _mazo_sin_comandante(base)
+    _, Sesion, _ = base
+    with _cliente(base, entorno) as cliente:
+        mazo_id = _id(cliente)
+        assert cliente.post(f"/api/mazos/{mazo_id}/comandante/fuente").status_code == 422   # sin fuente
+        with Sesion() as sesion:
+            sesion.get(Mazo, mazo_id).fuente_url = fuente.url
+            sesion.commit()
+        cliente.post(f"/api/mazos/{mazo_id}/comandante", json={"comandantes": ["Sol Ring"], "guardar": True,
+                                                               "aceptar_avisos": True})
+        cliente.post(f"/api/mazos/{mazo_id}/reimportar")     # Moxfield trae el suyo, pero manda la elección
+        assert cliente.get(f"/api/mazos/{mazo_id}").json()["comandantes"] == ["Sol Ring"]
+        assert cliente.post(f"/api/mazos/{mazo_id}/comandante/fuente").status_code == 200
+        detalle = cliente.get(f"/api/mazos/{mazo_id}").json()
+    assert detalle["comandantes"] == ["Ekthi, Contaminator Priest"] and detalle["comandante_elegido"] is False

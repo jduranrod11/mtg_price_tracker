@@ -5,15 +5,15 @@
 // Marcar un mazo como armado pasa sus cartas a la colección del dueño, en dos pasos.
 
 import {
-  ArrowLeft, Check, Copy, Crown, Download, ExternalLink, Globe, Hammer, Layers, Lock, Pause, Pencil, Play, RefreshCw, Search, Shield,
-  Trash2, X,
+  ArrowLeft, Check, Copy, CopyPlus, Crown, Download, ExternalLink, Globe, Hammer, Layers, Lock, Pause, Pencil, Play, RefreshCw, Search,
+  Shield, Trash2, X,
 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
 import {
-  useAnalisisMazo, useArmarMazo, useBorrarMazo, useCompartirMazo, useCorregirEntrada, useImpresiones, useMarcarLaTengo, useMazo,
+  useAnalisisMazo, useArmarMazo, useBorrarMazo, useCompartirMazo, useCopiarMazo, useVolverAlComandanteDeLaFuente, useCorregirEntrada, useImpresiones, useMarcarLaTengo, useMazo,
   useMazos, useMazosPublicos, usePausarMazo, useReimportarMazo, usePersonas,
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
@@ -24,6 +24,7 @@ import { Deckbox } from '../componentes/Deckbox'
 import { DondeComprarlo } from '../componentes/DondeComprarlo'
 import { ManoDePrueba } from '../componentes/ManoDePrueba'
 import { MejorarMazo } from '../componentes/MejorarMazo'
+import { AyudarAlDueno, PropuestasParaElDueno } from '../componentes/PropuestasMazo'
 import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../api/tipos'
 import { Identidad } from '../componentes/Mana'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
@@ -80,9 +81,26 @@ function AccionesDelMazo({ mazo }: { mazo: ResumenMazo }) {
   )
 }
 
+/** Llevarse una copia de un mazo compartido para armar la propia versión (2026-12-08): queda
+ *  privada, a tu nombre, y se abre de una vez. */
+function CopiarAMisMazos({ mazo }: { mazo: ResumenMazo }) {
+  const copiar = useCopiarMazo(mazo.id)
+  const navegar = useNavigate()
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Boton tamano="sm" icono={<CopyPlus className="size-4" />} cargando={copiar.isPending}
+             title="Una copia privada a tu nombre, medida con tu colección, para armar tu versión"
+             onClick={() => copiar.mutate(undefined, { onSuccess: (nuevo) => navegar(`/mazos/${nuevo.id}`) })}>
+        Copiar a mis mazos
+      </Boton>
+      {copiar.error && <span className="text-sm text-malo">{copiar.error.message}</span>}
+    </div>
+  )
+}
+
 /** Compartir el mazo (Fase 4): público lo abre cualquiera que entró a la app, sin poder cambiarlo.
  *  Compartirlo copia el enlace de una vez, que es para lo que se comparte. */
-function Compartir({ mazo }: { mazo: ResumenMazo }) {
+function Compartir({ mazo }: { mazo: DetalleMazo }) {
   const compartir = useCompartirMazo(mazo.id)
   const [copiado, setCopiado] = useState<'si' | 'no' | null>(null)
   const copiar = async () => {
@@ -99,7 +117,7 @@ function Compartir({ mazo }: { mazo: ResumenMazo }) {
     return (
       <Boton tamano="sm" variante="fantasma" icono={<Globe className="size-4" />} cargando={compartir.isPending}
              title="Lo abre, sin poder cambiarlo, cualquiera que entró a la app"
-             onClick={() => compartir.mutate(true, { onSuccess: () => void copiar() })}>
+             onClick={() => compartir.mutate({ publico: true }, { onSuccess: () => void copiar() })}>
         Compartir
       </Boton>
     )
@@ -111,9 +129,16 @@ function Compartir({ mazo }: { mazo: ResumenMazo }) {
       </Boton>
       {copiado === 'no' && <span className="text-sm text-suave">No se pudo copiar: toca «Copiar enlace» o comparte la dirección de esta página.</span>}
       <Boton tamano="sm" variante="fantasma" icono={<Lock className="size-4" />} cargando={compartir.isPending}
-             onClick={() => compartir.mutate(false)}>
+             onClick={() => compartir.mutate({ publico: false })}>
         Dejar de compartir
       </Boton>
+      {/* «Yo la tengo» (2026-12-08): lo decide el dueño, porque muestra qué le falta. */}
+      <label className="flex items-center gap-2 text-sm text-suave"
+             title="Quien abra el mazo ve cuáles de las cartas que te faltan tiene, y te las puede ofrecer">
+        <input type="checkbox" checked={mazo.pide_ofertas} disabled={compartir.isPending}
+               onChange={(e) => compartir.mutate({ publico: true, pide_ofertas: e.target.checked })} />
+        Que me ofrezcan lo que me falta
+      </label>
       {compartir.error && <span className="text-sm text-malo">{compartir.error.message}</span>}
     </>
   )
@@ -169,6 +194,23 @@ function Cifras({ items }: { items: { etiqueta: ReactNode; valor: string; detall
   )
 }
 
+/** Volver al comandante de la fuente (2026-12-08): solo si se eligió otro a mano y hay de dónde
+ *  traerlo. Una lista pegada vuelve pegándola con «Commander», que manda sobre la elección. */
+function VolverAlComandante({ mazo }: { mazo: ResumenMazo }) {
+  const volver = useVolverAlComandanteDeLaFuente(mazo.id)
+  if (!mazo.comandante_elegido || !mazo.fuente_url) return null
+  return (
+    <>
+      <Boton tamano="sm" variante="fantasma" icono={<RefreshCw className="size-4" />} cargando={volver.isPending}
+             title="Olvida el comandante elegido a mano y trae la lista de la fuente con su comandante"
+             onClick={() => volver.mutate()}>
+        Volver al de la fuente
+      </Boton>
+      {volver.error && <span className="text-sm text-malo">{volver.error.message}</span>}
+    </>
+  )
+}
+
 function Reimportar({ mazo }: { mazo: ResumenMazo }) {
   const reimportar = useReimportarMazo(mazo.id)
   // A un amigo el servidor le deja solo lo de su mazo (`recortar_importacion`, `cuentas.md`).
@@ -220,6 +262,11 @@ function TarjetaMazo({ m, ajeno = false, paraTi = ajeno }: { m: ResumenMazo; aje
             {!m.sin_lista && <Identidad colores={m.identidad} />}
             {ajeno ? null : <EstadoMazo mazo={m} />}
             {!ajeno && m.publico && <Insignia tono="info">público</Insignia>}
+            {!ajeno && (m.propuestas_pendientes ?? 0) > 0 && (
+              <Insignia tono="acento" title="Lo que te propusieron tus amigos y espera tu respuesta">
+                {m.propuestas_pendientes} {m.propuestas_pendientes === 1 ? 'propuesta' : 'propuestas'}
+              </Insignia>
+            )}
           </div>
           {!m.sin_lista && (
             <p className="text-sm text-suave">
@@ -486,14 +533,14 @@ function FilaEntrada({ mazoId, e, propio }: { mazoId: number; e: EntradaMazo; pr
       </td>
       <td className="px-3 py-1.5">{ACABADOS[e.acabado] ?? e.acabado}</td>
       <td className="px-3 py-1.5"><LaTiene mazoId={mazoId} e={e} propio={propio} /></td>
-      <td className="cifra px-3 py-1.5 text-right">
+      {propio && <td className="cifra px-3 py-1.5 text-right">
         {e.precio_clp !== null ? clp(e.precio_clp) : ''}
         {e.origen_precio === 'card_kingdom' && (
           <Insignia tono="medio" className="ml-1" title="Sin oferta en Chile todavía: Card Kingdom × tasa, como referencia">CK</Insignia>
         )}
         {e.origen_precio === 'local' && e.tienda && <span className="ml-1 text-xs text-tenue">{e.tienda}</span>}
         {e.origen_precio === 'sin_precio' && <span className="text-xs text-tenue">sin precio</span>}
-      </td>
+      </td>}
     </tr>
   )
 }
@@ -510,12 +557,12 @@ function ListaDelMazo({ mazoId, entradas, propio }: { mazoId: number; entradas: 
         <thead className="bg-superficie-2 text-left text-xs text-tenue">
           <tr>
             <th className="px-3 py-2 text-right">Cant.</th><th className="px-3 py-2">Carta</th><th className="px-3 py-2">Edición</th>
-            <th className="px-3 py-2">Acabado</th><th className="px-3 py-2">{propio ? '¿La tiene?' : '¿La tienes?'}</th><th className="px-3 py-2 text-right">Para completar</th>
+            <th className="px-3 py-2">Acabado</th><th className="px-3 py-2">{propio ? '¿La tiene?' : '¿La tienes?'}</th>{propio && <th className="px-3 py-2 text-right">Para completar</th>}
           </tr>
         </thead>
         {grupos.map(([seccion, filas]) => (
           <tbody key={seccion}>
-            <tr><td colSpan={6} className="bg-superficie px-3 py-1.5 text-xs font-medium text-suave">
+            <tr><td colSpan={propio ? 6 : 5} className="bg-superficie px-3 py-1.5 text-xs font-medium text-suave">
               {SECCIONES[seccion]} · {entero(filas.reduce((s, e) => s + e.cantidad, 0))}
             </td></tr>
             {filas.map((e) => <FilaEntrada key={e.id} mazoId={mazoId} e={e} propio={propio} />)}
@@ -595,9 +642,9 @@ export function Mazo() {
               </div>
             </div>
             {!propio && (
-              <Aviso tono="info" titulo={`El mazo de ${mazo.dueno}`}>
-                Lo compartió para que lo veas. Lo que te falta y lo que cuesta completarlo se calculan con tu colección
-                y tu forma de recibir de cada tienda.
+              <Aviso tono="info" titulo={`El mazo de ${mazo.dueno}`}
+                     accion={!mazo.sin_lista ? <CopiarAMisMazos mazo={mazo} /> : undefined}>
+                Lo compartió para que lo veas. Lo que te falta se calcula con tu colección.
               </Aviso>
             )}
             {mazo.sin_lista ? (
@@ -606,11 +653,12 @@ export function Mazo() {
               </Aviso>
             ) : (
               <Cifras items={[
-                // Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso.
-                { etiqueta: <Concepto termino="costo_completar">Para completarlo</Concepto>, valor: mazo.tasa ? clp(costo.total_clp) : '—',
+                // Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso. Un mazo
+                // ajeno no se cotiza (2026-12-08): se comparte para mostrarlo.
+                ...(costo ? [{ etiqueta: <Concepto termino="costo_completar">Para completarlo</Concepto>, valor: mazo.tasa ? clp(costo.total_clp) : '—',
                   detalle: !mazo.tasa ? 'sin tasa de cambio registrada'
                     : costo.referencia_clp ? `${clp(costo.local_clp)} en tiendas · ${clp(costo.referencia_clp)} referencia CK`
-                    : 'precios de tiendas chilenas' },
+                    : 'precios de tiendas chilenas' }] : []),
                 { etiqueta: propio ? 'Le faltan' : 'Te faltan', valor: entero(mazo.faltan), detalle: `de ${entero(mazo.distintas)} cartas (sin básicas)` },
                 { etiqueta: 'Cartas', valor: entero(mazo.cartas), detalle: 'comandante y mazo principal' },
               ]} />
@@ -642,12 +690,15 @@ export function Mazo() {
                   Cambiar comandante
                 </Boton>
               )}
+              <VolverAlComandante mazo={mazo} />
               {!mazo.sin_lista && <Compartir mazo={mazo} />}
               <AccionesDelMazo mazo={mazo} />
             </div>}
             {propio && cambiandoComandante && <CambiarComandante mazo={mazo} alCerrar={() => setCambiandoComandante(false)} />}
+            {propio && <PropuestasParaElDueno mazo={mazo} />}
             {propio && <Armado mazo={mazo} />}
-            {mazo.tasa != null && mazo.tasa > 0 && !mazo.sin_lista && <DondeComprarlo costo={costo} entradas={mazo.entradas} />}
+            {costo && mazo.tasa != null && mazo.tasa > 0 && !mazo.sin_lista && <DondeComprarlo costo={costo} entradas={mazo.entradas} />}
+            {!propio && !mazo.sin_lista && <AyudarAlDueno mazo={mazo} />}
           </div>
 
           {mazo.sin_lista ? (

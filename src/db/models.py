@@ -291,6 +291,9 @@ class Mazo(Base):
     # Fase 4 (2026-12-08): el dueño lo comparte. Cualquiera que entró a la app lo abre (solo
     # lectura) por su enlace o en «Públicos»; nunca se ve sin cuenta. Privado por defecto.
     publico = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    # «Yo la tengo» (2026-12-08): el dueño deja que quien mira el mazo compartido vea cuáles de las
+    # cartas que le faltan tiene él, para ofrecérselas. Lo activa al compartir; apagado por defecto.
+    pide_ofertas = Column(Boolean, nullable=False, default=False, server_default=text("0"))
     # El comandante elegido a mano (2026-12-07, `src/mazos.py`: `cambiar_comandantes`): una lista
     # JSON de nombres. Volver a importar desde la fuente la respeta; None es "el de la fuente".
     comandantes_elegidos = Column(Text, nullable=True)
@@ -969,3 +972,22 @@ class CartaListaVenta(Base):
     __table_args__ = (
         Index('ix_fact_carta_lista_venta_lista', 'lista_id'),
     )
+
+
+class PropuestaMazo(Base):
+    """Lo que un amigo le propone al dueño de un mazo compartido (2026-12-08): «yo la tengo» (una
+    carta que le falta y él tiene, para prestarla, cambiarla o venderla) o un cambio («saca esta,
+    pon esta»). El dueño la acepta (un cambio aceptado se aplica al mazo) o la descarta; no se
+    borra, para que el amigo vea qué pasó con lo que propuso. Se va con el mazo (CASCADE)."""
+    __tablename__ = 'dim_propuesta_mazo'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    mazo_id = Column(Integer, ForeignKey('dim_mazo.id', ondelete='CASCADE'), nullable=False, index=True)
+    autor = Column(String, nullable=False)                # `dim_persona.nombre`, como `dueno`
+    tipo = Column(String(10), nullable=False)             # tengo | cambio
+    pon = Column(String, nullable=True)                   # la carta que ofrece, o la que propone agregar
+    saca = Column(String, nullable=True)                  # la que propone sacar (solo en un cambio)
+    nota = Column(String, nullable=True)
+    estado = Column(String(12), nullable=False, default="pendiente", server_default=text("'pendiente'"))
+    creada_utc = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    resuelta_utc = Column(DateTime(timezone=True), nullable=True)

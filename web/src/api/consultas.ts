@@ -10,38 +10,39 @@ import type {
   AlcanceWhatsapp,
   AnalisisMazo,
   AvanceCorrida,
-  ResultadoComandante,
   AvanceSondeo,
   Busqueda,
   Carrito,
   Coleccion,
   Comparacion,
+  Compra,
   DetalleMazo,
   DetalleSondeo,
   EntradaHistorial,
   Estado,
   Evolucion,
   ImpresionCatalogo,
+  ImpresionesOferta,
   MazoArmadoNuevo,
   MejoraMazo,
   OfertasCarta,
   Optimizacion,
   ParametrosCarrito,
+  Persona,
+  PropuestaMazo,
   PuntoSerie,
   Renovacion,
   ResultadoArmado,
+  ResultadoComandante,
   ResultadoImportacion,
   ResultadoReimportacion,
   ResumenCarta,
+  ResumenCompras,
   ResumenMazo,
   Salud,
   SetsSondeados,
   Tienda,
   Whatsapp,
-  Compra,
-  ImpresionesOferta,
-  Persona,
-  ResumenCompras,
 } from './tipos'
 
 export const claves = {
@@ -467,7 +468,37 @@ export function useMazosPublicos(activo: boolean) {
 export function useCompartirMazo(id: number) {
   const invalidar = useInvalidarMazos()
   return useMutation({
-    mutationFn: (publico: boolean) => api.enviar<{ publico: boolean }>('PUT', `/api/mazos/${id}/publico`, { publico }),
+    mutationFn: (pedido: { publico: boolean; pide_ofertas?: boolean }) =>
+      api.enviar<{ publico: boolean; pide_ofertas: boolean }>('PUT', `/api/mazos/${id}/publico`, pedido),
+    onSuccess: invalidar,
+  })
+}
+
+/** Proponerle algo al dueño de un mazo compartido: «yo la tengo» o un cambio (2026-12-08). */
+export function useProponer(mazoId: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (pedido: { tipo: 'tengo' | 'cambio'; pon?: string | null; saca?: string | null; nota?: string | null }) =>
+      api.post<PropuestaMazo>(`/api/mazos/${mazoId}/propuestas`, pedido),
+    onSuccess: invalidar,
+  })
+}
+
+/** El dueño acepta (un cambio aceptado se aplica al mazo) o descarta. */
+export function useResponderPropuesta(mazoId: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: ({ id, estado }: { id: number; estado: 'aceptada' | 'descartada' }) =>
+      api.enviar<PropuestaMazo>('PUT', `/api/mazos/${mazoId}/propuestas/${id}`, { estado }),
+    onSuccess: invalidar,
+  })
+}
+
+/** Copiar un mazo compartido a los propios (2026-12-08): devuelve el nuevo, para abrirlo. */
+export function useCopiarMazo(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: () => api.enviar<{ id: number; nombre: string }>('POST', `/api/mazos/${id}/copiar`, {}),
     onSuccess: invalidar,
   })
 }
@@ -526,6 +557,15 @@ export function useCambiarComandante(id: number) {
     mutationFn: (pedido: { comandantes: string[]; quitar_anteriores: boolean; guardar: boolean; aceptar_avisos?: boolean }) =>
       api.post<ResultadoComandante>(`/api/mazos/${id}/comandante`, pedido),
     onSuccess: (r) => { if (r.guardado) invalidar() },
+  })
+}
+
+/** Olvidar el comandante elegido a mano y traer de nuevo el de la fuente (2026-12-08). */
+export function useVolverAlComandanteDeLaFuente(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: () => api.post<ResultadoReimportacion>(`/api/mazos/${id}/comandante/fuente`),
+    onSuccess: invalidar,
   })
 }
 

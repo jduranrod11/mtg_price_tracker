@@ -147,8 +147,8 @@ def test_sin_idioma_la_inglesa_y_con_uno_que_no_hay_sigue_a_la_api(monkeypatch) 
                    _Impresion("cccccccc-0000-4000-8000-000000000003", "all", "28a", "en")]
     monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: _Sesion())
     monkeypatch.setattr(db_catalogo, "impresiones_de", lambda s, nombre: impresiones)
-    assert imagenes._id_del_catalogo("Force of Will", None, None, None, None).startswith("bbbbbbbb")
-    assert imagenes._id_del_catalogo("Force of Will", "SOA", None, "149", "ja").startswith("aaaaaaaa")   # mayúsculas
-    assert imagenes._id_del_catalogo("Force of Will", "soa", None, "149", "de") is None                 # a la API
+    assert imagenes.id_del_catalogo("Force of Will", None, None, None, None).startswith("bbbbbbbb")
+    assert imagenes.id_del_catalogo("Force of Will", "SOA", None, "149", "ja").startswith("aaaaaaaa")   # mayúsculas
+    assert imagenes.id_del_catalogo("Force of Will", "soa", None, "149", "de") is None                 # a la API
     # El número sin set no elige: sería otra carta con ese número en otro set.
-    assert imagenes._id_del_catalogo("Force of Will", None, None, "28a", None).startswith("bbbbbbbb")
+    assert imagenes.id_del_catalogo("Force of Will", None, None, "28a", None).startswith("bbbbbbbb")

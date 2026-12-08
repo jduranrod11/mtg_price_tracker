@@ -18,12 +18,12 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from src.api import acceso
+from src.api import acceso, vista_previa
 from src.api.cache import CacheDatos
 from src.api.rutas import (ajustes, busqueda, coleccion, compras, entregas, evolucion, imagenes, mazos, mercado,
                             operacion, sesion, sondeos, whatsapp)
@@ -119,12 +119,21 @@ def _servir_front(app: FastAPI, web_dist: Path) -> None:
     index = web_dist / "index.html"
 
     @app.get("/{ruta:path}", include_in_schema=False)
-    def front(ruta: str) -> FileResponse:
+    def front(ruta: str) -> Response:
         if ruta.startswith("api/"):
             raise HTTPException(404, "Ruta de API inexistente.")
         archivo = (web_dist / ruta).resolve()
         if ruta and archivo.is_file() and web_dist.resolve() in archivo.parents:
             return FileResponse(archivo)
+        # El enlace de un mazo compartido, con su vista previa para WhatsApp y Telegram (que lo
+        # piden sin sesión): solo el nombre y la imagen del comandante (`vista_previa.py`).
+        mazo = vista_previa.RUTA_MAZO.match(ruta)
+        if mazo:
+            with app.state.cache.sesiones() as sesion:
+                meta = vista_previa.meta_de_mazo(sesion, int(mazo.group(1)))
+            if meta:
+                return HTMLResponse(vista_previa.con_meta(index.read_text(encoding="utf-8"), meta),
+                                    headers={"Cache-Control": "no-cache"})
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 

@@ -27,7 +27,10 @@ paths:
    `PAUSA_ENTRE_PEDIDOS` (0,1 s) y quedan en `cache_imagenes.json` 30 días; una respuesta de
    respaldo por falla de red, 429 o 5xx no se guarda.
    La carta de un mazo pide su impresión exacta (`id`, `numero`, `idioma`), que va primero en
-   las búsquedas (`analisis-mazos.md`).
+   las búsquedas (`analisis-mazos.md`). **Excepción (2026-12-08):** la vista previa de un mazo
+   compartido (`src/api/vista_previa.py`) pone en el HTML la URL del CDN directa (`art_crop`,
+   armada con `id_del_catalogo` y sin red), porque WhatsApp y Telegram la piden sin sesión y
+   `/api/imagen` la exige (`cuentas.md`).
    **Desde el 2026-11-16 el catálogo local va primero** (cambio a Reglas #5 autorizado por el usuario ese día; ver
    *Deuda conocida*): si se sabe la impresión (su id, su set y número o, con ese nombre, la
    inglesa más reciente; con un idioma que el catálogo no tiene sigue a la API), la URL del CDN
@@ -308,8 +311,10 @@ Preguntas reales de los amigos («¿qué es costo real?», «el precio lo daría
 
 ## Deuda conocida
 
-* **El historial de búsquedas sigue mostrando grande el costo real**: la comparación no trae el
-  precio de la tienda (`MejorComparada`).
+* ~~El historial de búsquedas sigue mostrando grande el costo real~~ (resuelto el 2026-12-08): la
+  comparación trae `precio` y `publicado_antes`/`publicado_ahora` y los muestra grandes, con el costo
+  real abajo. La lista del historial solo guarda el total (`fact_busqueda.mejor_precio_total`, sin
+  migración por esto): se rotula «costo real».
 * **El camino del CDN no es un contrato de Scryfall** (`cards.scryfall.io/<versión>/front/<a>/<b>/<id>.jpg`):
   se dedujo de lo que devuelve su API (comprobado el 2026-11-16 con una carta normal, una de dos
   caras y la K'rrik Phyrexian) y pierde el `?<timestamp>` con que Scryfall renueva su caché. Si

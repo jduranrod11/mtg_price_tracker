@@ -70,10 +70,23 @@ def obtener_mazo(session: Session, mazo_id: int) -> Mazo:
     return mazo
 
 
-def cambiar_publico(session: Session, mazo_id: int, publico: bool) -> None:
-    """Comparte el mazo (o deja de compartirlo, Fase 4). Hace commit: no va con nada más."""
-    obtener_mazo(session, mazo_id).publico = publico
+def olvidar_comandantes_elegidos(session: Session, mazo_id: int) -> None:
+    """Vuelve al comandante de la fuente (2026-12-08). **Sin commit**: va en la misma transacción
+    que la importación que lo sigue, y si esa falla, la elección queda."""
+    obtener_mazo(session, mazo_id).comandantes_elegidos = None
+
+
+def cambiar_publico(session: Session, mazo_id: int, publico: bool, pide_ofertas: Optional[bool] = None) -> Mazo:
+    """Comparte el mazo (o deja de compartirlo, Fase 4), y si deja que le ofrezcan lo que le falta
+    («yo la tengo», 2026-12-08). Dejar de compartirlo apaga también eso. Hace commit."""
+    mazo = obtener_mazo(session, mazo_id)
+    mazo.publico = publico
+    if pide_ofertas is not None:
+        mazo.pide_ofertas = pide_ofertas
+    if not publico:
+        mazo.pide_ofertas = False
     session.commit()
+    return mazo
 
 
 def publicos(session: Session) -> List[Mazo]:
