@@ -299,11 +299,15 @@ Preguntas reales de los amigos («¿qué es costo real?», «el precio lo daría
   el teléfono), el `Segmentado` de cinco opciones (ahora con scroll propio) y grids sin
   `grid-cols-[minmax(0,1fr)]` (una tabla interna estiraba la columna). Comprar, Buscar, Mazos,
   Colección, Actualizar y Sondeos quedaron sin desborde.
+* **Las páginas del administrador también** (2026-12-08, medidas todas las rutas a 360 px):
+  el `GraficoLineas` de Evolución nacía con 600 px y fijaba el mínimo de su columna, así que el
+  observador nunca medía menos (ahora `max-w-full` en el SVG y columnas `minmax(0,1fr)`); un
+  `<select>` toma el ancho de su opción más larga (el nombre de un mazo: `max-w-full`); y en
+  Rechazos la tienda y la oferta bajan bajo la carta en el teléfono. Las tablas anchas de
+  Evolución (6 a 8 columnas) y de la wishlist se desplazan dentro de su tarjeta, a propósito.
 
 ## Deuda conocida
 
-* **Evolución y Ajustes todavía desbordan a 360 px** (la leyenda de Evolución y la lista de la
-  wishlist; medido el 2026-12-08). Son solo del administrador.
 * **El historial de búsquedas sigue mostrando grande el costo real**: la comparación no trae el
   precio de la tienda (`MejorComparada`).
 * **El camino del CDN no es un contrato de Scryfall** (`cards.scryfall.io/<versión>/front/<a>/<b>/<id>.jpg`):

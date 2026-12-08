@@ -405,7 +405,7 @@ export function Mazos({ mazos, duenos = [] }: { mazos: EstadoMazo[]; duenos?: st
         <h3 className="font-semibold">Mazos</h3>
         <span className="text-sm text-suave">{encendidos} de {mazos.length} encendidos</span>
       </div>
-      <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-1 sm:grid-cols-2">
         {mazos.map((m) => <FilaMazo key={m.id} mazo={m} duenos={duenos} />)}
       </ul>
     </section>
@@ -486,13 +486,13 @@ export function Wishlist() {
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-tenue" />
           <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Filtrar por nombre, mazo o carta que lo genera…" className={`${claseEntrada} w-full pl-9`} />
         </div>
-        <select value={mazo} onChange={(e) => setMazo(e.target.value)} aria-label="Mazo" className={claseEntrada}>
+        <select value={mazo} onChange={(e) => setMazo(e.target.value)} aria-label="Mazo" className={`${claseEntrada} max-w-full`}>
           <option value="">Todos los mazos</option>
           {data?.mazos.map((m) => <option key={m} value={m}>{m}</option>)}
           <option value={TOKENS}>Tokens y emblemas</option>
         </select>
         {data && data.duenos.length > 1 && (
-          <select value={persona} onChange={(e) => setPersona(e.target.value)} aria-label="Le falta a" className={claseEntrada}>
+          <select value={persona} onChange={(e) => setPersona(e.target.value)} aria-label="Le falta a" className={`${claseEntrada} max-w-full`}>
             <option value="">Le falte a quien sea</option>
             {data.duenos.map((d) => <option key={d} value={d}>Le falta a {d}</option>)}
           </select>

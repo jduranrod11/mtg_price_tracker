@@ -157,7 +157,7 @@ function Curvas({ parametros, opciones, porDefecto, umbral }: {
       {seleccion.length === 0 ? (
         <p className="text-sm text-tenue">Elige al menos una carta.</p>
       ) : (
-        <div className={clsx('grid gap-6 lg:grid-cols-2', isFetching && 'opacity-60 transition')}>
+        <div className={clsx('grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2', isFetching && 'opacity-60 transition')}>
           <div>
             <h3 className="mb-1 text-sm font-medium">Costo real ganador</h3>
             <GraficoLineas series={series('precio_total')} formato={clp} etiqueta="Costo real ganador por día" />
@@ -247,7 +247,7 @@ function DetalleHistorico({ parametros, carta, alCerrar }: {
     <PanelLateral abierto alCerrar={alCerrar} ancho="max-w-3xl" titulo={<h2 className="text-lg font-semibold">{carta}</h2>}>
       {isLoading || !r ? <Cargando /> : (
         <div className="space-y-5">
-          <div className="grid gap-5 sm:grid-cols-[160px_1fr]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-[160px_minmax(0,1fr)]">
             <img src={urlImagen(carta, puntos[puntos.length - 1]?.edicion)} alt={carta} className="mx-auto w-40 rounded-[8px] shadow" />
             <div className="grid grid-cols-3 gap-3 text-sm">
               <div>

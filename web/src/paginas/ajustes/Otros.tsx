@@ -34,17 +34,21 @@ export function Rechazos() {
           <thead className="text-left text-xs text-tenue">
             <tr className="border-b border-borde">
               <th className="py-2 pr-2 font-medium">Carta</th>
-              <th className="py-2 pr-2 font-medium">Tienda</th>
-              <th className="py-2 pr-2 font-medium">Oferta (cuando la rechazaste)</th>
+              <th className="hidden py-2 pr-2 font-medium sm:table-cell">Tienda</th>
+              <th className="hidden py-2 pr-2 font-medium sm:table-cell">Oferta (cuando la rechazaste)</th>
               <th className="py-2 pr-2 text-right font-medium">Rechazada</th>
             </tr>
           </thead>
           <tbody>
             {data?.map((r) => (
               <tr key={r.id} className="border-b border-borde/70 last:border-0">
-                <td className="py-1.5 pr-2">{r.carta_nombre}</td>
-                <td className="py-1.5 pr-2 text-suave">{tiendaCorta(r.tienda)}</td>
-                <td className="py-1.5 pr-2 text-suave">{r.etiqueta}</td>
+                <td className="py-1.5 pr-2">
+                  {r.carta_nombre}
+                  {/* En el teléfono la tienda y la oferta van bajo la carta: cuatro columnas no caben en 360 px. */}
+                  <span className="block text-xs text-suave sm:hidden">{tiendaCorta(r.tienda)} · {r.etiqueta}</span>
+                </td>
+                <td className="hidden py-1.5 pr-2 text-suave sm:table-cell">{tiendaCorta(r.tienda)}</td>
+                <td className="hidden py-1.5 pr-2 text-suave sm:table-cell">{r.etiqueta}</td>
                 <td className="py-1.5 pr-2 text-right">
                   <Interruptor
                     activo={r.activa} etiqueta={r.activa ? 'Que vuelva a competir' : 'Volver a rechazarla'}

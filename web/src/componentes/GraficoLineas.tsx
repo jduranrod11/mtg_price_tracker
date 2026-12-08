@@ -141,7 +141,9 @@ export function GraficoLineas({ series, formato, referencia, alto = 260, etiquet
         </ul>
       )}
       <div ref={contenedor} className="relative">
-        <svg width={ancho} height={alto} role="img" aria-label={etiqueta} className="block">
+        {/* max-w-full: sin él, el ancho inicial (600) fija el mínimo de la columna que lo contiene
+            y el gráfico nunca se achica en el celular (el observador mide 600 para siempre). */}
+        <svg width={ancho} height={alto} role="img" aria-label={etiqueta} className="block max-w-full">
           {datos.ticks.map((t) => (
             <g key={t}>
               <line x1={MARGEN.izquierda} x2={ancho - MARGEN.derecha} y1={y(t)} y2={y(t)} stroke="var(--borde)" strokeWidth={1} />
