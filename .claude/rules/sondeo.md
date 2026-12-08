@@ -84,6 +84,9 @@ la corrida diaria y llenaban el carrito de cartas que no se compran. Decisiones:
   elegir la versión (ver `busqueda.md`): quita "Universes Beyond:", "Variants", "Decks" y
   "Eternal-Legal", y acepta un nombre de set largo contenido en la edición. También clasifica el
   sondeo.
+* Las cartas del set van con su **nombre oficial** (una doble por su cara de adelante,
+  `catalogo.md`); las listas de WhatsApp quedan como las escribió el vendedor y se cruzan también
+  por su primera cara.
 
 ## Archivos de este tema
 

@@ -7,6 +7,11 @@ paths:
   - "tests/fixtures/cartas_dobles/**"
   - "src/db/catalogo.py"
   - "src/db/wishlist.py"
+  - "src/db/coleccion.py"
+  - "src/db/mazos.py"
+  - "src/busqueda.py"
+  - "src/sondeo_set.py"
+  - "src/db/wishlist.py"
   - "src/mazos.py"
   - "src/identidad_tokens.py"
   - "src/db/impresiones.py"
@@ -294,20 +299,38 @@ el completo, casi todas solo en las listas de WhatsApp.
   `marcar_en_coleccion`, `reemplazar_entradas`, las copias (`src/db/coleccion.py`), los
   comandantes elegidos, y una vez al entrar a `importar_a_wishlist` (lo que sigue compara por
   nombre). Buscar carta, el bot y el sondeo lo toman del layout de la respuesta de Scryfall.
-* **`scripts/unificar_nombres.py`** (respalda, no corre con una corrida viva, idempotente) pasó
-  lo ya guardado con `src/db/nombres.py`: junta las dos filas de wishlist, marcas y mazo, mueve el
-  historial de precios al id del nombre oficial (las ofertas repetidas en una misma corrida,
-  `uq_fact_precios_grano`, se descartan) y vacía la memoria de búsquedas de ese nombre. No toca
-  `fact_carta_lista_venta` (lo que escribió el vendedor; se cruza por la primera cara) ni los
-  tokens. Sobre una copia de producción: 29 nombres, 13 pares juntados (wishlist 1331 → 1318),
-  Malakir Rebirth con un historial de 33 corridas en vez de dos, 38 ofertas repetidas fuera.
+* **Contra lo guardado, no a ciegas** (`guardado`/`guardados` en `src/db/nombres.py`): si la
+  wishlist ya tiene la carta con el nombre completo (entró cuando el catálogo no la conocía, o antes
+  de unificar), se usa ese; si no, el oficial. Normalizar a ciegas partía la carta en dos filas y
+  hacía que marcarla respondiera «no está en la wishlist» (lo encontró `revisor-reglas`). Si el
+  catálogo falla al consultarlo, el nombre queda como llegó: nunca impide guardar.
+* **Lo que compara contra el catálogo usa el oficial**: *mejorar* y *armar* nombran sus candidatas
+  con `nombre_oficial(c.nombre, c.layout)`, porque el catálogo las trae completas y la colección,
+  las entradas del mazo y las ofertas las tienen cortas (sin esto, una doble propia no contaba como
+  propia, se cotizaba con Card Kingdom y se proponía agregar una que el mazo ya tenía). Las fuentes
+  externas (EDHREC, listas de torneo, Spellbook, las listas de WhatsApp del sondeo) pueden traer
+  cualquiera de los dos: se leen con `por_nombre`/`frente`, nunca por la cara de atrás.
+* **`scripts/unificar_nombres.py`** (respalda, no corre con una corrida viva, idempotente) pasa
+  lo ya guardado con `src/db/nombres.py`: junta las dos filas de wishlist, marcas, veredictos y
+  mazo (un comandante sigue siéndolo), mueve el historial de precios al id del nombre oficial (las
+  ofertas repetidas en una misma corrida, `uq_fact_precios_grano`, se descartan) y vacía la memoria
+  de búsquedas de ese nombre. No toca `fact_compra` (historia: anular busca la marca por los dos
+  nombres), `fact_carta_lista_venta` (lo que escribió el vendedor) ni los tokens. **Es un script y
+  no una migración** porque depende del catálogo local, que es un caché por máquina fuera de Alembic.
+  **Se corre con `--aplicar` al integrar el cambio**, sin una corrida viva: mientras no corra,
+  volver a importar un mazo marca como «salieron» las filas con el nombre completo y crea las cortas.
+  Sobre una copia de producción: 29 nombres, 13 pares juntados (wishlist 1331 → 1318), Malakir
+  Rebirth con un historial de 33 corridas en vez de dos, 38 ofertas repetidas fuera.
 
 ## Deuda conocida (actualizar al resolverla)
 
 * **Una carta doble con dos nombres**: resuelto el 2026-12-08 (*Nombre oficial*). Queda: el
   mapa sale del catálogo local, así que una carta de un set que el catálogo todavía no trae
-  entra con el nombre de la fuente hasta actualizarlo (`actualizar_catalogo.py`) y volver a
-  correr `unificar_nombres.py`.
+  entra con el nombre de la fuente (y sigue calzando consigo misma, `guardado`) hasta actualizarlo
+  (`actualizar_catalogo.py`) y volver a correr `unificar_nombres.py`. Mientras tanto, un mazo que
+  la pide con el corto no la ve como tenida. Medido el 2026-12-08 con «Malakir Rebirth» contra las
+  tiendas reales: 9 tiendas en marketplace, Shopify, WooCommerce, Jumpseller y TCGField (las que la
+  titulan «A // B» y tiendalacomarca, que solo con la cara de adelante). Falta catlotus (sin stock).
 
 * **Un token de la wishlist ya no es "cualquier Bird"** (resuelto el 2026-09-17): la
   identidad se declara en `dim_token_impresion`, sembrada desde Scryfall a partir de

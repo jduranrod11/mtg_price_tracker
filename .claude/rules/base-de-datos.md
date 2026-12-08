@@ -55,7 +55,11 @@ paths:
   para describir la entrega.
 * `fact_compra` (2026-11-21) es un **hecho fuera de la estrella**: las compras registradas con
   «La compré», con lo que valía todo ese día. Es historia: no se edita ni se borra, se anula
-  (`anulada_utc`). Ver `compras.md`.
+  (`anulada_utc`). Ver `compras.md`. Por eso `unificar_nombres.py` no le cambia el nombre a una
+  doble: anular busca la marca por el nombre de entonces y por el de hoy.
+* **Fusiones de datos que dependen del catálogo de Scryfall** (el nombre oficial de una doble,
+  `catalogo.md`) van en un **script** y no en una migración: el catálogo es un caché por máquina
+  fuera de Alembic, y una migración no puede depender de él.
 * Tablas de **operación**: `dim_ejecucion` (una fila por corrida, con su tasa y su estado),
   `fact_corrida_tienda` (cómo le fue a cada tienda en cada corrida) y `fact_busqueda` (el
   historial de búsquedas puntuales, fuera de la estrella: no alimenta el ranking). La segunda es la que

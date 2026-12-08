@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from src.db.mazos import seguir_copias_armadas
 from src.db.models import Coleccion, Copia, Mazo, MazoCarta, Wishlist
-from src.nombres import oficial
+from src.db.nombres import guardado
 from src.utils.logger import get_logger
 from src.utils.tokens import nombre_canonico_token
 
@@ -212,7 +212,7 @@ def asegurar_mazo(
 
 def poner_en_mazo(session: Session, mazo: Mazo, carta_nombre: str, seccion: Optional[str] = None) -> bool:
     """Deja la carta en el mazo (o la devuelve, si había salido). True si no estaba."""
-    carta_nombre = oficial(carta_nombre)  # «Malakir Rebirth», no «… // Malakir Mire» (src/nombres.py)
+    carta_nombre = guardado(session, carta_nombre)  # «Malakir Rebirth», no «… // Malakir Mire» (src/nombres.py)
     fila = session.execute(
         select(MazoCarta).where(MazoCarta.mazo_id == mazo.id, MazoCarta.carta_nombre == carta_nombre)
     ).scalar_one_or_none()
@@ -261,8 +261,9 @@ def agregar_a_wishlist(
         mazo = None
     else:
         generado_por = None
-        # Una doble se guarda con su nombre oficial, la cara de adelante (src/nombres.py).
-        carta_nombre = oficial(carta_nombre)
+        # Una doble se guarda con su nombre oficial, la cara de adelante (src/nombres.py), salvo que
+        # ya esté guardada con el completo: no se parte en dos filas (`guardado`).
+        carta_nombre = guardado(session, carta_nombre)
 
     entrada = session.execute(
         select(Wishlist).where(Wishlist.carta_nombre == carta_nombre)
@@ -318,7 +319,7 @@ def marcar_en_coleccion(session: Session, dueno: str, carta_nombre: str, la_tien
     Una copia alcanza para todos los mazos de esa persona; los de otras siguen
     pidiéndola.
     """
-    carta_nombre = oficial(carta_nombre)
+    carta_nombre = guardado(session, carta_nombre)
     dueno = validar_dueno(dueno)
     if not session.execute(select(Wishlist.id).where(Wishlist.carta_nombre == carta_nombre)).first():
         raise ValueError(f"'{carta_nombre}' no está en la wishlist.")

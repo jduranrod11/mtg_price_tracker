@@ -10,19 +10,39 @@ transacción.
 """
 
 import json
-from typing import Dict
+from typing import Dict, Iterable
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from src.db.models import Wishlist
+from src.nombres import SEPARADOR, oficiales
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Tablas que solo llevan el nombre, sin unicidad que lo incluya.
-_SOLO_NOMBRE = ("dim_mazo_entrada", "dim_copia", "fact_compra", "dim_oferta_impresion", "fact_busqueda")
+# Tablas que solo llevan el nombre, sin unicidad que lo incluya. `fact_compra` no: es historia y
+# no se edita (`compras.md`); anular la encuentra por `guardado`.
+_SOLO_NOMBRE = ("dim_mazo_entrada", "dim_copia", "fact_busqueda")
 # Con una unicidad que incluye el nombre: si ya estaba con el nuevo, la fila vieja sobra.
-_UNICAS = ("dim_coleccion", "dim_oferta_excluida")
+_UNICAS = ("dim_coleccion", "dim_oferta_excluida", "dim_oferta_impresion")
+
+
+def guardados(session: Session, nombres: Iterable[str]) -> Dict[str, str]:
+    """El nombre con que se guarda cada carta: tal cual si la wishlist ya lo tiene así, y si no, el
+    oficial. Así una carta que entró antes con su nombre completo (el catálogo no la conocía, o
+    todavía no corre `unificar_nombres.py`) sigue calzando con su fila, y no se parte en dos."""
+    nombres = [n for n in dict.fromkeys(nombres) if n]
+    resultado = {n: n for n in nombres}
+    dobles = [n for n in nombres if SEPARADOR in n]
+    if dobles:
+        ya = set(session.scalars(select(Wishlist.carta_nombre).where(Wishlist.carta_nombre.in_(dobles))))
+        resultado.update(oficiales(n for n in dobles if n not in ya))
+    return resultado
+
+
+def guardado(session: Session, nombre: str) -> str:
+    return guardados(session, [nombre])[nombre] if nombre else nombre
 
 
 def _uno(session: Session, sql: str, **p) -> int:
@@ -62,6 +82,9 @@ def unificar_nombre(session: Session, viejo: str, nuevo: str) -> Dict[str, int]:
     # 2. Las hijas de la wishlist y las demás.
     _uno(session, """UPDATE dim_mazo_carta SET en_mazo = 1 WHERE carta_nombre = :n AND mazo_id IN
                      (SELECT mazo_id FROM dim_mazo_carta WHERE carta_nombre = :v AND en_mazo = 1)""", **p)
+    # Si en un mazo una de las dos era el comandante, sigue siéndolo.
+    _uno(session, """UPDATE dim_mazo_carta SET seccion = 'comandante' WHERE carta_nombre = :n AND mazo_id IN
+                     (SELECT mazo_id FROM dim_mazo_carta WHERE carta_nombre = :v AND seccion = 'comandante')""", **p)
     cambios["dim_mazo_carta"] = _uno(session, "UPDATE OR IGNORE dim_mazo_carta SET carta_nombre = :n WHERE carta_nombre = :v", **p)
     _uno(session, "DELETE FROM dim_mazo_carta WHERE carta_nombre = :v", **p)
     for tabla in _UNICAS:

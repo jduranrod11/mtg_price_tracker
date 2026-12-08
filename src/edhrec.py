@@ -30,6 +30,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import requests
 
+from src.nombres import por_nombre
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -124,7 +125,7 @@ def dato_de(resumen: Optional[dict], nombre: str) -> Optional[dict]:
     if not resumen:
         return None
     cartas = resumen["cartas"]
-    return cartas.get(nombre) or cartas.get(nombre.split(" // ")[0])
+    return por_nombre(cartas, nombre)
 
 
 def mas_sinergicas(resumen: Optional[dict], maximo: int = 60) -> List[str]:

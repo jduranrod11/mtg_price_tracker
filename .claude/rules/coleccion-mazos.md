@@ -423,6 +423,9 @@ acá y se pasan a `agentes.md` cuando se hacen.
   `integrar-worktree` (con la suite dos veces, para las intermitentes) y `fixture-real`.
 * Pendientes: ninguna por ahora. Lo que aparezca en la F2 se anota acá.
 
+**Nombres de cartas dobles** (2026-12-08): mazos, colección y comandantes guardan el nombre
+oficial (la cara de adelante), y *mejorar* y *armar* nombran sus candidatas igual: `catalogo.md`.
+
 ## Deuda conocida
 
 * **No hay botón para volver al comandante de la fuente** (`dim_mazo.comandantes_elegidos` no

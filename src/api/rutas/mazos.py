@@ -36,6 +36,7 @@ from src.db import mazos as db_mazos
 from src.db.models import Mazo
 from src.db.modelos_catalogo import CartaOracle
 from src.db.wishlist import borrar_mazo, cambiar_mazo_activo, marcar_en_coleccion, marcas_de, quien_la_tiene
+from src.nombres import frente, nombre_oficial
 from src.mazos import (
     COMANDANTE,
     MAINBOARD,
@@ -309,11 +310,15 @@ def armar_nuevo(pedido: PedidoArmar, request: Request, cache: CacheDatos = Depen
         etiquetas = db_catalogo.etiquetas_con_ancestros(sesion_catalogo, {c.oracle_id for c in [carta, *hechizos, *tierras]})
     finally:
         sesion_catalogo.close()
-    comandante = analisis_mazo.ficha(carta.nombre, 1, "comandante", carta, etiquetas.get(carta.oracle_id, set()))
+    # Con el nombre oficial (la cara de adelante de una doble, `src/nombres.py`): es el que tienen la
+    # colección, los comandantes de los otros mazos y las ofertas con que se cotiza.
+    comandante = analisis_mazo.ficha(nombre_oficial(carta.nombre, carta.layout), 1, "comandante", carta,
+                                     etiquetas.get(carta.oracle_id, set()))
 
     def candidata(c: CartaOracle) -> constructor.Candidata:
-        return constructor.Candidata(analisis_mazo.ficha(c.nombre, 1, "mainboard", c, etiquetas.get(c.oracle_id, set())),
-                                     propia=c.nombre in propias)
+        nombre = nombre_oficial(c.nombre, c.layout)
+        return constructor.Candidata(analisis_mazo.ficha(nombre, 1, "mainboard", c, etiquetas.get(c.oracle_id, set())),
+                                     propia=nombre in propias)
 
     reglas = VERSIONES[VIGENTE][pedido.bracket_objetivo]
     resumen_edhrec = edhrec.consultar([carta.nombre], pedido.bracket_objetivo)
@@ -891,8 +896,10 @@ def mejorar(mazo_id: int, pedido: Mejora, request: Request, cache: CacheDatos = 
         etiquetas = db_catalogo.etiquetas_con_ancestros(sesion_catalogo, {c.oracle_id for c in catalogo})
     finally:
         sesion_catalogo.close()
-    candidatas = [constructor.Candidata(analisis_mazo.ficha(c.nombre, 1, "mainboard", c, etiquetas.get(c.oracle_id, set())),
-                                        propia=c.nombre in propias) for c in catalogo]
+    # Con el nombre oficial, como las entradas del mazo, la colección y las ofertas (`src/nombres.py`).
+    candidatas = [constructor.Candidata(analisis_mazo.ficha(nombre_oficial(c.nombre, c.layout), 1, "mainboard", c,
+                                                            etiquetas.get(c.oracle_id, set())),
+                                        propia=nombre_oficial(c.nombre, c.layout) in propias) for c in catalogo]
 
     # Los pisos: los mazos del mismo comandante en el bracket objetivo (Commander Salt, del
     # caché del análisis si ya se abrió) o, si no, la plantilla.
@@ -915,7 +922,9 @@ def mejorar(mazo_id: int, pedido: Mejora, request: Request, cache: CacheDatos = 
     # Las piezas de todos los combos del mazo quedan fijas (del caché de Spellbook): en k'rrik irl
     # el modelo sacaba Necrotic Ooze y Blood Celebrant, piezas de combos de tres cartas.
     resumen_sb = spellbook.consultar(comandantes_q, principal_q)
-    protegidas = {n for c in (spellbook.combos_de(resumen_sb) if resumen_sb else []) for n in c.cartas}
+    # Spellbook puede nombrar una doble con sus dos caras; el mazo, con la de adelante.
+    protegidas = {m for c in (spellbook.combos_de(resumen_sb) if resumen_sb else []) for n in c.cartas
+                  for m in (n, frente(n))}
     reglas = VERSIONES[VIGENTE][pedido.bracket_objetivo]
     restricciones = constructor.Restricciones(
         cambios=pedido.cambios, presupuesto_clp=pedido.presupuesto_clp, tope_game_changers=reglas.max_game_changers,

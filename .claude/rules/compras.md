@@ -56,7 +56,8 @@ Registrar hace dos cosas en la misma transacción (`registrar_compra`, `src/db/c
 
 * **Con impresión del catálogo**: una **copia** en la lista manual **«Compras»** de la persona
   (`dim_copia`, origen manual, suma como «Sueltas»; se puede sacar desde *Colección*). La copia
-  lleva el nombre de la wishlist (el de la oferta), para que `quien_la_tiene` calce, y
+  lleva el nombre con que la carta está guardada (`guardado`, `catalogo.md` *Nombre oficial*:
+  el de la wishlist, o el oficial de una doble), para que `quien_la_tiene` calce, y
   `precio_compra` = lo pagado. Destino `copia`.
 * **Sin catálogo** (un token, que Scryfall no trae como carta): la marca de `dim_coleccion`.
   Destino `marca`. Si la persona ya tenía la marca: `ya_la_tenia`.

@@ -29,7 +29,7 @@ from dataclasses import dataclass, field, replace
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import httpx
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from sqlalchemy import select
 
@@ -44,7 +44,7 @@ from src.db import (
 from src.db.mazos import entradas_de, reemplazar_entradas, seguir_copias_armadas
 from src.db.models import Mazo, MazoCarta
 from src.utils.logger import get_logger
-from src.nombres import oficiales
+from src.db.nombres import guardados
 
 logger = get_logger(__name__)
 
@@ -337,7 +337,10 @@ def comandantes_elegidos(mazo: Mazo) -> List[str]:
         elegidos = [str(n) for n in json.loads(mazo.comandantes_elegidos or "[]")]
     except ValueError:
         return []
-    nombres = oficiales(elegidos)  # guardados antes del 2026-12-08 con « // »
+    sesion = object_session(mazo)
+    if sesion is None:
+        return elegidos
+    nombres = guardados(sesion, elegidos)  # guardados antes del 2026-12-08 con « // »
     return [nombres[n] for n in elegidos]
 
 
@@ -393,7 +396,7 @@ def cambiar_comandantes(session: Session, mazo_id: int, elegidos: List[str],
     editadas = {(e.carta_nombre,) + tuple(getattr(e, c) for c in CAMPOS_IMPRESION) for e in entradas if e.editada}
     quitar = anteriores if quitar_anteriores else []
     nuevas = poner_comandantes(cartas, elegidos, quitar)
-    nombres = oficiales(elegidos)
+    nombres = guardados(session, elegidos)
     elegidos = [nombres[n] for n in elegidos]
     mazo.comandantes_elegidos = json.dumps(list(elegidos), ensure_ascii=False)
     reemplazar_entradas(session, mazo_id, (
@@ -484,7 +487,7 @@ def importar_a_wishlist(
     secciones = set(secciones)
     # Una vez, al entrar: Moxfield nombra «A // B» y la base guarda el nombre oficial (la cara de
     # adelante, src/nombres.py). Lo que sigue compara por nombre con lo ya guardado.
-    nombres = oficiales(c.nombre for c in mazo.cartas)
+    nombres = guardados(session, (c.nombre for c in mazo.cartas))
     mazo = replace(mazo, cartas=[replace(c, nombre=nombres[c.nombre]) for c in mazo.cartas])
     nombre_mazo = (nombre_mazo or mazo.nombre).strip() or mazo.nombre
     existente = _buscar_mazo(session, nombre_mazo, mazo.url)

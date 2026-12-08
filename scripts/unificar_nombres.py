@@ -12,6 +12,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -24,10 +25,10 @@ from src.db.nombres import unificar_nombre  # noqa: E402
 from src.nombres import SEPARADOR, oficiales  # noqa: E402
 
 # Dónde puede haber un nombre de carta guardado (las listas de WhatsApp quedan como las escribió
-# el vendedor: `src/db/nombres.py`).
+# el vendedor, y `fact_compra` es historia que no se edita: `src/db/nombres.py`).
 COLUMNAS = (("dim_wishlist", "carta_nombre"), ("dim_cartas", "nombre"), ("dim_mazo_carta", "carta_nombre"),
             ("dim_mazo_entrada", "carta_nombre"), ("dim_coleccion", "carta_nombre"), ("dim_copia", "carta_nombre"),
-            ("fact_compra", "carta_nombre"), ("dim_oferta_excluida", "carta_nombre"),
+            ("dim_oferta_excluida", "carta_nombre"),
             ("dim_oferta_impresion", "carta_nombre"), ("fact_busqueda", "carta_nombre"),
             ("cache_consulta_tienda", "carta_nombre"))
 
@@ -43,16 +44,18 @@ def cambios_pendientes(session: Session) -> dict:
     return {n: o for n, o in oficiales(sorted(nombres)).items() if n != o}
 
 
-def main(argv=None, engine: Engine = None) -> int:
+def main(argv: Optional[List[str]] = None, engine: Optional[Engine] = None) -> int:
     parser = argparse.ArgumentParser(description="Unifica las cartas dobles en su nombre oficial.")
     parser.add_argument("--aplicar", action="store_true", help="Respalda la base y aplica los cambios")
     args = parser.parse_args(argv)
     if engine is None:
         from src.db import engine as engine_produccion
         engine = engine_produccion
-    if db_catalogo.sesion_si_hay_catalogo() is None:
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
+    if sesion_catalogo is None:
         print("Falta el catálogo de Scryfall: uv run scripts/actualizar_catalogo.py")
         return 1
+    sesion_catalogo.close()
     with Session(engine) as session:
         pendientes = cambios_pendientes(session)
         existentes = {n for (n,) in session.execute(text("SELECT carta_nombre FROM dim_wishlist"))}
@@ -77,6 +80,11 @@ def main(argv=None, engine: Engine = None) -> int:
         print(f"Respaldo: {copia.ruta}")
     totales: dict = {}
     with Session(engine) as session, session.begin():
+        # Otra vez dentro de la transacción que escribe: entre el chequeo y el respaldo pudo partir una.
+        viva = corrida_en_curso(session)
+        if viva is not None:
+            print(f"Partió una corrida ({viva.ejecucion_id}) mientras se respaldaba: no se cambió nada.")
+            return 1
         for viejo, nuevo in sorted(pendientes.items()):
             for tabla, n in unificar_nombre(session, viejo, nuevo).items():
                 totales[tabla] = totales.get(tabla, 0) + n

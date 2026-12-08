@@ -157,8 +157,8 @@ def _copia(pedido: NuevaCompra, pagado: float) -> dict:
             raise HTTPException(status_code=422, detail=(
                 f"{impresion.set_code.upper()} #{impresion.numero} no existe en {acabado}: solo en {', '.join(acabados)}."))
         return {
-            # Con el nombre de la wishlist (el de la oferta): `quien_la_tiene` calza por nombre, y una de
-            # dos caras puede haber llegado por su primera cara.
+            # Con el nombre de la oferta; `agregar_copia` lo pasa al guardado (`src/db/nombres.py`):
+            # `quien_la_tiene` calza por nombre, y una doble se guarda por su cara de adelante.
             "scryfall_id": impresion.scryfall_id, "oracle_id": impresion.oracle_id, "carta_nombre": pedido.carta,
             "set_code": impresion.set_code, "set_nombre": impresion.set_nombre, "numero": impresion.numero,
             "acabado": acabado, "idioma": (pedido.idioma or "en").lower(), "estado": pedido.estado or "NM",

@@ -16,6 +16,7 @@ from src.db import coleccion as db_coleccion
 from src.db.models import Coleccion, Compra, Tienda
 from src.db.wishlist import marcar_en_coleccion
 from src.utils.logger import get_logger
+from src.db.nombres import guardado
 
 logger = get_logger(__name__)
 
@@ -88,8 +89,10 @@ def anular_compra(session: Session, compra_id: int) -> Compra:
         if otra is not None:
             otra.destino = DESTINO_MARCA
         else:
+            # La compra guarda el nombre de entonces; la marca, el de hoy (`unificar_nombres.py`).
             marca = session.scalars(select(Coleccion).where(
-                Coleccion.dueno == compra.persona, Coleccion.carta_nombre == compra.carta_nombre)).first()
+                Coleccion.dueno == compra.persona,
+                Coleccion.carta_nombre.in_({compra.carta_nombre, guardado(session, compra.carta_nombre)}))).first()
             if marca is not None:
                 session.delete(marca)
     session.commit()

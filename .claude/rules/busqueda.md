@@ -165,6 +165,9 @@ agrupa por acabado, estado **y marco**: es contra lo que se mide. Lo mismo el bo
 (`imagenes_telegram.py`) y `scripts/buscar_carta.py`. Lo destapó un amigo con una Icetill
 Explorer Showcase foil medida contra la normal.
 
+**Una doble se busca por su nombre oficial**, la cara de adelante (`carta_desde_scryfall`,
+`catalogo.md` *Nombre oficial*): el completo perdía tiendalacomarca en Shopify.
+
 ## Deuda conocida (actualizar al resolverla)
 
 * **El historial no guarda de dónde salieron los precios.** `fact_busqueda` no tiene

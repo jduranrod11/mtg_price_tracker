@@ -236,3 +236,118 @@ def test_unificar_junta_las_dos_filas_de_la_misma_carta(base) -> None:  # noqa: 
         assert sesion.execute(text("SELECT count(*) FROM fact_precios WHERE carta_id = :i"),
                               {"i": id_defile}).scalar() == antes + 1
         assert sesion.execute(text("PRAGMA foreign_key_check")).all() == []
+
+
+def test_una_fila_guardada_con_el_nombre_completo_sigue_calzando(
+        base, catalogo: Session, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Antes de `unificar_nombres.py`, o si el catálogo no conocía la carta al entrar: la fila de la
+    wishlist tiene el nombre completo. Marcarla y volver a agregarla calzan con esa fila, sin partirla
+    en dos ni responder «no está en la wishlist» (lo encontró `revisor-reglas`)."""
+    from sqlalchemy import select
+
+    from src.db.models import Coleccion, Wishlist
+    from src.db.wishlist import agregar_a_wishlist, marcar_en_coleccion
+
+    _, Sesion, _ = base
+    with Sesion() as sesion:
+        with monkeypatch.context() as m:
+            m.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+            agregar_a_wishlist(sesion, "Malakir Rebirth // Malakir Mire", "Viejo", dueno="Mari")
+        agregar_a_wishlist(sesion, "Malakir Rebirth // Malakir Mire", "Otro", dueno="Mari")
+        marcar_en_coleccion(sesion, "Mari", "Malakir Rebirth // Malakir Mire", True)
+        assert list(sesion.scalars(select(Wishlist.carta_nombre))) == ["Malakir Rebirth // Malakir Mire"]
+        assert list(sesion.scalars(select(Coleccion.carta_nombre))) == ["Malakir Rebirth // Malakir Mire"]
+
+
+def test_si_el_catalogo_falla_el_nombre_queda_como_vino(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    from src.nombres import oficiales
+
+    def roto() -> Session:
+        raise OperationalError("SELECT", {}, Exception("database is locked"))
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", roto)
+    assert oficiales(["Malakir Rebirth // Malakir Mire"]) == {
+        "Malakir Rebirth // Malakir Mire": "Malakir Rebirth // Malakir Mire"}
+
+
+def test_las_fuentes_externas_se_leen_con_cualquiera_de_los_dos_nombres() -> None:
+    """EDHREC y las listas de torneo pueden traer «A // B» o la cara de adelante; el mazo, el
+    nombre oficial. Nunca por la cara de atrás."""
+    from src.nombres import por_nombre
+
+    completo = {"Malakir Rebirth // Malakir Mire": 0.4, "Fire // Ice": 0.2}
+    corto = {"Malakir Rebirth": 0.4}
+    assert por_nombre(completo, "Malakir Rebirth") == 0.4
+    assert por_nombre(corto, "Malakir Rebirth // Malakir Mire") == 0.4
+    assert por_nombre(completo, "Fire // Ice") == 0.2
+    assert por_nombre(completo, "Malakir Mire") is None
+    assert por_nombre(completo, "Fire") == 0.2  # una split: su primera mitad es la carta misma
+
+
+def test_unificar_respeta_veredictos_comandante_y_compras(
+        base, catalogo: Session, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Con el par real de Matías («Fell the Profane»): el mismo veredicto con los dos nombres no tumba la fusión,
+    el comandante sigue siéndolo, y la compra (historia) no se edita pero anularla quita la marca."""
+    from sqlalchemy import select, text
+
+    from src.db.compras import anular_compra
+    from src.db.models import Coleccion, Compra, MazoCarta
+    from src.db.nombres import unificar_nombre
+    from src.db.wishlist import agregar_a_wishlist, marcar_en_coleccion
+    from tests.test_api import _sembrar
+
+    _, Sesion, _ = base
+    _sembrar(Sesion)
+    viejo, nuevo = "Fell the Profane // Fell Mire", "Fell the Profane"
+    with Sesion() as sesion:
+        tienda_id = sesion.execute(text("SELECT id FROM dim_tiendas LIMIT 1")).scalar()
+        # Como quedaron antes del nombre oficial: con el completo, guardados sin catálogo.
+        with monkeypatch.context() as m:
+            m.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+            agregar_a_wishlist(sesion, viejo, "Mazo de Mari", dueno="Mari")
+            marcar_en_coleccion(sesion, "Mari", viejo, True)
+        agregar_a_wishlist(sesion, nuevo, "Otro de Mari", dueno="Mari")
+        mazo_id = sesion.execute(text("SELECT mazo_id FROM dim_mazo_carta WHERE carta_nombre = :n"), {"n": viejo}).scalar()
+        sesion.execute(text("UPDATE dim_mazo_carta SET seccion = 'comandante' WHERE carta_nombre = :n"), {"n": viejo})
+        for nombre in (viejo, nuevo):
+            sesion.execute(text("""INSERT INTO dim_oferta_impresion (carta_nombre, set_code, numero, tienda, clave,
+                                       es_la_impresion, persona, creada_utc)
+                                   VALUES (:n, 'znr', '111', 'catlotus', 'u', 1, 'Mari', '2026-12-08')"""), {"n": nombre})
+        compra = Compra(persona="Mari", carta_nombre=viejo, tienda_id=tienda_id, pedido="catlotus",
+                        precio_publicado=1000, costo_real=1000, pagado=1000, destino="marca")
+        sesion.add(compra)
+        sesion.commit()
+
+        unificar_nombre(sesion, viejo, nuevo)
+        sesion.commit()
+
+        assert sesion.execute(text("SELECT carta_nombre FROM dim_oferta_impresion")).scalars().all() == [nuevo]
+        fila = sesion.scalar(select(MazoCarta).where(MazoCarta.mazo_id == mazo_id))
+        assert (fila.carta_nombre, fila.seccion) == (nuevo, "comandante")
+        assert sesion.get(Compra, compra.id).carta_nombre == viejo  # la historia no se edita
+        anular_compra(sesion, compra.id)
+        assert sesion.scalar(select(Coleccion).where(Coleccion.dueno == "Mari")) is None
+
+
+def test_el_script_unifica_una_vez_y_la_segunda_no_encuentra_nada(
+        base, catalogo: Session, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:  # noqa: F811
+    import importlib.util
+
+    from src.db import respaldo
+    from src.db.wishlist import agregar_a_wishlist
+
+    engine, Sesion, _ = base
+    with Sesion() as sesion:
+        with monkeypatch.context() as m:
+            m.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+            agregar_a_wishlist(sesion, "Fell the Profane // Fell Mire", "Viejo", dueno="Mari")
+        agregar_a_wishlist(sesion, "Fell the Profane", "Nuevo", dueno="Mari")
+    monkeypatch.setattr(respaldo, "respaldar_motor", lambda *a, **k: None)
+    ruta = Path(__file__).parent.parent / "scripts" / "unificar_nombres.py"
+    spec = importlib.util.spec_from_file_location("unificar_nombres", ruta)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    assert script.main(["--aplicar"], engine=engine) == 0
+    assert script.main(["--aplicar"], engine=engine) == 0
+    assert "Nada que unificar" in capsys.readouterr().out

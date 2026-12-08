@@ -58,7 +58,7 @@ from src.busqueda import (
 )
 from src.extractors.base import BaseExtractor
 from src.extractors.jumpseller import JumpsellerExtractor
-from src.nombres import nombre_oficial
+from src.nombres import frente, nombre_oficial
 from src.extractors.shopify import ShopifyExtractor
 from src.extractors.woocommerce import WooCommerceExtractor
 from src.pipeline import agrupar_tiendas_por_motor
@@ -385,7 +385,8 @@ def ofertas_whatsapp(
     cartas = cargar_cartas(engine, listas)
     filas = []
     for _, c in cartas[cartas["Tipo"] == TIPO_CARTAS].iterrows():
-        carta = indice.get(normalizar(c["Nombre_Lista"]))
+        # Las listas quedan como las escribió el vendedor («A // B»); el set, con el nombre oficial.
+        carta = indice.get(normalizar(c["Nombre_Lista"])) or indice.get(normalizar(frente(c["Nombre_Lista"])))
         if carta is None:
             continue
         precio = c["Factor_CK"] * c["CK_USD"] if pd.notna(c["Factor_CK"]) and pd.notna(c["CK_USD"]) else None

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from src.db.models import Copia, Mazo
 from src.utils.logger import get_logger
-from src.nombres import oficial, oficiales
+from src.db.nombres import guardado, guardados
 
 logger = get_logger(__name__)
 
@@ -42,7 +42,7 @@ def reemplazar_lista(session: Session, dueno: str, origen: str, lista: str, fila
     alrededor (lo que deja de buscarse) vayan juntos.
     """
     filas = list(filas)
-    nombres = oficiales(f.get("carta_nombre") for f in filas)  # «la tiene» compara por nombre oficial
+    nombres = guardados(session, (f.get("carta_nombre") for f in filas))  # «la tiene» compara por nombre
     filas = [{**f, "carta_nombre": nombres.get(f.get("carta_nombre"), f.get("carta_nombre"))} for f in filas]
     antes = Counter({_clave({c: getattr(f, c) for c in CAMPOS_CLAVE}): f.cantidad
                      for f in copias_de_lista(session, dueno, origen, lista)})
@@ -183,7 +183,7 @@ def mover_copia(session: Session, dueno: str, origen: str, lista: str, antes: di
         session.delete(vieja)
     session.flush()
     if despues.get("carta_nombre"):
-        despues = {**despues, "carta_nombre": oficial(despues["carta_nombre"])}
+        despues = {**despues, "carta_nombre": guardado(session, despues["carta_nombre"])}
     clave = {c: despues[c] for c in CAMPOS_CLAVE}
     nueva = session.scalars(select(Copia).filter_by(dueno=dueno, origen=origen, lista=lista, **clave)).first()
     if nueva is None:
@@ -229,7 +229,7 @@ def agregar_copia(session: Session, dueno: str, copia: dict, lista: str = LISTA_
     Hace commit (Reglas #6), salvo `commit=False`: registrar una compra la suma junto con su fila.
     """
     if copia.get("carta_nombre"):
-        copia = {**copia, "carta_nombre": oficial(copia["carta_nombre"])}
+        copia = {**copia, "carta_nombre": guardado(session, copia["carta_nombre"])}
     clave = {c: copia[c] for c in CAMPOS_CLAVE}
     fila = session.scalars(select(Copia).filter_by(dueno=dueno, origen=ORIGEN_MANUAL, lista=lista, **clave)).first()
     if fila is None:

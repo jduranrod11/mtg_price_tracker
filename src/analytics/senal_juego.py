@@ -26,6 +26,7 @@ hay señal: ahí sigue mandando el texto, como antes.
   (`tierras_de_referencia`: Chandler perdía Urza's Saga con solo sus 8 mazos optimizados).
 """
 from typing import Dict, List, Optional, Set
+from src.nombres import por_nombre
 
 PESO_JUEGO = {3: 3.0, 4: 6.0, 5: 8.0}
 CONFIANZA = 10          # mazos o entradas que hacen que la tasa valga la mitad
@@ -40,7 +41,7 @@ def confianza(n: int) -> float:
 
 def de_carta(valores: Dict[str, float], nombre: str) -> float:
     """El valor de una carta, por su nombre o por su primera cara (las de dos caras)."""
-    return valores.get(nombre) or valores.get(nombre.split(" // ")[0]) or 0.0
+    return por_nombre(valores, nombre) or 0.0
 
 
 def referencias_de_colores(comandantes: List[tuple], identidad: str, propio: str) -> List[str]:

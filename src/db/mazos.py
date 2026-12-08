@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from src.db import coleccion as db_coleccion
 from src.db.models import Mazo, MazoCarta, MazoEntrada
-from src.nombres import oficiales
+from src.db.nombres import guardados
 
 # Lo que distingue a dos entradas de un mismo mazo: una lista pegada puede repetir una
 # línea, y se suman.
@@ -35,7 +35,7 @@ def reemplazar_entradas(session: Session, mazo_id: int, filas: Iterable[dict]) -
         select(MazoEntrada).where(MazoEntrada.mazo_id == mazo_id, MazoEntrada.editada.is_(True)))}
     filas = list(filas)
     # El nombre oficial (la cara de adelante de una doble, src/nombres.py): el de la wishlist.
-    nombres = oficiales(f["carta_nombre"] for f in filas)
+    nombres = guardados(session, (f["carta_nombre"] for f in filas))
     filas = [{**f, "carta_nombre": nombres[f["carta_nombre"]]} for f in filas]
     veces = Counter((f["seccion"], f["carta_nombre"]) for f in filas)
     if editadas:

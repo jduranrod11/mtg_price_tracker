@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from src.analytics.analisis_mazo import Ficha
 from src.analytics.constructor import _subtipos, es_changeling, roles_de
+from src.nombres import por_nombre
 
 ROLES_DEL_ARQUETIPO = ("ramp", "robo", "removal", "barridas", "proteccion", "tutores")
 # Los tipos que pueden definir la forma de un arquetipo ("tipo:Creature" en las cuotas del modelo).
@@ -130,6 +131,6 @@ def mas_parecido(candidatos: List[str], mazo: Set[str], paginas: Dict[str, Optio
     atraxa irl se mejoraba como "infect"; así sale "planeswalkers". Sin páginas, None."""
     def parecido(slug: str) -> float:
         cartas = (paginas.get(slug) or {}).get("cartas") or {}
-        return sum((cartas.get(n) or cartas.get(n.split(" // ")[0]) or {}).get("inclusion") or 0.0 for n in mazo)
+        return sum((por_nombre(cartas, n) or {}).get("inclusion") or 0.0 for n in mazo)
     con_pagina = [s for s in candidatos if (paginas.get(s) or {}).get("cartas")]
     return max(con_pagina, key=lambda s: (parecido(s), -candidatos.index(s))) if con_pagina else None
