@@ -58,6 +58,7 @@ from src.busqueda import (
 )
 from src.extractors.base import BaseExtractor
 from src.extractors.jumpseller import JumpsellerExtractor
+from src.nombres import nombre_oficial
 from src.extractors.shopify import ShopifyExtractor
 from src.extractors.woocommerce import WooCommerceExtractor
 from src.pipeline import agrupar_tiendas_por_motor
@@ -154,11 +155,12 @@ def cartas_desde_scryfall(datos: List[dict]) -> List[CartaDelSet]:
     """Las cartas del set, una por nombre (la primera impresión que trae)."""
     cartas: Dict[str, CartaDelSet] = {}
     for c in datos:
-        if c["name"] in cartas:
+        nombre = nombre_oficial(c["name"], c.get("layout"))  # la cara de adelante (src/nombres.py)
+        if nombre in cartas:
             continue
         precios = c.get("prices") or {}
-        cartas[c["name"]] = CartaDelSet(
-            nombre=c["name"], numero=str(c["collector_number"]), rareza=c.get("rarity", ""),
+        cartas[nombre] = CartaDelSet(
+            nombre=nombre, numero=str(c["collector_number"]), rareza=c.get("rarity", ""),
             reimpresion=bool(c.get("reprint")),
             usd=_usd(precios.get("usd")), usd_foil=_usd(precios.get("usd_foil")),
         )

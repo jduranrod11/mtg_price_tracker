@@ -69,6 +69,7 @@ from src.extractors.factory import ExtractorFactory
 from src.pipeline import ESTADOS_ACEPTADOS, IDIOMAS_ACEPTADOS, agrupar_tiendas_por_motor
 from src.utils.logger import get_logger
 from src.utils.parsers import normalizar_edicion, parsear_atributos_carta
+from src.nombres import nombre_oficial
 
 logger = get_logger(__name__)
 
@@ -261,7 +262,9 @@ def resolver_carta(nombre: str, sesion: Optional[requests.Session] = None) -> Ca
 
 def carta_desde_scryfall(pedido: str, carta: dict, impresiones: List[dict]) -> CartaResuelta:
     """Arma la `CartaResuelta` con las respuestas de Scryfall. Pura, para probarla."""
-    nombre = carta["name"]
+    # El nombre oficial: «Malakir Rebirth» y no «… // Malakir Mire», o Shopify no la encuentra
+    # en las tiendas que publican solo la cara de adelante (src/nombres.py).
+    nombre = nombre_oficial(carta["name"], carta.get("layout"))
     alternos: List[str] = []
     for impresion in impresiones:
         alterno = impresion.get("flavor_name")

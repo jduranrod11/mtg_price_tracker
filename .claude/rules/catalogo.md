@@ -1,6 +1,9 @@
 ---
 paths:
   - "tests/test_cartas_dobles.py"
+  - "src/nombres.py"
+  - "src/db/nombres.py"
+  - "scripts/unificar_nombres.py"
   - "tests/fixtures/cartas_dobles/**"
   - "src/db/catalogo.py"
   - "src/db/wishlist.py"
@@ -150,7 +153,8 @@ lo decide `ExtractorFactory` por dominio.
   las tiendas.
 * Las cartas dobles, transformables y split usan ` // ` (doble barra con espacios), nunca
   ` / `. Un nombre con una sola barra no calza con ninguna tienda y la carta desaparece del
-  seguimiento en silencio.
+  seguimiento en silencio. **Se guardan con su nombre oficial** (2026-12-08, *Nombre oficial*
+  abajo): una doble por su cara de adelante, una split con sus dos mitades.
 * Para dejar una carta fuera temporalmente (o porque ya se compró), bajar su `activa` a False
   (`desactivar_carta()`), nunca borrar la fila: el historial de precios sigue colgando de
   `dim_cartas` y la carta se puede reactivar sin volver a tipear el nombre.
@@ -265,16 +269,45 @@ Medido ese día: las 5 entradas sin catálogo de todos los mazos eran caras de a
   comandante, la imagen y el constructor, con el nombre corto o el completo.
 * **No se completa el nombre al importar** (se probó y se deshizo tras `revisor-reglas`): la
   wishlist ya tenía 13 cartas con los dos nombres y Pepe 5 marcas de «la tengo» con el corto, y
-  completar solo en la importación las volvía «falta». Ver *Deuda conocida*.
+  completar solo en la importación las volvía «falta». Se resolvió al revés, con el corto
+  (*Nombre oficial*).
 * Pruebas con los objetos reales de Scryfall: `tests/test_cartas_dobles.py`.
+
+## Nombre oficial: la cara de adelante (2026-12-08)
+
+Pedido del usuario (punto 1 del backlog): unificar las cartas con dos nombres. Medido sobre
+producción: 185 cartas dobles, split o aventura en uso; 14 con los dos nombres a la vez (dos filas
+de wishlist, **dos historiales de precio** y marcas que no cubrían al otro nombre) y el resto con
+el completo, casi todas solo en las listas de WhatsApp.
+* **Se eligió el corto, no el completo**, porque el completo **perdía tiendas**: Shopify busca
+  cada palabra del nombre en el título (`_consulta_titulo`) y tiendalacomarca publica solo la cara
+  de adelante. En la corrida del 2026-12-07, «Malakir Rebirth» traía tiendalacomarca (y Card
+  Kingdom) y «Malakir Rebirth // Malakir Mire» no. El filtro estricto ya acepta con el corto el
+  título «A // B» de las tiendas que publican las dos caras, y nunca la segunda cara sola. Es
+  además el nombre de la carta por las reglas del juego y el que usa Card Kingdom.
+* **`src/nombres.py`** decide por el **layout** de Scryfall: `transform`, `modal_dfc`,
+  `adventure`, `prepare` y `flip` se llaman por su cara de adelante; una `split` (y una room)
+  con sus dos mitades («Fire // Ice»). Sin layout no se adivina: sin catálogo, o con una carta
+  que no conoce, el nombre queda como llegó (una art series «Kefka, Court Mage // Kefka, Court
+  Mage» no decide).
+* **Se aplica al guardar**, en los helpers: `agregar_a_wishlist`, `poner_en_mazo`,
+  `marcar_en_coleccion`, `reemplazar_entradas`, las copias (`src/db/coleccion.py`), los
+  comandantes elegidos, y una vez al entrar a `importar_a_wishlist` (lo que sigue compara por
+  nombre). Buscar carta, el bot y el sondeo lo toman del layout de la respuesta de Scryfall.
+* **`scripts/unificar_nombres.py`** (respalda, no corre con una corrida viva, idempotente) pasó
+  lo ya guardado con `src/db/nombres.py`: junta las dos filas de wishlist, marcas y mazo, mueve el
+  historial de precios al id del nombre oficial (las ofertas repetidas en una misma corrida,
+  `uq_fact_precios_grano`, se descartan) y vacía la memoria de búsquedas de ese nombre. No toca
+  `fact_carta_lista_venta` (lo que escribió el vendedor; se cruza por la primera cara) ni los
+  tokens. Sobre una copia de producción: 29 nombres, 13 pares juntados (wishlist 1331 → 1318),
+  Malakir Rebirth con un historial de 33 corridas en vez de dos, 38 ofertas repetidas fuera.
 
 ## Deuda conocida (actualizar al resolverla)
 
-* **Una carta doble puede estar con dos nombres** (2026-12-07): «Malakir Rebirth» y «Malakir
-  Rebirth // Malakir Mire» son dos filas de `dim_wishlist` (13 pares medidos), y «la tiene»,
-  `quien_la_tiene` y el CTE `Membresias` comparan el nombre exacto: una marca con el corto no
-  cubre un mazo con el completo. Arreglarlo es un helper único de nombre canónico en `src/db/`
-  (wishlist, colección, compras, mazos) y una migración que una los pares.
+* **Una carta doble con dos nombres**: resuelto el 2026-12-08 (*Nombre oficial*). Queda: el
+  mapa sale del catálogo local, así que una carta de un set que el catálogo todavía no trae
+  entra con el nombre de la fuente hasta actualizarlo (`actualizar_catalogo.py`) y volver a
+  correr `unificar_nombres.py`.
 
 * **Un token de la wishlist ya no es "cualquier Bird"** (resuelto el 2026-09-17): la
   identidad se declara en `dim_token_impresion`, sembrada desde Scryfall a partir de
@@ -298,6 +331,8 @@ Medido ese día: las 5 entradas sin catálogo de todos los mazos eran caras de a
 |---|---|
 | `src/db/wishlist.py` | Catálogo objetivo: `dim_wishlist`, los mazos (`dim_mazo`, `dim_mazo_carta`), la colección de cada persona (`dim_coleccion`, y `dim_copia` vía `quien_la_tiene`) y la regla de qué se busca (`se_busca`) |
 | `scripts/sembrar_catalogo.py` | Siembra inicial de wishlist, tiendas y tasa (idempotente) |
+| `src/nombres.py` | El nombre oficial de una carta (la cara de adelante de una doble), por el layout del catálogo |
+| `src/db/nombres.py`, `scripts/unificar_nombres.py` | Pasar una carta a su nombre oficial en toda la base, juntando los pares |
 | `src/mazos.py` | Importar un mazo entero (Moxfield, Archidekt o lista pegada) a la wishlist por secciones, y desde la F3 su lista completa (`dim_mazo_entrada`) |
 | `src/identidad_tokens.py` | Quién es cada token según Scryfall y en qué impresiones existe |
 | `src/db/impresiones.py` | Impresiones que **sí** son el token buscado (`dim_token_impresion`) |

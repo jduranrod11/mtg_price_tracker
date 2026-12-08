@@ -57,8 +57,8 @@ def test_la_impresion_y_la_imagen_salen_por_la_cara_de_adelante(catalogo: Sessio
 
 
 def test_la_lista_pegada_guarda_el_nombre_como_vino(catalogo: Session) -> None:
-    """No se completa al importar: la wishlist y las marcas de «la tengo» ya tienen nombres cortos
-    (13 pares medidos el 2026-12-07), y completarlos solo aquí los volvía «falta»."""
+    """El texto se lee tal como vino; el nombre oficial se pone al guardar (`src/nombres.py`): la
+    cara de adelante, que es además lo que ya tenían la wishlist y las marcas de «la tengo»."""
     assert [c.nombre for c in parsear_texto("1 Fell the Profane").cartas] == ["Fell the Profane"]
 
 
@@ -120,3 +120,119 @@ def test_card_kingdom_no_confunde_por_la_cara_de_atras() -> None:
     assert _card_kingdom("Dusk // Dawn")               # split: con sus dos caras
     assert not _card_kingdom("Fell Mire")
     assert not _card_kingdom("Otra Carta // Malakir Rebirth")
+
+
+# --- Nombre oficial (2026-12-08) -------------------------------------------------------------
+# La base guardaba lo que trajera la fuente: 14 cartas estaban con los dos nombres y el completo
+# perdía tiendas (Shopify busca cada palabra en el título; tiendalacomarca publica solo la cara de
+# adelante). Ahora todo entra con el nombre oficial: la cara de adelante, salvo las split.
+
+def test_el_nombre_oficial_sale_del_layout() -> None:
+    from src.nombres import nombre_oficial
+
+    assert nombre_oficial("Fell the Profane // Fell Mire", "modal_dfc") == "Fell the Profane"
+    assert nombre_oficial("Kefka, Court Mage // Kefka, Ruler of Ruin", "transform") == "Kefka, Court Mage"
+    assert nombre_oficial("Studious First-Year // Rampant Growth", "prepare") == "Studious First-Year"
+    assert nombre_oficial("Bonecrusher Giant // Stomp", "adventure") == "Bonecrusher Giant"
+    assert nombre_oficial("Fire // Ice", "split") == "Fire // Ice"      # una split se llama con las dos
+    assert nombre_oficial("Fire // Ice", None) == "Fire // Ice"          # sin layout no se adivina
+
+
+def test_sin_catalogo_o_sin_conocerla_el_nombre_queda_como_vino(catalogo: Session) -> None:
+    from src.db.modelos_catalogo import CartaOracle
+    from src.nombres import oficiales
+
+    catalogo.add(CartaOracle(oracle_id="o-fi", nombre="Fire // Ice", layout="split", legal_commander="legal"))
+    catalogo.commit()
+    assert oficiales(["Fell the Profane // Fell Mire", "Kefka, Court Mage // Kefka, Ruler of Ruin",
+                      "Kefka, Court Mage // Kefka, Court Mage", "Fire // Ice", "No Existe // Tampoco", "Sol Ring"]) == {
+        "Fell the Profane // Fell Mire": "Fell the Profane",
+        "Kefka, Court Mage // Kefka, Ruler of Ruin": "Kefka, Court Mage",
+        "Kefka, Court Mage // Kefka, Court Mage": "Kefka, Court Mage // Kefka, Court Mage",  # una art series no decide
+        "Fire // Ice": "Fire // Ice", "No Existe // Tampoco": "No Existe // Tampoco", "Sol Ring": "Sol Ring",
+    }
+
+
+def test_un_mazo_de_moxfield_entra_con_la_cara_de_adelante_y_lo_cubre_la_marca_corta(
+        base, catalogo: Session) -> None:  # noqa: F811
+    """El caso real: Pepe tenía «Fell the Profane» marcada como «la tengo», y un mazo de Moxfield
+    que la pide como «Fell the Profane // Fell Mire» la daba por faltante."""
+    from sqlalchemy import select
+
+    from src.db.models import MazoCarta, MazoEntrada, Wishlist
+    from src.db.wishlist import agregar_a_wishlist, marcar_en_coleccion, membresias
+    from src.mazos import importar_a_wishlist
+
+    _, Sesion, _ = base
+    with Sesion() as sesion:
+        agregar_a_wishlist(sesion, "Fell the Profane", "Viejo", dueno="Pepe")
+        marcar_en_coleccion(sesion, "Pepe", "Fell the Profane", True)
+        lista = parsear_texto("Commander\n1 Kefka, Court Mage // Kefka, Ruler of Ruin\n"
+                              "Deck\n1 Fell the Profane // Fell Mire")
+        importar_a_wishlist(sesion, lista, nombre_mazo="Kefka", dueno="Pepe")
+        assert set(sesion.scalars(select(Wishlist.carta_nombre))) == {"Fell the Profane", "Kefka, Court Mage"}
+        assert set(sesion.scalars(select(MazoCarta.carta_nombre))) == {"Fell the Profane", "Kefka, Court Mage"}
+        assert set(sesion.scalars(select(MazoEntrada.carta_nombre))) == {"Fell the Profane", "Kefka, Court Mage"}
+        fell = [m for m in membresias(sesion)["Fell the Profane"] if m.mazo == "Kefka"]
+        assert fell and not fell[0].pendiente
+        # Marcar con el nombre completo también calza (antes: «no está en la wishlist»).
+        marcar_en_coleccion(sesion, "Pepe", "Kefka, Court Mage // Kefka, Ruler of Ruin", True)
+
+
+def test_buscar_carta_y_el_sondeo_usan_el_nombre_oficial() -> None:
+    from src.busqueda import carta_desde_scryfall
+    from src.sondeo_set import cartas_desde_scryfall
+
+    carta = {"name": "Malakir Rebirth // Malakir Mire", "layout": "modal_dfc"}
+    assert carta_desde_scryfall("malakir rebirth", carta, []).nombre == "Malakir Rebirth"
+    assert [c.nombre for c in cartas_desde_scryfall([
+        {**carta, "collector_number": "111"}, {"name": "Fire // Ice", "layout": "split", "collector_number": "1"}])] == [
+        "Malakir Rebirth", "Fire // Ice"]
+
+
+def test_unificar_junta_las_dos_filas_de_la_misma_carta(base) -> None:  # noqa: F811
+    """Lo que hace `scripts/unificar_nombres.py` con los 13 pares de producción: una sola fila de
+    wishlist, de marca y de historial; las ofertas repetidas en la misma corrida, una vez."""
+    from sqlalchemy import select, text
+
+    from src.db.models import Carta, Coleccion, MazoCarta, Wishlist
+    from src.db.nombres import unificar_nombre
+    from src.db.wishlist import agregar_a_wishlist, marcar_en_coleccion
+    from tests.test_api import _sembrar
+
+    _, Sesion, _ = base
+    _sembrar(Sesion)  # «Defile» con sus ofertas en una corrida
+    with Sesion() as sesion:
+        agregar_a_wishlist(sesion, "Defile // Otra Cara", "De Mari", dueno="Mari")  # sin catálogo: queda así
+        marcar_en_coleccion(sesion, "Mari", "Defile // Otra Cara", True)
+        marcar_en_coleccion(sesion, "Pepe", "Defile // Otra Cara", True)
+        marcar_en_coleccion(sesion, "Pepe", "Defile", True)
+        vieja = Carta(nombre="Defile // Otra Cara", mazo="De Mari", tipo="carta")
+        sesion.add(vieja)
+        sesion.flush()
+        id_defile = sesion.scalar(select(Carta.id).where(Carta.nombre == "Defile"))
+        antes = sesion.execute(text("SELECT count(*) FROM fact_precios WHERE carta_id = :i"), {"i": id_defile}).scalar()
+        # Las mismas ofertas con el otro nombre (repetidas) y una distinta.
+        sesion.execute(text("""INSERT INTO fact_precios (ejecucion_id, carta_id, tienda_id, edicion, idioma, acabado,
+                                   estado, variantes, precio_clp, fecha_extraccion, stock)
+                               SELECT ejecucion_id, :v, tienda_id, edicion, idioma, acabado, estado, variantes,
+                                   precio_clp, fecha_extraccion, stock FROM fact_precios WHERE carta_id = :d"""),
+                       {"v": vieja.id, "d": id_defile})
+        sesion.execute(text("""INSERT INTO fact_precios (ejecucion_id, carta_id, tienda_id, edicion, idioma, acabado,
+                                   estado, variantes, precio_clp, fecha_extraccion, stock)
+                               SELECT ejecucion_id, :v, tienda_id, edicion, idioma, acabado, estado, variantes,
+                                   precio_clp + 1, fecha_extraccion, stock FROM fact_precios WHERE carta_id = :d LIMIT 1"""),
+                       {"v": vieja.id, "d": id_defile})
+        sesion.commit()
+
+        unificar_nombre(sesion, "Defile // Otra Cara", "Defile")
+        sesion.commit()
+
+        assert sesion.scalar(select(Wishlist).where(Wishlist.carta_nombre == "Defile // Otra Cara")) is None
+        assert sesion.scalar(select(Carta).where(Carta.nombre == "Defile // Otra Cara")) is None
+        assert sorted(sesion.execute(select(Coleccion.dueno).where(Coleccion.carta_nombre == "Defile")).scalars()) == [
+            "Mari", "Pepe"]
+        assert {m.carta_nombre for m in sesion.scalars(select(MazoCarta))} >= {"Defile"}
+        assert sesion.execute(text("SELECT count(*) FROM fact_precios WHERE carta_id = :i"),
+                              {"i": id_defile}).scalar() == antes + 1
+        assert sesion.execute(text("PRAGMA foreign_key_check")).all() == []
