@@ -13,7 +13,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
 import {
-  useAnalisisMazo, useArmarMazo, useBorrarMazo, useCompartirMazo, useCopiarMazo, useCorregirEntrada, useImpresiones, useMarcarLaTengo, useMazo,
+  useAnalisisMazo, useArmarMazo, useBorrarMazo, useCompartirMazo, useCopiarMazo, useVolverAlComandanteDeLaFuente, useCorregirEntrada, useImpresiones, useMarcarLaTengo, useMazo,
   useMazos, useMazosPublicos, usePausarMazo, useReimportarMazo, usePersonas,
 } from '../api/consultas'
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
@@ -191,6 +191,23 @@ function Cifras({ items }: { items: { etiqueta: ReactNode; valor: string; detall
         </div>
       ))}
     </dl>
+  )
+}
+
+/** Volver al comandante de la fuente (2026-12-08): solo si se eligió otro a mano y hay de dónde
+ *  traerlo. Una lista pegada vuelve pegándola con «Commander», que manda sobre la elección. */
+function VolverAlComandante({ mazo }: { mazo: ResumenMazo }) {
+  const volver = useVolverAlComandanteDeLaFuente(mazo.id)
+  if (!mazo.comandante_elegido || !mazo.fuente_url) return null
+  return (
+    <>
+      <Boton tamano="sm" variante="fantasma" icono={<RefreshCw className="size-4" />} cargando={volver.isPending}
+             title="Olvida el comandante elegido a mano y trae la lista de la fuente con su comandante"
+             onClick={() => volver.mutate()}>
+        Volver al de la fuente
+      </Boton>
+      {volver.error && <span className="text-sm text-malo">{volver.error.message}</span>}
+    </>
   )
 }
 
@@ -673,6 +690,7 @@ export function Mazo() {
                   Cambiar comandante
                 </Boton>
               )}
+              <VolverAlComandante mazo={mazo} />
               {!mazo.sin_lista && <Compartir mazo={mazo} />}
               <AccionesDelMazo mazo={mazo} />
             </div>}

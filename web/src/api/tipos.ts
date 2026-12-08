@@ -669,6 +669,8 @@ export interface ResumenMazo {
   faltan: number
   /** Un mazo de antes de la F3: hay que volver a importarlo para tener su lista. */
   sin_lista: boolean
+  /** El comandante se eligió a mano: se puede volver al de la fuente (2026-12-08). */
+  comandante_elegido?: boolean
   /** En «Mis mazos»: lo que le propusieron sus amigos y espera respuesta (2026-12-08). */
   propuestas_pendientes?: number
 }

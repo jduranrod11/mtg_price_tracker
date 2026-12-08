@@ -592,9 +592,13 @@ def importar_a_wishlist(
     destino.bracket_moxfield, destino.bracket_declarado = mazo.bracket_moxfield, mazo.bracket_declarado
     session.flush()
     # El comandante elegido a mano manda sobre el de la fuente (2026-12-07): la fuente puede no
-    # traerlo (una lista pegada sin «Commander») o traer otro.
+    # traerlo (una lista pegada sin «Commander») o traer otro (Moxfield, que siempre trae el suyo).
+    # Pero una lista **pegada que sí declara su comandante** lo está eligiendo: manda ella, y la
+    # elección se olvida (2026-12-08; antes quedaba pegada sin forma de volver).
     elegidos = comandantes_elegidos(destino)
-    if elegidos:
+    if elegidos and not mazo.url and any(c.seccion == COMANDANTE for c in mazo.cartas):
+        destino.comandantes_elegidos = None
+    elif elegidos:
         mazo = replace(mazo, cartas=poner_comandantes(mazo.cartas, elegidos))
 
     previas = {

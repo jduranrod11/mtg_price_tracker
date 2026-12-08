@@ -560,6 +560,15 @@ export function useCambiarComandante(id: number) {
   })
 }
 
+/** Olvidar el comandante elegido a mano y traer de nuevo el de la fuente (2026-12-08). */
+export function useVolverAlComandanteDeLaFuente(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: () => api.post<ResultadoReimportacion>(`/api/mazos/${id}/comandante/fuente`),
+    onSuccess: invalidar,
+  })
+}
+
 export function useReimportarMazo(id: number) {
   const invalidar = useInvalidarMazos()
   return useMutation({

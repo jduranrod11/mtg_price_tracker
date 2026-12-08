@@ -49,6 +49,7 @@ from src.mazos import (
     descargar_mazo,
     es_tierra_basica,
     aplicar_cambio,
+    MazoImportado,
     cambiar_comandantes,
     copiar_mazo,
     importar_a_wishlist,
@@ -106,6 +107,8 @@ def _resumen(mazo: Mazo, entradas: list, tiene: set, mirada: Optional[str] = Non
         "faltan": len(faltan),
         # Un mazo de antes de la F3 no tiene su lista completa hasta volver a importarlo.
         "sin_lista": not entradas,
+        # El comandante se eligió a mano (2026-12-07): se puede volver al de la fuente.
+        "comandante_elegido": bool(mazo.comandantes_elegidos),
     }
 
 
@@ -645,8 +648,33 @@ def cambiar_armado(mazo_id: int, pedido: Armado, cache: CacheDatos = Depends(obt
     return valor_json({"armado": pedido.armado, "guardado": pedido.guardar, **respuesta})
 
 
+@router.post("/{mazo_id}/comandante/fuente", dependencies=[Depends(_mazo_propio)])
+def volver_al_comandante_de_la_fuente(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Olvida el comandante elegido a mano y vuelve a importar el mazo desde su fuente, que trae el
+    suyo (2026-12-08). Solo con URL: una lista pegada vuelve a su comandante pegándola de nuevo con
+    «Commander», que manda sobre la elección."""
+    with cache.sesiones() as sesion:
+        try:
+            mazo = db_mazos.obtener_mazo(sesion, mazo_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        if not mazo.fuente_url:
+            raise HTTPException(status_code=422, detail="Este mazo no tiene fuente: pega de nuevo su lista con «Commander» y esa manda.")
+    # Se baja primero: si la fuente no responde, la elección sigue como estaba.
+    try:
+        descargado = descargar_mazo(mazo.fuente_url)
+    except MazoNoDisponible as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return _reimportar(mazo_id, request, cache, descargado, olvidar_eleccion=True)
+
+
 @router.post("/{mazo_id}/reimportar", dependencies=[Depends(_mazo_propio)])
 def reimportar(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    return _reimportar(mazo_id, request, cache)
+
+
+def _reimportar(mazo_id: int, request: Request, cache: CacheDatos,
+                descargado: Optional[MazoImportado] = None, olvidar_eleccion: bool = False) -> dict:
     """Vuelve a bajar el mazo de su URL (Moxfield, Archidekt) y lo sincroniza.
 
     Para los mazos de antes de la F3, que no tienen su lista completa, y para traer los
@@ -663,11 +691,15 @@ def reimportar(mazo_id: int, request: Request, cache: CacheDatos = Depends(obten
         secciones = set(SECCIONES_POR_DEFECTO) | db_mazos.secciones_de(sesion, mazo_id)
     if not url:
         raise HTTPException(status_code=422, detail="Este mazo no tiene URL de origen: impórtalo de nuevo desde Ajustes.")
-    try:
-        descargado = descargar_mazo(url)
-    except MazoNoDisponible as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    if descargado is None:
+        try:
+            descargado = descargar_mazo(url)
+        except MazoNoDisponible as e:
+            raise HTTPException(status_code=502, detail=str(e))
     with cache.sesiones() as sesion:
+        if olvidar_eleccion:
+            # En la misma transacción que la importación (que hace el commit): si falla, la elección sigue.
+            db_mazos.obtener_mazo(sesion, mazo_id).comandantes_elegidos = None
         try:
             resultado = importar_a_wishlist(sesion, descargado, secciones, nombre_mazo=nombre, dueno=dueno)
         except MazoEnConflicto as e:
