@@ -10,38 +10,39 @@ import type {
   AlcanceWhatsapp,
   AnalisisMazo,
   AvanceCorrida,
-  ResultadoComandante,
   AvanceSondeo,
   Busqueda,
   Carrito,
   Coleccion,
   Comparacion,
+  Compra,
   DetalleMazo,
   DetalleSondeo,
   EntradaHistorial,
   Estado,
   Evolucion,
   ImpresionCatalogo,
+  ImpresionesOferta,
   MazoArmadoNuevo,
   MejoraMazo,
   OfertasCarta,
   Optimizacion,
   ParametrosCarrito,
+  Persona,
+  PropuestaMazo,
   PuntoSerie,
   Renovacion,
   ResultadoArmado,
+  ResultadoComandante,
   ResultadoImportacion,
   ResultadoReimportacion,
   ResumenCarta,
+  ResumenCompras,
   ResumenMazo,
   Salud,
   SetsSondeados,
   Tienda,
   Whatsapp,
-  Compra,
-  ImpresionesOferta,
-  Persona,
-  ResumenCompras,
 } from './tipos'
 
 export const claves = {
@@ -467,7 +468,28 @@ export function useMazosPublicos(activo: boolean) {
 export function useCompartirMazo(id: number) {
   const invalidar = useInvalidarMazos()
   return useMutation({
-    mutationFn: (publico: boolean) => api.enviar<{ publico: boolean }>('PUT', `/api/mazos/${id}/publico`, { publico }),
+    mutationFn: (pedido: { publico: boolean; pide_ofertas?: boolean }) =>
+      api.enviar<{ publico: boolean; pide_ofertas: boolean }>('PUT', `/api/mazos/${id}/publico`, pedido),
+    onSuccess: invalidar,
+  })
+}
+
+/** Proponerle algo al dueño de un mazo compartido: «yo la tengo» o un cambio (2026-12-08). */
+export function useProponer(mazoId: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (pedido: { tipo: 'tengo' | 'cambio'; pon?: string | null; saca?: string | null; nota?: string | null }) =>
+      api.post<PropuestaMazo>(`/api/mazos/${mazoId}/propuestas`, pedido),
+    onSuccess: invalidar,
+  })
+}
+
+/** El dueño acepta (un cambio aceptado se aplica al mazo) o descarta. */
+export function useResponderPropuesta(mazoId: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: ({ id, estado }: { id: number; estado: 'aceptada' | 'descartada' }) =>
+      api.enviar<PropuestaMazo>('PUT', `/api/mazos/${mazoId}/propuestas/${id}`, { estado }),
     onSuccess: invalidar,
   })
 }

@@ -360,6 +360,58 @@ def copiar_mazo(session: Session, mazo_id: int, dueno: str) -> Mazo:
     return session.execute(select(Mazo).where(Mazo.nombre == nombre)).scalar_one()
 
 
+def aplicar_cambio(session: Session, mazo_id: int, saca: Optional[str], pon: Optional[str]) -> None:
+    """Un cambio que el dueño aceptó (2026-12-08): sale una copia de `saca` del mazo principal y
+    entra `pon`. Como `cambiar_comandantes`, sin la sincronización de `importar_a_wishlist` (que
+    sacaría las cartas agregadas desde la wishlist): cambian solo esas entradas y su membresía. Lo
+    corregido a mano sigue corregido (`reemplazar_entradas`). Con commit. ValueError si ya no aplica."""
+    from src.db.mazos import obtener_mazo
+
+    mazo = obtener_mazo(session, mazo_id)
+    entradas = entradas_de(session, mazo_id)
+    cartas = [CartaImportada(e.carta_nombre, e.cantidad, e.seccion, scryfall_id=e.scryfall_id, set_code=e.set_code,
+                             numero=e.numero, acabado=e.acabado or "nonfoil", idioma=e.idioma, proxy=bool(e.proxy))
+              for e in entradas]
+    if saca:
+        i = next((i for i, c in enumerate(cartas) if c.nombre == saca and c.seccion != COMANDANTE), None)
+        if i is None:
+            raise ValueError(f"«{saca}» ya no está en el mazo.")
+        if cartas[i].cantidad > 1:
+            cartas[i] = replace(cartas[i], cantidad=cartas[i].cantidad - 1)
+        else:
+            del cartas[i]
+    if pon:
+        if not es_tierra_basica(pon) and any(c.nombre == pon for c in cartas):
+            raise ValueError(f"«{pon}» ya está en el mazo.")
+        i = next((i for i, c in enumerate(cartas) if c.nombre == pon and c.seccion == MAINBOARD), None)
+        if i is not None:
+            cartas[i] = replace(cartas[i], cantidad=cartas[i].cantidad + 1)
+        else:
+            cartas.append(CartaImportada(pon, 1, MAINBOARD))
+    reemplazar_entradas(session, mazo_id, (
+        {"seccion": c.seccion, "carta_nombre": c.nombre, "cantidad": c.cantidad, "scryfall_id": c.scryfall_id,
+         "set_code": c.set_code, "numero": c.numero, "acabado": c.acabado, "idioma": c.idioma, "proxy": c.proxy}
+        for c in cartas
+    ))
+    # La membresía, como al importar: la que entra se busca para el dueño (y se reactiva si la
+    # había apagado un mazo borrado); la que sale del todo deja de buscarse para este mazo.
+    if pon and not es_tierra_basica(pon):
+        entrada = next((w for w in listar_wishlist(session) if w.carta_nombre == pon), None)
+        if entrada is None:
+            agregar_a_wishlist(session, pon)
+        elif not entrada.activa and entrada.apagada_por_mazo:
+            entrada.activa, entrada.apagada_por_mazo = True, False
+        poner_en_mazo(session, mazo, pon, seccion=MAINBOARD)
+    if saca and not any(c.nombre == saca for c in cartas):
+        fila = session.execute(
+            select(MazoCarta).where(MazoCarta.mazo_id == mazo.id, MazoCarta.carta_nombre == saca)
+        ).scalar_one_or_none()
+        if fila is not None:
+            fila.en_mazo = False
+    session.commit()
+    logger.info(f"Mazo '{mazo.nombre}': cambio aceptado (sale {saca or '—'}, entra {pon or '—'}).")
+
+
 # --- El comandante elegido a mano (2026-12-07) -------------------------------
 
 def comandantes_elegidos(mazo: Mazo) -> List[str]:

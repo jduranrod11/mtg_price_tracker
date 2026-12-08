@@ -781,3 +781,89 @@ def test_copiar_un_mazo_compartido_a_los_propios(app, base) -> None:  # noqa: F8
     assert adriano.post(f"/api/mazos/{id_mari}/copiar").json()["nombre"] == "Mazo de Mari (de Mari) 2"
     # El original no cambió de dueño ni de cartas.
     assert mari.get(f"/api/mazos/{id_mari}").json()["entradas"] == original["entradas"]
+
+
+def test_yo_la_tengo_solo_si_el_dueno_lo_pide(app, base, monkeypatch) -> None:  # noqa: F811
+    """2026-12-08: quien mira un mazo compartido ve cuáles de las cartas que le faltan al dueño tiene
+    él, para ofrecérselas; solo si el dueño lo pidió, y solo esas (no todo lo que le falta)."""
+    from src.db import catalogo as db_catalogo
+    from src.db.wishlist import marcar_en_coleccion
+
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: None)
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    adriano = _entrar(app, "adriano")
+    with Sesion() as sesion:
+        marcar_en_coleccion(sesion, "Adriano", "Sol Ring", True)
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True})
+    visto = adriano.get(f"/api/mazos/{id_mari}").json()
+    assert visto["puedes_ofrecer"] == [] and visto["pide_ofertas"] is False
+    assert adriano.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "tengo", "pon": "Sol Ring"}).status_code == 403
+
+    assert mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True, "pide_ofertas": True}).json()["pide_ofertas"]
+    assert adriano.get(f"/api/mazos/{id_mari}").json()["puedes_ofrecer"] == ["Sol Ring"]   # Defile no: no la tiene
+    oferta = adriano.post(f"/api/mazos/{id_mari}/propuestas",
+                          json={"tipo": "tengo", "pon": "Sol Ring", "nota": "te la presto"})
+    assert oferta.status_code == 200 and oferta.json()["estado"] == "pendiente"
+    assert adriano.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "tengo", "pon": "Sol Ring"}).status_code == 422
+    assert adriano.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "tengo", "pon": "Defile"}).status_code == 422
+    # Mari la ve en su mazo y en la tarjeta; Adriano no puede responder por ella.
+    assert [(p["autor"], p["pon"], p["nota"]) for p in mari.get(f"/api/mazos/{id_mari}").json()["propuestas"]] == [
+        ("Adriano", "Sol Ring", "te la presto")]
+    assert mari.get("/api/mazos").json()["mazos"][0]["propuestas_pendientes"] == 1
+    pid = oferta.json()["id"]
+    assert adriano.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).status_code == 403
+    assert mari.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).json()["estado"] == "aceptada"
+    assert adriano.get(f"/api/mazos/{id_mari}").json()["propuestas"][0]["estado"] == "aceptada"
+    # Dejar de compartirlo apaga también el «yo la tengo».
+    assert mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": False}).json()["pide_ofertas"] is False
+
+
+def test_sugerir_un_cambio_y_aceptarlo_lo_aplica(app, base, tmp_path, monkeypatch) -> None:  # noqa: F811
+    """2026-12-08: el amigo propone «saca esta, pon esta»; se valida que la carta exista, sea legal
+    y calce con la identidad; el dueño la acepta y el mazo cambia (y lo que se busca para él)."""
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session as SesionCatalogo
+
+    from src.db import catalogo as db_catalogo
+    from src.db.modelos_catalogo import CartaOracle
+    from src.db.models import MazoCarta, MazoEntrada, Wishlist
+
+    motor = create_engine(f"sqlite:///{(tmp_path / 'catalogo.db').as_posix()}")
+    db_catalogo.asegurar_esquema(motor)
+    with SesionCatalogo(motor) as s:
+        for oid, nombre, identidad, legal in [("t", "Tergrid, God of Fright // Tergrid's Lantern", "B", "legal"),
+                                              ("d", "Dark Ritual", "B", "legal"), ("b", "Lightning Bolt", "R", "legal"),
+                                              ("l", "Black Lotus", "", "banned"), ("s", "Sol Ring", "", "legal")]:
+            s.add(CartaOracle(oracle_id=oid, nombre=nombre, layout="modal_dfc" if oid == "t" else "normal",
+                              identidad_color=identidad, legal_commander=legal))
+        s.commit()
+    monkeypatch.setattr(db_catalogo, "sesion_si_hay_catalogo", lambda: SesionCatalogo(motor))
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    with Sesion() as sesion:
+        sesion.add(MazoEntrada(mazo_id=id_mari, seccion="comandante", carta_nombre="Tergrid, God of Fright", cantidad=1))
+        sesion.commit()
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True})
+    adriano = _entrar(app, "adriano")
+
+    def proponer(**cuerpo) -> object:
+        return adriano.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "cambio", **cuerpo})
+    assert proponer(saca="Defile", pon="Lightning Bolt").status_code == 422   # rojo en un mazo negro
+    assert proponer(pon="Black Lotus").status_code == 422                     # prohibida
+    assert proponer(pon="Nonexistent Card").status_code == 422
+    assert proponer(pon="Sol Ring").status_code == 422                        # ya está
+    assert proponer(saca="Tergrid, God of Fright").status_code == 422         # el comandante no
+    cambio = proponer(saca="Defile", pon="dark ritual", nota="más rápido")
+    assert cambio.status_code == 200 and (cambio.json()["saca"], cambio.json()["pon"]) == ("Defile", "Dark Ritual")
+
+    pid = cambio.json()["id"]
+    assert mari.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).status_code == 200
+    with Sesion() as sesion:
+        entradas = {e.carta_nombre: e.seccion for e in sesion.scalars(select(MazoEntrada).where(MazoEntrada.mazo_id == id_mari))}
+        assert "Defile" not in entradas and entradas["Dark Ritual"] == "mainboard"
+        miembros = {m.carta_nombre: m.en_mazo for m in sesion.scalars(select(MazoCarta).where(MazoCarta.mazo_id == id_mari))}
+        assert miembros["Dark Ritual"] is True and miembros["Defile"] is False
+        assert sesion.scalar(select(Wishlist).where(Wishlist.carta_nombre == "Dark Ritual")) is not None
+    # Ya respondida: no se responde dos veces.
+    assert mari.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).status_code == 422

@@ -33,7 +33,8 @@ from src.coleccion import SECCIONES_ARMADAS, armar_mazo, corregir_entrada, desar
 from src.db import coleccion as db_coleccion
 from src.db import catalogo as db_catalogo
 from src.db import mazos as db_mazos
-from src.db.models import Mazo
+from src.db import propuestas as db_propuestas
+from src.db.models import Mazo, PropuestaMazo
 from src.db.modelos_catalogo import CartaOracle
 from src.db.wishlist import (DUENO_POR_DEFECTO, borrar_mazo, cambiar_mazo_activo, marcar_en_coleccion, marcas_de,
                              quien_la_tiene)
@@ -47,6 +48,7 @@ from src.mazos import (
     MazoNoDisponible,
     descargar_mazo,
     es_tierra_basica,
+    aplicar_cambio,
     cambiar_comandantes,
     copiar_mazo,
     importar_a_wishlist,
@@ -167,8 +169,11 @@ def listar(request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict
         if persona is not None:   # un amigo ve solo sus mazos
             consulta = consulta.filter(Mazo.dueno == persona)
         mazos = [_resumen(m, db_mazos.entradas_de(sesion, m.id), tiene) for m in consulta]
+        # Lo que le propusieron sus amigos y espera respuesta (2026-12-08): una insignia en la tarjeta.
+        pendientes = db_propuestas.pendientes_por_mazo(sesion, [m["id"] for m in mazos])
     for m in mazos:
         m["identidad"] = _identidad(m["comandantes"])
+        m["propuestas_pendientes"] = pendientes.get(m["id"], 0)
     return valor_json({"mazos": mazos})
 
 
@@ -479,6 +484,14 @@ def detalle(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_
         fila["subtotal_clp"] = (precio["subtotal_clp"] * fila["cantidad"]
                                 if precio and precio.get("subtotal_clp") is not None else None)
     revision = _revisar_comandante([(e.carta_nombre, e.cantidad, e.seccion) for e in entradas]) if lista else None
+    with cache.sesiones() as sesion:
+        # El dueño (o el administrador) ve todas; quien mira, solo las suyas, con su estado.
+        propuestas = [_propuesta_json(p) for p in db_propuestas.de_mazo(sesion, mazo_id, espectador)]
+    resumen["propuestas"] = propuestas
+    resumen["pide_ofertas"] = bool(mazo.pide_ofertas)
+    # «Yo la tengo»: si el dueño lo pidió, las cartas que le faltan a él y tiene quien mira.
+    resumen["puedes_ofrecer"] = (_puede_ofrecer(entradas, tiene, mazo.dueno, espectador)
+                                 if espectador is not None and mazo.pide_ofertas else [])
     if espectador is not None:
         # Si lo armó (tiene esas cartas) o pausó su búsqueda es del dueño, no de quien mira.
         resumen.update(armado=None, activo=True)
@@ -669,6 +682,8 @@ class Interruptor(BaseModel):
 
 class Compartir(BaseModel):
     publico: bool
+    # «Yo la tengo» (2026-12-08): que quien mira vea cuáles de las que te faltan tiene, para ofrecértelas.
+    pide_ofertas: Optional[bool] = None
 
 
 @router.post("/{mazo_id}/copiar", dependencies=[Depends(_mazo_visible)])
@@ -694,11 +709,114 @@ def compartir(mazo_id: int, pedido: Compartir, cache: CacheDatos = Depends(obten
     entró a la app (Fase 4)."""
     with cache.sesiones() as sesion:
         try:
-            db_mazos.cambiar_publico(sesion, mazo_id, pedido.publico)
+            mazo = db_mazos.cambiar_publico(sesion, mazo_id, pedido.publico, pedido.pide_ofertas)
         except ValueError as e:
             raise HTTPException(status_code=404, detail=str(e))
+        respuesta = {"id": mazo_id, "publico": bool(mazo.publico), "pide_ofertas": bool(mazo.pide_ofertas)}
     cache.invalidar()
-    return {"id": mazo_id, "publico": pedido.publico}
+    return respuesta
+
+
+# --- Lo que un amigo le propone al dueño (2026-12-08) ---------------------------------------------
+
+def _propuesta_json(p: PropuestaMazo) -> dict:
+    return {"id": p.id, "autor": p.autor, "tipo": p.tipo, "pon": p.pon, "saca": p.saca, "nota": p.nota,
+            "estado": p.estado, "creada_utc": p.creada_utc, "resuelta_utc": p.resuelta_utc}
+
+
+def _puede_ofrecer(entradas: list, tiene: set, dueno: str, quien: str) -> List[str]:
+    """Las cartas del mazo que le faltan al dueño y tiene `quien`: solo esas se le muestran (no todo
+    lo que le falta al dueño)."""
+    return sorted({e.carta_nombre for e in entradas
+                   if e.seccion in SECCIONES_ARMADAS and not es_tierra_basica(e.carta_nombre)
+                   and (dueno, e.carta_nombre) not in tiene and (quien, e.carta_nombre) in tiene})
+
+
+class PedidoPropuesta(BaseModel):
+    tipo: str = Field(pattern=r"^(tengo|cambio)$")
+    pon: Optional[str] = Field(default=None, max_length=200)
+    saca: Optional[str] = Field(default=None, max_length=200)
+    nota: Optional[str] = Field(default=None, max_length=db_propuestas.NOTA_MAX)
+
+
+@router.post("/{mazo_id}/propuestas", dependencies=[Depends(_mazo_visible)])
+def proponer(mazo_id: int, pedido: PedidoPropuesta, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Un amigo le propone algo al dueño de un mazo compartido: «yo la tengo» (si el dueño lo pidió)
+    o un cambio. Se valida aquí lo que el dueño no tendría cómo arreglar: una carta que no existe, que
+    no calza con la identidad del mazo o que ya está."""
+    with cache.sesiones() as sesion:
+        try:
+            mazo = db_mazos.obtener_mazo(sesion, mazo_id)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        autor = _espectador(request, mazo)
+        if autor is None:
+            raise HTTPException(status_code=403, detail="Es tu mazo: cámbialo directamente.")
+        entradas = db_mazos.entradas_de(sesion, mazo_id)
+        en_mazo = {e.carta_nombre for e in entradas}
+        pon, saca = (pedido.pon or "").strip() or None, (pedido.saca or "").strip() or None
+        if pedido.tipo == db_propuestas.TENGO:
+            if not mazo.pide_ofertas:
+                raise HTTPException(status_code=403, detail=f"{mazo.dueno} no pidió que le ofrezcan cartas.")
+            if pon not in _puede_ofrecer(entradas, quien_la_tiene(sesion), mazo.dueno, autor):
+                raise HTTPException(status_code=422, detail="Solo puedes ofrecer una carta que le falte y que tú tengas.")
+            saca = None
+        else:
+            if saca is not None and saca not in {e.carta_nombre for e in entradas if e.seccion != COMANDANTE}:
+                raise HTTPException(status_code=422, detail=f"«{saca}» no está en el mazo principal.")
+            if pon is not None:
+                pon = _carta_para_el_mazo(pon, [e.carta_nombre for e in entradas if e.seccion == COMANDANTE], en_mazo)
+        try:
+            propuesta = db_propuestas.crear_propuesta(sesion, mazo_id, autor, pedido.tipo, pon, saca, pedido.nota)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        return valor_json(_propuesta_json(propuesta))
+
+
+def _carta_para_el_mazo(texto: str, comandantes: List[str], en_mazo: set) -> str:
+    """El nombre oficial de la carta que se propone agregar, o 422: que exista, que sea legal en
+    Commander, que calce con la identidad de los comandantes y que no esté ya (salvo una básica)."""
+    sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
+    if sesion_catalogo is None:
+        raise HTTPException(status_code=409, detail="El catálogo de Scryfall no está cargado: no se puede revisar la carta.")
+    try:
+        carta = _carta_escrita(sesion_catalogo, texto)
+    finally:
+        sesion_catalogo.close()
+    if carta is None:
+        raise HTTPException(status_code=422, detail=f"«{texto}» no está en el catálogo de Scryfall.")
+    nombre = nombre_oficial(carta.nombre, carta.layout)
+    if (carta.legal_commander or "") != "legal":
+        raise HTTPException(status_code=422, detail=f"«{nombre}» no es legal en Commander.")
+    identidad = _identidad(comandantes)
+    if identidad is not None and not set(carta.identidad_color or "") <= set(identidad):
+        raise HTTPException(status_code=422, detail=f"«{nombre}» no calza con la identidad de color del mazo.")
+    if nombre in en_mazo and not es_tierra_basica(nombre):
+        raise HTTPException(status_code=422, detail=f"«{nombre}» ya está en el mazo.")
+    return nombre
+
+
+class Respuesta(BaseModel):
+    estado: str = Field(pattern=r"^(aceptada|descartada)$")
+
+
+@router.put("/{mazo_id}/propuestas/{propuesta_id}", dependencies=[Depends(_mazo_propio)])
+def responder(mazo_id: int, propuesta_id: int, pedido: Respuesta, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """El dueño acepta o descarta. Un cambio aceptado se aplica al mazo (si el mazo viene de
+    Moxfield, volver a importarlo trae la lista de allá: el aviso lo dice el front)."""
+    with cache.sesiones() as sesion:
+        try:
+            propuesta = db_propuestas.obtener_pendiente(sesion, mazo_id, propuesta_id)
+            if pedido.estado == db_propuestas.ACEPTADA and propuesta.tipo == db_propuestas.CAMBIO:
+                aplicar_cambio(sesion, mazo_id, propuesta.saca, propuesta.pon)
+            db_propuestas.resolver(sesion, propuesta, pedido.estado)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        except MazoEnConflicto as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        respuesta = _propuesta_json(propuesta)
+    cache.invalidar()
+    return valor_json(respuesta)
 
 
 @router.patch("/{mazo_id}", dependencies=[Depends(_mazo_propio)])

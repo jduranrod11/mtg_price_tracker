@@ -24,6 +24,7 @@ import { Deckbox } from '../componentes/Deckbox'
 import { DondeComprarlo } from '../componentes/DondeComprarlo'
 import { ManoDePrueba } from '../componentes/ManoDePrueba'
 import { MejorarMazo } from '../componentes/MejorarMazo'
+import { AyudarAlDueno, PropuestasParaElDueno } from '../componentes/PropuestasMazo'
 import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../api/tipos'
 import { Identidad } from '../componentes/Mana'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
@@ -99,7 +100,7 @@ function CopiarAMisMazos({ mazo }: { mazo: ResumenMazo }) {
 
 /** Compartir el mazo (Fase 4): público lo abre cualquiera que entró a la app, sin poder cambiarlo.
  *  Compartirlo copia el enlace de una vez, que es para lo que se comparte. */
-function Compartir({ mazo }: { mazo: ResumenMazo }) {
+function Compartir({ mazo }: { mazo: DetalleMazo }) {
   const compartir = useCompartirMazo(mazo.id)
   const [copiado, setCopiado] = useState<'si' | 'no' | null>(null)
   const copiar = async () => {
@@ -116,7 +117,7 @@ function Compartir({ mazo }: { mazo: ResumenMazo }) {
     return (
       <Boton tamano="sm" variante="fantasma" icono={<Globe className="size-4" />} cargando={compartir.isPending}
              title="Lo abre, sin poder cambiarlo, cualquiera que entró a la app"
-             onClick={() => compartir.mutate(true, { onSuccess: () => void copiar() })}>
+             onClick={() => compartir.mutate({ publico: true }, { onSuccess: () => void copiar() })}>
         Compartir
       </Boton>
     )
@@ -128,9 +129,16 @@ function Compartir({ mazo }: { mazo: ResumenMazo }) {
       </Boton>
       {copiado === 'no' && <span className="text-sm text-suave">No se pudo copiar: toca «Copiar enlace» o comparte la dirección de esta página.</span>}
       <Boton tamano="sm" variante="fantasma" icono={<Lock className="size-4" />} cargando={compartir.isPending}
-             onClick={() => compartir.mutate(false)}>
+             onClick={() => compartir.mutate({ publico: false })}>
         Dejar de compartir
       </Boton>
+      {/* «Yo la tengo» (2026-12-08): lo decide el dueño, porque muestra qué le falta. */}
+      <label className="flex items-center gap-2 text-sm text-suave"
+             title="Quien abra el mazo ve cuáles de las cartas que te faltan tiene, y te las puede ofrecer">
+        <input type="checkbox" checked={mazo.pide_ofertas} disabled={compartir.isPending}
+               onChange={(e) => compartir.mutate({ publico: true, pide_ofertas: e.target.checked })} />
+        Que me ofrezcan lo que me falta
+      </label>
       {compartir.error && <span className="text-sm text-malo">{compartir.error.message}</span>}
     </>
   )
@@ -237,6 +245,11 @@ function TarjetaMazo({ m, ajeno = false, paraTi = ajeno }: { m: ResumenMazo; aje
             {!m.sin_lista && <Identidad colores={m.identidad} />}
             {ajeno ? null : <EstadoMazo mazo={m} />}
             {!ajeno && m.publico && <Insignia tono="info">público</Insignia>}
+            {!ajeno && (m.propuestas_pendientes ?? 0) > 0 && (
+              <Insignia tono="acento" title="Lo que te propusieron tus amigos y espera tu respuesta">
+                {m.propuestas_pendientes} {m.propuestas_pendientes === 1 ? 'propuesta' : 'propuestas'}
+              </Insignia>
+            )}
           </div>
           {!m.sin_lista && (
             <p className="text-sm text-suave">
@@ -664,8 +677,10 @@ export function Mazo() {
               <AccionesDelMazo mazo={mazo} />
             </div>}
             {propio && cambiandoComandante && <CambiarComandante mazo={mazo} alCerrar={() => setCambiandoComandante(false)} />}
+            {propio && <PropuestasParaElDueno mazo={mazo} />}
             {propio && <Armado mazo={mazo} />}
             {costo && mazo.tasa != null && mazo.tasa > 0 && !mazo.sin_lista && <DondeComprarlo costo={costo} entradas={mazo.entradas} />}
+            {!propio && !mazo.sin_lista && <AyudarAlDueno mazo={mazo} />}
           </div>
 
           {mazo.sin_lista ? (

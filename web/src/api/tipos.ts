@@ -669,6 +669,22 @@ export interface ResumenMazo {
   faltan: number
   /** Un mazo de antes de la F3: hay que volver a importarlo para tener su lista. */
   sin_lista: boolean
+  /** En «Mis mazos»: lo que le propusieron sus amigos y espera respuesta (2026-12-08). */
+  propuestas_pendientes?: number
+}
+
+/** Lo que un amigo le propone al dueño de un mazo compartido (2026-12-08). */
+export interface PropuestaMazo {
+  id: number
+  autor: string
+  /** tengo: le ofrece una carta que le falta; cambio: saca esta, pon esta. */
+  tipo: 'tengo' | 'cambio'
+  pon: string | null
+  saca: string | null
+  nota: string | null
+  estado: 'pendiente' | 'aceptada' | 'descartada'
+  creada_utc: string
+  resuelta_utc: string | null
 }
 
 export interface EntradaMazo {
@@ -723,6 +739,12 @@ export interface DetalleMazo extends ResumenMazo {
   avisos_comandante: AvisoComandante[] | null
   posibles_comandantes: string[]
   tasa: number | null
+  /** El dueño ve todas; quien mira un mazo ajeno, solo las suyas. */
+  propuestas: PropuestaMazo[]
+  /** El dueño deja que quien mira vea cuáles de las que le faltan tiene («yo la tengo»). */
+  pide_ofertas: boolean
+  /** A quien mira: las cartas que le faltan al dueño y él tiene (si el dueño lo pidió). */
+  puedes_ofrecer: string[]
   /** null en un mazo ajeno: se comparte para mostrarlo, no para cotizarlo (2026-12-08). */
   costo: {
     local_clp: number
