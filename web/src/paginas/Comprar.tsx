@@ -9,6 +9,7 @@ import { useDeferredValue, useMemo, useState, type PointerEvent } from 'react'
 import { urlCatalogo, useCarrito, useEntregas, useEstado, useWhatsapp } from '../api/consultas'
 import { ErrorApi, urlImagen } from '../api/cliente'
 import type { CartaCarrito, CartaWhatsapp } from '../api/tipos'
+import { Concepto } from '../componentes/Concepto'
 import { DetalleCarta } from '../componentes/DetalleCarta'
 import { FlujoDiario } from '../componentes/FlujoDiario'
 import { Optimizador } from '../componentes/Optimizador'
@@ -97,7 +98,11 @@ export function Mejores({ cartas, alElegir, carrusel = false }: {
             <p className="truncate text-sm font-medium">{c.carta}</p>
             <p className="truncate text-xs text-tenue">{tiendaCorta(c.pedido)}</p>
             <div className="flex items-center justify-between pt-1">
-              <span className="cifra text-sm">{clp(c.precio_total)}</span>
+              {/* El precio de la tienda arriba y el costo real al lado (Fase 3), como en la tabla. */}
+              <span className="cifra min-w-0 truncate text-sm">
+                {clp(c.precio)}
+                {Math.round(c.precio_total) !== Math.round(c.precio) && <span className="text-xs text-tenue"> · real {clp(c.precio_total)}</span>}
+              </span>
               <Insignia tono={TONO_EVALUACION[c.evaluacion]} className="cifra">{entero(c.dolar_efectivo)}</Insignia>
             </div>
           </div>
@@ -134,7 +139,7 @@ function Parametros() {
       {() => (
         <div className="space-y-4 p-2 text-sm">
           <label className="block">
-            <span className="flex justify-between"><span>Cartas por pedido</span><span className="cifra font-medium">{parametros.canasta}</span></span>
+            <span className="flex justify-between"><span>Cartas por pedido <Concepto termino="canasta" soloIcono className="align-middle" /></span><span className="cifra font-medium">{parametros.canasta}</span></span>
             <input
               type="range" min={1} max={20} value={parametros.canasta}
               onChange={(e) => cambiar({ canasta: Number(e.target.value) })}
@@ -310,7 +315,7 @@ export function Comprar() {
             )}
           </div>
 
-          <div className="grid items-start gap-5 xl:grid-cols-[1fr_320px]">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
             <Tarjeta className={carrito.isFetching ? 'min-w-0 opacity-70 transition' : 'min-w-0 transition'}>
               <TablaCarrito
                 cartas={visibles} tasa={datos.tasa} alElegir={setElegida} seleccionada={elegida?.carta ?? null}

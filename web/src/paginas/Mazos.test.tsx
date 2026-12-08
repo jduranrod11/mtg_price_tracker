@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, within, screen } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 
 import type { AnalisisMazo, DetalleMazo, EntradaMazo, ResumenMazo } from '../api/tipos'
@@ -303,10 +303,15 @@ describe('Mazos', () => {
     enMazo()
     await screen.findByRole('tab', { name: /3 Upgraded/ })
     // Por color: Sol Ring e Isochron son incoloros, Kitchen Finks y Atraxa multicolores.
+    // Fase 3: las cartas de la barra salen en un globo, con su imagen.
     fireEvent.mouseEnter(screen.getByRole('button', { name: '2 · Incoloro: 1' }))
-    expect(screen.getByText('Isochron Scepter')).toBeInTheDocument()
+    expect(within(screen.getByRole('dialog', { name: '2 de maná · Incoloro: 1' })).getByRole('img', { name: 'Isochron Scepter' })).toBeInTheDocument()
     fireEvent.mouseEnter(screen.getByRole('button', { name: '4 · Multicolor: 1' }))
-    expect(screen.getByText("Atraxa, Praetors' Voice (comandante)")).toBeInTheDocument()
+    const globo = screen.getByRole('dialog', { name: '4 de maná · Multicolor: 1' })
+    expect(within(globo).getByRole('img', { name: "Atraxa, Praetors' Voice" })).toBeInTheDocument()
+    expect(globo).toHaveTextContent('comandante')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: 'Permanentes' }))
     expect(screen.getByRole('button', { name: '2 · No permanentes: 1' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: 'Tipo' }))

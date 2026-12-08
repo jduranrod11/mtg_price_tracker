@@ -7,7 +7,10 @@ import { useMemo, useState, type ReactNode } from 'react'
 
 import { urlImagen } from '../api/cliente'
 import type { CartaCarrito, Evaluacion } from '../api/tipos'
+import type { Termino } from '../lib/glosario'
 import { clp, entero, porcentaje, tiendaCorta, usd } from '../lib/formato'
+import { Concepto } from './Concepto'
+import { Precio } from './Precio'
 import { Insignia } from './ui/base'
 
 export const ETIQUETA_EVALUACION: Record<Evaluacion, string> = {
@@ -71,9 +74,11 @@ function comparar(a: number | string | null, b: number | string | null, asc: boo
   return asc ? resultado : -resultado
 }
 
-function Encabezado({ columna, orden, alOrdenar, children, className }: {
+function Encabezado({ columna, orden, alOrdenar, children, className, concepto }: {
   columna: Columna; orden: { columna: Columna; asc: boolean }; alOrdenar: (c: Columna) => void
   children: ReactNode; className?: string
+  /** El «?» del glosario, al lado del botón que ordena (un botón no va dentro de otro). */
+  concepto?: Termino
 }) {
   const activa = orden.columna === columna
   return (
@@ -86,6 +91,7 @@ function Encabezado({ columna, orden, alOrdenar, children, className }: {
         {children}
         {activa && (orden.asc ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
       </button>
+      {concepto && <Concepto termino={concepto} soloIcono className="ml-0.5 align-middle" />}
     </th>
   )
 }
@@ -138,7 +144,10 @@ export function TablaCarrito({ cartas, tasa, alElegir, seleccionada, whatsapp }:
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{c.carta}</p>
                 <p className="truncate text-xs text-suave">{tiendaCorta(c.pedido)} · {c.idioma}/{c.estado}</p>
-                <p className="cifra text-sm">{clp(c.precio_total)}</p>
+                <p className="cifra text-sm">
+                  {clp(c.precio)}
+                  {Math.round(c.precio_total) !== Math.round(c.precio) && <span className="text-xs text-tenue"> · real {clp(c.precio_total)}</span>}
+                </p>
                 {whatsapp?.[c.carta] && <InsigniaWhatsapp marca={whatsapp[c.carta]} />}
               </div>
               <Insignia tono={TONO_EVALUACION[c.evaluacion]} className="cifra shrink-0 text-sm">
@@ -155,10 +164,11 @@ export function TablaCarrito({ cartas, tasa, alElegir, seleccionada, whatsapp }:
             <th className="w-14 px-3 py-2.5" aria-label="Imagen" />
             <Encabezado columna="carta" orden={orden} alOrdenar={alOrdenar}>Carta</Encabezado>
             <th className="px-3 py-2.5 font-medium">Dónde</th>
-            <Encabezado columna="precio_total" orden={orden} alOrdenar={alOrdenar} className="text-right">Costo real</Encabezado>
-            <Encabezado columna="ck_usd" orden={orden} alOrdenar={alOrdenar} className="hidden text-right lg:table-cell">Card Kingdom</Encabezado>
-            <Encabezado columna="dolar_efectivo" orden={orden} alOrdenar={alOrdenar} className="text-right">Dólar efectivo</Encabezado>
-            <Encabezado columna="vs_minimo" orden={orden} alOrdenar={alOrdenar} className="hidden text-right md:table-cell">vs. mín. 30d</Encabezado>
+            {/* Se ordena por el costo real (Reglas #7), aunque arriba vaya el precio de la tienda. */}
+            <Encabezado columna="precio_total" orden={orden} alOrdenar={alOrdenar} className="text-right" concepto="costo_real">Precio</Encabezado>
+            <Encabezado columna="ck_usd" orden={orden} alOrdenar={alOrdenar} className="hidden text-right lg:table-cell" concepto="card_kingdom">Card Kingdom</Encabezado>
+            <Encabezado columna="dolar_efectivo" orden={orden} alOrdenar={alOrdenar} className="text-right" concepto="dolar_efectivo">Dólar efectivo</Encabezado>
+            <Encabezado columna="vs_minimo" orden={orden} alOrdenar={alOrdenar} className="hidden text-right md:table-cell" concepto="minimo_30">vs. mín. 30d</Encabezado>
             <th className="w-12 px-3 py-2.5" aria-label="Comprar" />
           </tr>
         </thead>
@@ -203,17 +213,14 @@ export function TablaCarrito({ cartas, tasa, alElegir, seleccionada, whatsapp }:
                 </p>
                 {whatsapp?.[c.carta] && <InsigniaWhatsapp marca={whatsapp[c.carta]} />}
               </td>
-              <td className="cifra px-3 py-2 text-right">
-                <p className="font-medium">{clp(c.precio_total)}</p>
-                {Math.round(c.precio_total) !== Math.round(c.precio) && (
-                  <p className="text-xs whitespace-nowrap text-tenue" title="Precio publicado en la tienda">publicado {clp(c.precio)}</p>
-                )}
+              <td className="px-3 py-2 text-right">
+                <Precio precio={c.precio} total={c.precio_total} />
               </td>
               <td className="cifra hidden px-3 py-2 text-right text-suave lg:table-cell">
                 <p>{usd(c.ck_usd)}</p>
                 {c.comparabilidad !== 'exacta' && c.ck_usd !== null && (
-                  <p className="text-xs text-medio" title={`Comparación ${c.comparabilidad}`}>
-                    {c.comparabilidad === 'idioma distinto' ? 'otro idioma' : 'aprox.'}
+                  <p className="text-xs text-medio">
+                    <Concepto termino="aprox">{c.comparabilidad === 'idioma distinto' ? 'otro idioma' : 'aprox.'}</Concepto>
                   </p>
                 )}
               </td>

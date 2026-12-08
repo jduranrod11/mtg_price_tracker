@@ -417,6 +417,7 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
         fila["precio_clp"] = precio["precio_clp"] * fila["cantidad"] if precio and precio["precio_clp"] is not None else None
         fila["origen_precio"] = precio["origen_precio"] if precio else None
         fila["tienda"] = precio["tienda"] if precio else None
+        fila["pedido"] = precio.get("pedido") if precio else None
     revision = _revisar_comandante([(e.carta_nombre, e.cantidad, e.seccion) for e in entradas]) if lista else None
     return valor_json({**resumen, "tasa": tasa, "costo": {k: v for k, v in costo.items() if k != "cartas"},
                        "entradas": lista, **(revision or {"avisos_comandante": None, "posibles_comandantes": []})})

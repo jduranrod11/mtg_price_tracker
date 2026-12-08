@@ -11,7 +11,9 @@ import { urlImagen } from '../api/cliente'
 import { useDeshacerRechazo, useOfertas, useRechazarOferta } from '../api/consultas'
 import type { CartaCarrito, Oferta, OfertasCarta } from '../api/tipos'
 import { clp, entero, tiendaCorta, usd } from '../lib/formato'
+import { Concepto } from './Concepto'
 import { FormularioCompra } from './FormularioCompra'
+import { Precio } from './Precio'
 import { ETIQUETA_EVALUACION, Impresion, TONO_EVALUACION } from './TablaCarrito'
 import { Boton, Cargando, EnlaceBoton, Insignia, PanelLateral } from './ui/base'
 
@@ -41,11 +43,11 @@ function Desglose({ carta, canasta }: { carta: CartaCarrito; canasta: number }) 
         </div>
       ))}
       <div className="flex justify-between border-t border-borde pt-1 font-medium">
-        <dt>Costo real</dt>
+        <dt><Concepto termino="costo_real" /></dt>
         <dd>{clp(carta.precio_total)}</dd>
       </div>
       <div className="flex justify-between text-suave">
-        <dt>Card Kingdom (misma impresión)</dt>
+        <dt><Concepto termino="card_kingdom" /> (misma impresión)</dt>
         <dd>{usd(carta.ck_usd)}{carta.precio_ck_clp !== null && ` · ${clp(carta.precio_ck_clp)}`}</dd>
       </div>
     </dl>
@@ -74,11 +76,8 @@ function FilaOferta({ oferta, carta, ganadora, rechazable, comprable, canasta }:
           <p className="text-xs text-medio">{MOTIVOS[oferta.motivo_descarte] ?? oferta.motivo_descarte}</p>
         )}
       </td>
-      <td className="cifra py-2 pr-2 text-right">
-        <p className={clsx(oferta.elegible && 'font-medium text-texto')}>{clp(oferta.precio_total)}</p>
-        {Math.round(oferta.precio_total) !== Math.round(oferta.precio) && (
-          <p className="text-xs text-tenue">{clp(oferta.precio)}</p>
-        )}
+      <td className="py-2 pr-2 text-right">
+        <Precio precio={oferta.precio} total={oferta.precio_total} className={clsx(oferta.elegible && 'text-texto')} />
       </td>
       <td className="cifra py-2 pr-2 text-right text-xs text-suave">{oferta.stock ?? '—'}</td>
       <td className="py-2 text-right">
@@ -224,7 +223,7 @@ export function FichaCarta({ carta, canasta, datos: data, cargando: isLoading, a
           <thead className="text-left text-xs text-tenue">
             <tr className="border-b border-borde">
               <th className="py-2 pr-2 font-medium">Tienda e impresión</th>
-              <th className="py-2 pr-2 text-right font-medium">Costo real</th>
+              <th className="py-2 pr-2 text-right font-medium">Precio <Concepto termino="costo_real" soloIcono className="align-middle" /></th>
               <th className="py-2 pr-2 text-right font-medium">Stock</th>
               <th className="py-2" />
             </tr>
@@ -242,7 +241,7 @@ export function FichaCarta({ carta, canasta, datos: data, cargando: isLoading, a
 
       {referencia.length > 0 && (
         <>
-          <h3 className="mt-6 mb-2 font-semibold">Referencia Card Kingdom</h3>
+          <h3 className="mt-6 mb-2 font-semibold">Referencia <Concepto termino="card_kingdom" /></h3>
           <ul className="space-y-1 text-sm">
             {referencia.map((o, i) => (
               <li key={i} className={clsx('flex justify-between gap-3', !o.elegible && 'text-tenue')}>

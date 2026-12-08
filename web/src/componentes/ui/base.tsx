@@ -124,13 +124,16 @@ export function Aviso({ tono = 'info', icono, titulo, children, accion }: {
   }[tono]
   const colorIcono = { info: 'text-info', medio: 'text-medio', malo: 'text-malo', bueno: 'text-bueno' }[tono]
   return (
-    <div className={clsx('flex items-start gap-3 rounded-xl border px-4 py-3 text-sm', estilos)}>
+    // En el teléfono la acción baja bajo el texto: al lado aplastaba el texto a una palabra por
+    // línea y sus botones se salían de la pantalla, que quedaba más ancha que el teléfono
+    // (al alejar el zoom todo se veía corrido; 2026-12-08).
+    <div className={clsx('flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl border px-4 py-3 text-sm sm:flex-nowrap', estilos)}>
       {icono && <span className={clsx('mt-0.5 shrink-0', colorIcono)}>{icono}</span>}
       <div className="min-w-0 flex-1">
         {titulo && <p className="font-medium">{titulo}</p>}
         {children && <div className="text-suave">{children}</div>}
       </div>
-      {accion}
+      {accion && <div className="max-w-full max-sm:w-full max-sm:pl-8 sm:shrink-0">{accion}</div>}
     </div>
   )
 }
@@ -176,7 +179,8 @@ export function Segmentado<T extends string>({ opciones, valor, alCambiar, etiqu
   opciones: { valor: T; etiqueta: string }[]; valor: T; alCambiar: (v: T) => void; etiqueta: string
 }) {
   return (
-    <div role="radiogroup" aria-label={etiqueta} className="inline-flex rounded-lg border border-borde bg-superficie p-0.5">
+    // `max-w-full` y scroll: con muchas opciones (la curva tiene cinco) no ensancha la página del teléfono.
+    <div role="radiogroup" aria-label={etiqueta} className="inline-flex max-w-full overflow-x-auto rounded-lg border border-borde bg-superficie p-0.5">
       {opciones.map((opcion) => (
         <button
           key={opcion.valor}
@@ -185,7 +189,7 @@ export function Segmentado<T extends string>({ opciones, valor, alCambiar, etiqu
           aria-checked={opcion.valor === valor}
           onClick={() => alCambiar(opcion.valor)}
           className={clsx(
-            'rounded-md px-3 py-1.5 text-sm transition',
+            'shrink-0 rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition',
             opcion.valor === valor ? 'bg-acento-suave font-medium text-acento' : 'text-suave hover:text-texto',
           )}
         >

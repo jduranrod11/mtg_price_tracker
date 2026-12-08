@@ -15,6 +15,8 @@ import { useEsAdmin } from '../lib/sesion'
 import type { Busqueda, OfertaBuscada, Situacion } from '../api/tipos'
 import { Anteriores, ComparacionBusquedas, Historial, fechaHoraBusqueda } from '../componentes/HistorialBusquedas'
 import { BuscadorDeCarta } from '../componentes/BuscadorDeCarta'
+import { Concepto } from '../componentes/Concepto'
+import { Precio } from '../componentes/Precio'
 import { ETIQUETA_FAMILIA, SelectorVersion } from '../componentes/SelectorVersion'
 import { CartaQueSeDaVuelta, Dorso } from '../componentes/Dorso'
 import { Impresion, TONO_EVALUACION } from '../componentes/TablaCarrito'
@@ -170,8 +172,7 @@ function Resultado({ busqueda, alActualizar, actualizando, alElegirVersion }: {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div>
                 <p className="text-xs text-tenue">Mejor compra</p>
-                <p className="cifra text-xl font-semibold">{clp(mejor.precio_total)}</p>
-                <p className="text-xs text-suave">precio + comisión + entrega</p>
+                <Precio precio={mejor.precio} total={mejor.precio_total} grande />
               </div>
               <div className="col-span-2 min-w-0 sm:order-none sm:col-span-1 max-sm:order-first">
                 <p className="text-xs text-tenue">Dónde</p>
@@ -221,8 +222,8 @@ function Resultado({ busqueda, alActualizar, actualizando, alElegirVersion }: {
               <thead className="text-left text-xs text-tenue">
                 <tr className="border-b border-borde">
                   <th className="py-2 pr-2 font-medium">Tienda e impresión</th>
-                  <th className="py-2 pr-2 text-right font-medium">Costo real</th>
-                  <th className="py-2 pr-2 text-right font-medium">Dólar ef.</th>
+                  <th className="py-2 pr-2 text-right font-medium">Precio <Concepto termino="costo_real" soloIcono className="align-middle" /></th>
+                  <th className="py-2 pr-2 text-right font-medium">Dólar ef. <Concepto termino="dolar_efectivo" soloIcono className="align-middle" /></th>
                   <th className="py-2 pr-2 font-medium">Situación</th>
                   {editable && <th className="py-2 pr-2 font-medium">¿Es esta impresión?</th>}
                   <th className="py-2" />
@@ -237,11 +238,8 @@ function Resultado({ busqueda, alActualizar, actualizando, alElegirVersion }: {
                       {o.marco && <Insignia className="ml-1">{o.marco}</Insignia>}
                       {o.titulo && <p className="truncate text-xs text-tenue" title={o.titulo}>{o.titulo}</p>}
                     </td>
-                    <td className="cifra py-2 pr-2 text-right">
-                      <p>{clp(o.precio_total ?? o.precio)}</p>
-                      {o.precio_total !== null && Math.round(o.precio_total) !== Math.round(o.precio) && (
-                        <p className="text-xs text-tenue">{clp(o.precio)}</p>
-                      )}
+                    <td className="py-2 pr-2 text-right">
+                      <Precio precio={o.precio} total={o.precio_total} />
                     </td>
                     <td className="py-2 pr-2 text-right">
                       {o.evaluacion && o.dolar_efectivo !== null
@@ -309,12 +307,7 @@ function OfertaEnTarjeta({ oferta: o, apagada, veredicto }: { oferta: OfertaBusc
           <Impresion edicion={o.edicion} idioma={o.idioma} estado={o.estado} acabado={o.acabado} />
           {o.marco && <Insignia className="ml-1">{o.marco}</Insignia>}
         </div>
-        <div className="cifra shrink-0 text-right">
-          <p className="text-lg font-semibold">{clp(o.precio_total ?? o.precio)}</p>
-          {o.precio_total !== null && Math.round(o.precio_total) !== Math.round(o.precio) && (
-            <p className="text-xs text-tenue">{clp(o.precio)} en la tienda</p>
-          )}
-        </div>
+        <Precio precio={o.precio} total={o.precio_total} className="shrink-0 text-right text-lg" />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {o.evaluacion && o.dolar_efectivo !== null && (

@@ -52,3 +52,19 @@ def test_el_pedido_local_lleva_cada_copia_que_falta() -> None:
                                snapshot, 900.0, None)
     [pedido] = costo["pedidos"]
     assert pedido["Cartas"] == 20 and costo["local_clp"] == round(pedido["Total_CLP"]) >= 20000
+
+
+def test_cada_carta_dice_en_que_pedido_cae() -> None:
+    """«Dónde comprarlo» (Fase 3) muestra las cartas de cada pedido: en el marketplace el pedido
+    es el vendedor, con la misma clave que `resumen_carrito`."""
+    snapshot = pd.DataFrame([
+        _oferta("Damn", "tienda.cl", 1000.0),
+        {**_oferta("Sol Ring", "https://marketplace.scry.cl", 900.0),
+         "URL_Oferta": "https://marketplace.scry.cl/cartas-del-sur/sol-ring"},
+    ])
+    faltantes = [{"carta_nombre": n, "cantidad": 1, "scryfall_id": None, "acabado": "nonfoil"} for n in ("Damn", "Sol Ring")]
+    costo = costo_de_completar(faltantes, snapshot, 900.0, None)
+    pedidos = {p["Tienda"] for p in costo["pedidos"]}
+    por_carta = {c["carta_nombre"]: c["pedido"] for c in costo["cartas"]}
+    assert set(por_carta.values()) == pedidos
+    assert por_carta["Damn"] == "tienda.cl" and "cartas-del-sur" in por_carta["Sol Ring"]

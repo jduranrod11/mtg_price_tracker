@@ -3,7 +3,8 @@
 // Importar es en dos pasos: la vista previa no escribe nada, y recién "Guardar" la pasa a la
 // colección. Volver a importar la misma lista la reemplaza entera.
 
-import { FileUp, Info, Library, Plus, Search, Trash2, X } from 'lucide-react'
+import clsx from 'clsx'
+import { ChevronDown, FileUp, Library, Plus, ScanLine, Search, Send, Share, Trash2, X } from 'lucide-react'
 import { type ReactNode, useDeferredValue, useMemo, useState } from 'react'
 
 import {
@@ -12,6 +13,7 @@ import {
 } from '../api/consultas'
 import type { CopiaColeccion, ListaColeccion, ResultadoImportacion } from '../api/tipos'
 import { Carpeta } from '../componentes/Carpeta'
+import { Concepto } from '../componentes/Concepto'
 import { Aviso, Boton, Cargando, Insignia, Segmentado, Tarjeta } from '../componentes/ui/base'
 import { clp, entero, hace, usd } from '../lib/formato'
 import { usePersonaActiva } from '../lib/persona'
@@ -27,24 +29,35 @@ const IDIOMAS: Record<string, string> = {
 // Con cientos de filas, se dibujan de a tanto.
 const POR_PAGINA = 100
 
+// Cómo sacar el archivo de ManaBox (Fase 3, 2026-12-08): antes era una sección aparte, abajo
+// del importador, que ocupaba espacio y se leía después de haberse perdido. Ahora va dentro, en
+// tres pasos con ícono, y se pliega.
+const PASOS_MANABOX = [
+  { icono: ScanLine, titulo: 'Escanea', texto: 'En ManaBox, escanea tus cartas: quedan en la colección o en una carpeta.' },
+  { icono: Share, titulo: 'Exporta', texto: 'Pestaña Collection (o la carpeta) → menú de arriba a la derecha → Export → CSV.' },
+  { icono: Send, titulo: 'Súbelo acá', texto: 'Si exportaste en el teléfono, elígelo directo; si no, pásalo al PC (correo o Drive).' },
+]
+
 function ComoExportar() {
   return (
-    <details className="rounded-xl border border-borde bg-superficie px-4 py-3 text-sm">
-      <summary className="flex cursor-pointer items-center gap-2 font-medium">
-        <Info className="size-4 text-acento" /> Cómo pasar lo escaneado en ManaBox
+    <details className="group rounded-lg bg-superficie-2/60 px-3 py-2 text-sm">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-suave hover:text-texto [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+        Cómo exportar desde ManaBox
       </summary>
-      <ol className="mt-2 list-decimal space-y-1 pl-5 text-suave">
-        <li>En ManaBox, escanea las cartas: quedan en la colección o en una carpeta.</li>
-        <li>
-          Pestaña <strong>Collection</strong> (o la carpeta, para exportar solo esa) → menú de arriba a la derecha →{' '}
-          <strong>Export</strong> → <strong>CSV</strong>.
-        </li>
-        <li>Pasa el archivo al PC (correo, Drive o WhatsApp a ti mismo) y elígelo acá.</li>
+      <ol className="mt-2 grid gap-3 sm:grid-cols-3">
+        {PASOS_MANABOX.map(({ icono: Icono, titulo, texto }) => (
+          <li key={titulo} className="flex gap-2">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-acento-suave text-acento">
+              <Icono className="size-4" aria-hidden />
+            </span>
+            <span>
+              <span className="block font-medium">{titulo}</span>
+              <span className="text-xs text-suave">{texto}</span>
+            </span>
+          </li>
+        ))}
       </ol>
-      <p className="mt-2 text-tenue">
-        La lista se llama como el archivo. Volver a importar la misma lista la reemplaza entera: lo que vendiste o
-        sacaste desaparece solo. Lo que tus mazos piden y ya tienes deja de buscarse en las tiendas.
-      </p>
     </details>
   )
 }
@@ -85,6 +98,8 @@ function ResumenImportacion({ resultado }: { resultado: ResultadoImportacion }) 
 
 function Importar({ dueno }: { dueno: string }) {
   const [texto, setTexto] = useState<string | null>(null)
+  const [archivo, setArchivo] = useState<string | null>(null)
+  const [arrastrando, setArrastrando] = useState(false)
   const [lista, setLista] = useState('')
   // La vista previa y el pedido exacto que la produjo: "Guardar" manda ese mismo pedido,
   // no lo que diga el formulario después. Cambiar el archivo o la lista la descarta (si no,
@@ -101,6 +116,7 @@ function Importar({ dueno }: { dueno: string }) {
     descartar()
     if (!archivo) return
     setTexto(await archivo.text())
+    setArchivo(archivo.name)
     setLista(archivo.name.replace(/\.csv$/i, ''))
   }
   const verPrevia = () => {
@@ -115,17 +131,27 @@ function Importar({ dueno }: { dueno: string }) {
   return (
     <Tarjeta className="space-y-3 p-4">
       <h2 className="flex items-center gap-2 font-medium"><FileUp className="size-4 text-acento" /> Importar de ManaBox</h2>
+      <ComoExportar />
+      {/* Zona para soltar o tocar: el `input` de archivo del navegador no se ve igual en ningún lado. */}
+      <label onDragOver={(e) => { e.preventDefault(); setArrastrando(true) }} onDragLeave={() => setArrastrando(false)}
+             onDrop={(e) => { e.preventDefault(); setArrastrando(false); elegir(e.dataTransfer.files?.[0]) }}
+             className={clsx('flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed px-4 py-5 text-center text-sm transition',
+                             arrastrando ? 'border-acento bg-acento-suave' : 'border-borde hover:border-acento/60 hover:bg-superficie-2/50')}>
+        <FileUp className="size-6 text-acento" aria-hidden />
+        {archivo
+          ? <><span className="font-medium break-all">{archivo}</span><span className="text-xs text-suave">Toca para elegir otro</span></>
+          : <><span className="font-medium">Elige el CSV de ManaBox</span><span className="text-xs text-suave">o suéltalo acá</span></>}
+        <input type="file" accept=".csv,text/csv" aria-label="Archivo CSV de ManaBox"
+               onChange={(e) => elegir(e.target.files?.[0])} className="sr-only" />
+      </label>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="text-sm">
-          <span className="mb-1 block text-tenue">Archivo CSV</span>
-          <input type="file" accept=".csv,text/csv" aria-label="Archivo CSV de ManaBox"
-                 onChange={(e) => elegir(e.target.files?.[0])} className="text-sm" />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-tenue">Lista</span>
-          <input value={lista} onChange={(e) => { setLista(e.target.value); descartar() }} aria-label="Nombre de la lista"
-                 className="h-9 w-48 rounded-lg border border-borde bg-superficie px-2" />
-        </label>
+        <div className="text-sm">
+          <span className="mb-1 flex items-center gap-1 text-tenue">
+            <label htmlFor={`lista-${dueno}`}>Lista</label> <Concepto termino="lista_coleccion" soloIcono />
+          </span>
+          <input id={`lista-${dueno}`} value={lista} onChange={(e) => { setLista(e.target.value); descartar() }} aria-label="Nombre de la lista"
+                 placeholder="Carpeta roja" className="h-9 w-48 rounded-lg border border-borde bg-superficie px-2" />
+        </div>
         <Boton onClick={verPrevia} disabled={!texto || !lista.trim()} cargando={importar.isPending && !previa}>
           Vista previa
         </Boton>
@@ -443,7 +469,6 @@ function ColeccionDe({ selector }: { selector: ReactNode }) {
 
       <Importar key={data.dueno} dueno={data.dueno} />
       <AgregarCarta key={`suelta-${data.dueno}`} dueno={data.dueno} />
-      <ComoExportar />
       <Listas dueno={data.dueno} listas={data.listas} />
 
       {data.copias.length === 0 ? (

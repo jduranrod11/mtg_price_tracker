@@ -5,7 +5,7 @@
 // Marcar un mazo como armado pasa sus cartas a la colección del dueño, en dos pasos.
 
 import { ArrowLeft, Check, Crown, Download, ExternalLink, Hammer, Layers, Pause, Pencil, Play, RefreshCw, Shield, Trash2, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { urlImagen } from '../api/cliente'
@@ -16,7 +16,9 @@ import {
 import { AnalisisDelMazo, PanelBracket } from '../componentes/AnalisisMazo'
 import { ArmarMazo } from '../componentes/ArmarMazo'
 import { CambiarComandante, ListaAvisos } from '../componentes/CambiarComandante'
+import { Concepto } from '../componentes/Concepto'
 import { Deckbox } from '../componentes/Deckbox'
+import { DondeComprarlo } from '../componentes/DondeComprarlo'
 import { ManoDePrueba } from '../componentes/ManoDePrueba'
 import { MejorarMazo } from '../componentes/MejorarMazo'
 import type { DetalleMazo, EntradaMazo, ResultadoArmado, ResumenMazo } from '../api/tipos'
@@ -105,11 +107,11 @@ function LaTiene({ mazoId, e }: { mazoId: number; e: EntradaMazo }) {
 }
 
 /** Las cifras del mazo en una fila y sin cajas, separadas por un filete: se leen de corrido. */
-function Cifras({ items }: { items: { etiqueta: string; valor: string; detalle: string }[] }) {
+function Cifras({ items }: { items: { etiqueta: ReactNode; valor: string; detalle: string }[] }) {
   return (
     <dl className="grid grid-cols-3 divide-x divide-borde sm:flex">
-      {items.map((c) => (
-        <div key={c.etiqueta} className="min-w-0 px-3 first:pl-0 sm:px-6">
+      {items.map((c, i) => (
+        <div key={i} className="min-w-0 px-3 first:pl-0 sm:px-6">
           <dt className="text-xs text-suave">{c.etiqueta}</dt>
           <dd className="cifra text-xl font-semibold sm:text-2xl">{c.valor}</dd>
           <dd className="cifra truncate text-xs text-tenue sm:max-w-64" title={c.detalle}>{c.detalle}</dd>
@@ -453,7 +455,7 @@ export function Mazo() {
 
       {/* La carta fija a la izquierda (acompaña al bajar) y todo lo demás en una columna ancha:
           antes el bracket era una tercera columna angosta que dejaba un hueco enorme al lado. */}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
         {/* top-20 deja pasar el encabezado fijo de la app (como Comprar y Buscar): con top-4 la
             parte de arriba de la carta quedaba tapada al bajar. */}
         <aside className="mx-auto w-full max-w-60 space-y-3 lg:sticky lg:top-20 lg:max-w-none lg:self-start">
@@ -492,7 +494,7 @@ export function Mazo() {
             ) : (
               <Cifras items={[
                 // Sin tasa no hay Dólar Efectivo ni referencia (Reglas #3): $0 sería falso.
-                { etiqueta: 'Para completarlo', valor: mazo.tasa ? clp(costo.total_clp) : '—',
+                { etiqueta: <Concepto termino="costo_completar">Para completarlo</Concepto>, valor: mazo.tasa ? clp(costo.total_clp) : '—',
                   detalle: !mazo.tasa ? 'sin tasa de cambio registrada'
                     : costo.referencia_clp ? `${clp(costo.local_clp)} en tiendas · ${clp(costo.referencia_clp)} referencia CK`
                     : 'precios de tiendas chilenas' },
@@ -531,16 +533,12 @@ export function Mazo() {
             </div>
             {cambiandoComandante && <CambiarComandante mazo={mazo} alCerrar={() => setCambiandoComandante(false)} />}
             <Armado mazo={mazo} />
-            {costo.pedidos.length > 0 && (
-              <p className="text-sm text-suave">
-                Pedidos: {costo.pedidos.map((p) => `${p.Tienda} ${clp(p.Total_CLP)}`).join(' · ')}
-              </p>
-            )}
+            {mazo.tasa && !mazo.sin_lista && <DondeComprarlo costo={costo} entradas={mazo.entradas} />}
           </div>
 
           {mazo.sin_lista ? (
             <Tarjeta className="space-y-2 p-4">
-              <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> Bracket</h2>
+              <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> <Concepto termino="bracket" /></h2>
               <p className="text-sm text-suave">Trae la lista completa del mazo para analizarlo.</p>
             </Tarjeta>
           ) : (

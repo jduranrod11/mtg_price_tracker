@@ -7,11 +7,15 @@
 // Con el teclado es **una sola parada** (Tab entra y las flechas recorren las casillas, como las
 // pilas); el lector de pantalla oye la casilla al moverse con flechas, no al mover el mouse. Y
 // tiene su tabla (*Ver tabla*): los gráficos nunca van sin tabla (`app-web.md`).
+// Las cartas de la casilla salen en un globo al pasar, tocar o llegar con las flechas (Fase 3,
+// 2026-12-08), como las barras de la curva; antes eran una línea de texto al pie.
 
 import clsx from 'clsx'
-import { useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 
 import { urlImagen } from '../api/cliente'
+import { anchoDelConjunto, CartasDelConjunto } from './CartasDelConjunto'
+import { Globo, useGlobo } from './ui/globo'
 
 export interface CartaDelPlano {
   nombre: string
@@ -54,6 +58,8 @@ export function PlanoDeCartas({ cartas }: { cartas: CartaDelPlano[] }) {
   const [elegida, setElegida] = useState<{ valor: number; pips: number } | null>(null)
   const [anuncio, setAnuncio] = useState('')
   const [tabla, setTabla] = useState(false)
+  const globo = useGlobo()
+  const grilla = useRef<HTMLDivElement>(null)
   const hayDestacadas = cartas.some((c) => c.destacada)
   const describir = (v: number, p: number) => {
     const cs = casillas.get(`${v}|${p}`) ?? []
@@ -69,6 +75,10 @@ export function PlanoDeCartas({ cartas }: { cartas: CartaDelPlano[] }) {
     const siguiente = { valor: Math.max(0, Math.min(7, actual.valor + dv)), pips: Math.max(0, Math.min(4, actual.pips + dp)) }
     setElegida(siguiente)
     setAnuncio(describir(siguiente.valor, siguiente.pips))
+    // Con las flechas el globo sigue a la casilla; una vacía lo cierra.
+    const celda = grilla.current?.querySelector<HTMLElement>(`[data-casilla="${siguiente.valor}|${siguiente.pips}"]`)
+    if (celda && casillas.get(`${siguiente.valor}|${siguiente.pips}`)?.length) globo.abrir(celda)
+    else globo.cerrar()
   }
   const seleccion = elegida ? casillas.get(`${elegida.valor}|${elegida.pips}`) ?? [] : []
 
@@ -91,7 +101,8 @@ export function PlanoDeCartas({ cartas }: { cartas: CartaDelPlano[] }) {
           </tbody>
         </table>
       ) : (
-        <div tabIndex={0} role="group" onKeyDown={alTeclear} onFocus={() => { if (!elegida) setElegida(inicial) }}
+        <div ref={grilla} tabIndex={0} role="group" onKeyDown={alTeclear} onFocus={() => { if (!elegida) setElegida(inicial) }}
+             onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) globo.cerrar() }}
              aria-label="Plano: valor de maná contra símbolos de color. Flechas para recorrer las casillas; Ver tabla para la tabla."
              className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-acento">
           <div className="grid grid-cols-[auto_repeat(8,minmax(0,1fr))] gap-1" aria-hidden>
@@ -103,9 +114,12 @@ export function PlanoDeCartas({ cartas }: { cartas: CartaDelPlano[] }) {
                   const n = cuenta(cs)
                   const activa = elegida?.valor === v && elegida.pips === p
                   return (
-                    <div key={v} onMouseEnter={() => setElegida({ valor: v, pips: p })} onClick={() => setElegida({ valor: v, pips: p })}
+                    <div key={v} data-casilla={`${v}|${p}`}
+                         onMouseEnter={(e) => { setElegida({ valor: v, pips: p }); if (n > 0) globo.disparador.onMouseEnter(e); else globo.cerrar() }}
+                         onMouseLeave={globo.disparador.onMouseLeave}
+                         onClick={(e) => { setElegida({ valor: v, pips: p }); if (n > 0) globo.disparador.onClick(e); else globo.cerrar() }}
                          className={clsx('casilla-plano relative flex min-h-14 flex-col justify-between overflow-hidden rounded-md p-1',
-                                         activa && 'ring-2 ring-acento')}
+                                         n > 0 && 'cursor-pointer', activa && 'ring-2 ring-acento')}
                          style={{ '--intensidad': n / mayor } as CSSProperties}>
                       {n > 0 && <span className="cifra self-end text-xs font-semibold">{n}</span>}
                       {n > 0 && (
@@ -136,13 +150,18 @@ export function PlanoDeCartas({ cartas }: { cartas: CartaDelPlano[] }) {
         <button type="button" onClick={() => setTabla((t) => !t)} className="text-acento hover:underline">
           {tabla ? 'Ver el plano' : 'Ver tabla'}
         </button>
-        {elegida && !tabla && (
-          <span className="w-full">
-            <strong className="text-texto">{etiquetaValor(elegida.valor)} de maná, {etiquetaPips(elegida.pips)} de color:</strong>{' '}
-            {seleccion.length ? seleccion.map((c) => c.nombre).join(', ') : 'ninguna'}
-          </span>
-        )}
+        {!tabla && <span className="w-full">Pasa sobre una casilla, o tócala, para ver sus cartas.</span>}
       </figcaption>
+      {elegida && !tabla && (
+        <Globo control={globo} hoja ancho={anchoDelConjunto(seleccion.length)}
+               titulo={`${etiquetaValor(elegida.valor)} de maná, ${etiquetaPips(elegida.pips)} de color: ${cuenta(seleccion)}`}>
+          <p className="mb-2 font-medium text-texto max-sm:hidden">
+            {etiquetaValor(elegida.valor)} de maná, {etiquetaPips(elegida.pips)} de color
+            <span className="cifra font-normal text-tenue"> · {cuenta(seleccion)} carta{cuenta(seleccion) === 1 ? '' : 's'}</span>
+          </p>
+          <CartasDelConjunto cartas={seleccion} />
+        </Globo>
+      )}
     </figure>
   )
 }

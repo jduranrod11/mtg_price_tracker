@@ -693,6 +693,8 @@ export interface EntradaMazo {
   /** local: oferta de una tienda chilena; card_kingdom: referencia CK × tasa. */
   origen_precio: 'local' | 'card_kingdom' | 'sin_precio' | null
   tienda: string | null
+  /** El pedido donde cae (`costo.pedidos[].Tienda`; en el marketplace, el vendedor). */
+  pedido?: string | null
 }
 
 export interface AvisoComandante {

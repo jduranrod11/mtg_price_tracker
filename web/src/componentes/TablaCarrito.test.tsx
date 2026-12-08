@@ -33,8 +33,10 @@ describe('TablaCarrito', () => {
 
   it('ordenar por costo real usa el costo con entrega, no el precio publicado', () => {
     renderizar(<TablaCarrito cartas={cartas} tasa={950} alElegir={() => {}} seleccionada={null} />)
-    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: /Costo real/ }))
+    // Fase 3: la columna muestra arriba el precio de la tienda, pero ordena por el costo real (Reglas #7).
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: /^Precio/ }))
     expect(nombresEnOrden()).toEqual(['Huérfana', 'Cara', 'Barata'])
+    expect(screen.getByRole('button', { name: 'Qué es: Costo real' })).toBeInTheDocument()
   })
 
   it('elegir una fila avisa qué carta se eligió', () => {

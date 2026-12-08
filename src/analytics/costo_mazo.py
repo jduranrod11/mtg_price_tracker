@@ -20,6 +20,7 @@ from src.analytics.dolar_efectivo import (
     TOLERANCIA_PREFERENCIA,
     calcular_benchmark_dolar_efectivo,
     resumen_carrito,
+    unidad_de_pedido,
 )
 from src.analytics.valor_coleccion import IndiceCK, precio_usd
 
@@ -56,10 +57,14 @@ def costo_de_completar(
             # vuelve vacío y sin columnas: esas cartas caen a la referencia de Card Kingdom.
             bench = calcular_benchmark_dolar_efectivo(con_ck, tasa_ref=tasa, canasta=canasta, tolerancia=tolerancia)
     ganadoras = {}
+    pedido_de: Dict[str, str] = {}
     pedidos: List[dict] = []
     local_clp = 0.0
     if not bench.empty:
         ganadoras = {fila["Carta"]: fila for fila in bench.to_dict("records")}
+        # El pedido de cada carta, con la misma clave que `resumen_carrito` (en el marketplace,
+        # el vendedor): «Dónde comprarlo» muestra las cartas de cada pedido (Fase 3, 2026-12-08).
+        pedido_de = dict(zip(bench["Carta"], unidad_de_pedido(bench)))
         # Reglas #7: el pedido lleva cada copia, y el umbral de envío gratis ve ese subtotal.
         pedido = bench.loc[bench.index.repeat(bench["Carta"].map(copias).fillna(1).astype(int))].reset_index(drop=True)
         resumen = resumen_carrito(pedido)
@@ -74,6 +79,7 @@ def costo_de_completar(
         ganadora = ganadoras.get(nombre)
         if ganadora is not None:
             cartas.append({**faltante, "origen_precio": "local", "tienda": ganadora["Tienda"],
+                           "pedido": pedido_de.get(nombre, ganadora["Tienda"]),
                            "precio_clp": float(ganadora["Precio_Total_CLP"])})
             continue
         usd, _ = (precio_usd(indice, faltante.get("scryfall_id") or "", nombre, faltante.get("acabado") or "nonfoil", "NM")

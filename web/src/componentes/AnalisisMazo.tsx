@@ -3,11 +3,15 @@
 // son una conversación) y, abajo, roles contra los mazos del mismo comandante, curva,
 // colores y combos. El cálculo vive en `src/analytics/`; acá solo se muestra.
 
+import clsx from 'clsx'
 import { ExternalLink, Shield } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
 import type { AnalisisMazo as Analisis, CartaCurva, RolMazo, TextoSalt } from '../api/tipos'
+import { anchoDelConjunto, CartasDelConjunto } from './CartasDelConjunto'
+import { Concepto } from './Concepto'
 import { PlanoDeCartas } from './PlanoDeCartas'
+import { Globo, useGlobo } from './ui/globo'
 import { SimboloMana } from './Mana'
 import { Aviso, Cargando, Insignia, Segmentado, Tarjeta } from './ui/base'
 
@@ -105,7 +109,7 @@ export function PanelBracket({ analisis, cargando, error }: { analisis?: Analisi
   const [fuente, setFuente] = useState<FuenteBracket>('propio')
   return (
     <Tarjeta className="space-y-3 p-4">
-      <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> Bracket</h2>
+      <h2 className="flex items-center gap-2 font-medium"><Shield className="size-4 text-acento" /> <Concepto termino="bracket" /></h2>
       {cargando && <Cargando texto="Consultando Commander Spellbook y Commander Salt…" />}
       {error && <p className="text-sm text-malo">{error.message}</p>}
       {analisis && <ContenidoBracket analisis={analisis} fuente={fuente} setFuente={setFuente} />}
@@ -272,6 +276,8 @@ function Curva({ analisis }: { analisis: Analisis }) {
   const [modo, setModo] = useState<Modo>('color')
   const [seleccion, setSeleccion] = useState<Seleccion | null>(null)
   const [tabla, setTabla] = useState(false)
+  // Las cartas de la barra en un globo (Fase 3): antes eran una línea de texto bajo el gráfico.
+  const globo = useGlobo()
   const series = modo === 'total' || modo === 'plano' ? [{ clave: 'todas', nombre: 'Cartas', color: 'var(--acento)' }] : SERIES[modo]
   const columnas = useMemo(() => Array.from({ length: 8 }, (_, valor) => {
     const deEsta = analisis.curva.cartas.filter((c) => c.valor === valor)
@@ -292,7 +298,7 @@ function Curva({ analisis }: { analisis: Analisis }) {
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-suave">Curva (sin tierras) · promedio {decimal(analisis.curva.promedio, 2)}</p>
-        <Segmentado etiqueta="Separar la curva por" valor={modo} alCambiar={(m) => { setModo(m); setSeleccion(null) }}
+        <Segmentado etiqueta="Separar la curva por" valor={modo} alCambiar={(m) => { setModo(m); setSeleccion(null); globo.cerrar() }}
                     opciones={[{ valor: 'color', etiqueta: 'Color' }, { valor: 'tipo', etiqueta: 'Tipo' },
                                { valor: 'permanente', etiqueta: 'Permanentes' }, { valor: 'total', etiqueta: 'Total' },
                                { valor: 'plano', etiqueta: 'Plano' }]} />
@@ -338,15 +344,22 @@ function Curva({ analisis }: { analisis: Analisis }) {
               <span className="text-xs text-tenue">{c.total || ''}</span>
               {/* De arriba hacia abajo: el último segmento queda en la base. 2px de separación entre segmentos. */}
               <div className="flex w-full flex-col-reverse gap-[2px] transition-[height] duration-500 ease-out motion-reduce:transition-none" style={{ height: `${(c.total / maximo) * 100}px` }}>
-                {c.segmentos.map((g, i) => (
-                  <button key={g.serie.clave} type="button"
-                          aria-label={`${etiqueta(c.valor)} · ${g.serie.nombre}: ${g.cuenta}`}
-                          onMouseEnter={() => setSeleccion({ valor: c.valor, serie: modo === 'total' ? null : g.serie, cartas: g.cartas })}
-                          onFocus={() => setSeleccion({ valor: c.valor, serie: modo === 'total' ? null : g.serie, cartas: g.cartas })}
-                          onClick={() => setSeleccion({ valor: c.valor, serie: modo === 'total' ? null : g.serie, cartas: g.cartas })}
-                          className={`w-full min-h-[3px] ${i === c.segmentos.length - 1 ? 'rounded-t' : ''}`}
-                          style={{ flexGrow: g.cuenta, flexBasis: 0, background: g.serie.color }} />
-                ))}
+                {c.segmentos.map((g, i) => {
+                  const elegir = () => setSeleccion({ valor: c.valor, serie: modo === 'total' ? null : g.serie, cartas: g.cartas })
+                  const activo = globo.abierto && seleccion?.valor === c.valor && (seleccion.serie?.clave ?? 'todas') === (modo === 'total' ? 'todas' : g.serie.clave)
+                  return (
+                    <button key={g.serie.clave} type="button"
+                            aria-label={`${etiqueta(c.valor)} · ${g.serie.nombre}: ${g.cuenta}`}
+                            {...globo.disparador}
+                            aria-expanded={activo}
+                            onMouseEnter={(e) => { elegir(); globo.disparador.onMouseEnter(e) }}
+                            onFocus={(e) => { elegir(); globo.disparador.onFocus(e) }}
+                            onClick={(e) => { elegir(); globo.disparador.onClick(e) }}
+                            className={clsx('w-full min-h-[3px] outline-offset-1 transition-[filter] hover:brightness-110',
+                                            i === c.segmentos.length - 1 && 'rounded-t', activo && 'outline-2 outline-texto')}
+                            style={{ flexGrow: g.cuenta, flexBasis: 0, background: g.serie.color }} />
+                  )
+                })}
               </div>
               <span className="text-xs text-suave">{etiqueta(c.valor)}</span>
             </div>
@@ -356,20 +369,21 @@ function Curva({ analisis }: { analisis: Analisis }) {
       {/* El plano trae su leyenda, su tabla y su texto: lo de la curva sobra. */}
       {modo !== 'plano' && (
       <div className="mt-2 flex items-start justify-between gap-2">
-          <p className="min-h-8 text-xs text-suave" aria-live="polite">
-            {seleccion ? (
-              <>
-                <span className="font-medium text-texto">
-                  {etiqueta(seleccion.valor)} de maná{seleccion.serie ? ` · ${seleccion.serie.nombre}` : ''}: {seleccion.cartas.reduce((s, c) => s + c.cantidad, 0)}
-                </span>{' '}
-                {seleccion.cartas.map((c) => c.nombre + (c.comandante ? ' (comandante)' : '')).join(', ')}
-              </>
-            ) : 'Pasa sobre una barra para ver sus cartas.'}
-          </p>
+          <p className="text-xs text-suave">Pasa sobre una barra, o tócala, para ver sus cartas.</p>
           <button type="button" className="shrink-0 text-xs text-acento hover:underline" onClick={() => setTabla(!tabla)}>
             {tabla ? 'Ver gráfico' : 'Ver tabla'}
           </button>
         </div>
+      )}
+      {seleccion && (
+        <Globo control={globo} hoja ancho={anchoDelConjunto(seleccion.cartas.length)}
+               titulo={`${etiqueta(seleccion.valor)} de maná${seleccion.serie ? ` · ${seleccion.serie.nombre}` : ''}: ${seleccion.cartas.reduce((s, c) => s + c.cantidad, 0)}`}>
+          <p className="mb-2 font-medium text-texto max-sm:hidden">
+            {etiqueta(seleccion.valor)} de maná{seleccion.serie ? ` · ${seleccion.serie.nombre}` : ''}
+            <span className="cifra font-normal text-tenue"> · {seleccion.cartas.reduce((s, c) => s + c.cantidad, 0)} carta{seleccion.cartas.reduce((s, c) => s + c.cantidad, 0) === 1 ? '' : 's'}</span>
+          </p>
+          <CartasDelConjunto cartas={seleccion.cartas} />
+        </Globo>
       )}
     </div>
   )
@@ -415,7 +429,7 @@ export function AnalisisDelMazo({ analisis }: { analisis: Analisis }) {
           </ul>
         </Aviso>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         <Tarjeta className="p-4">
           <p className="mb-2 text-sm text-suave">
             {plantilla.fuente === 'commander_salt'
