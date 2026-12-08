@@ -106,6 +106,7 @@ from .wishlist import (
     MembresiaCarta,
     WishlistVacia,
     agregar_a_wishlist,
+    buscar_para_mazo,
     aplicar_cambios_activa,
     asegurar_mazo,
     borrar_mazo,

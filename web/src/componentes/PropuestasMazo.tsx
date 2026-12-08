@@ -108,7 +108,8 @@ export function AyudarAlDueno({ mazo }: { mazo: DetalleMazo }) {
   const [saca, setSaca] = useState('')
   const [pon, setPon] = useState('')
   const ofrecidas = new Set(mazo.propuestas.filter((p) => p.tipo === 'tengo' && p.estado === 'pendiente').map((p) => p.pon))
-  const sacables = [...new Set(mazo.entradas.filter((e) => e.seccion !== 'comandante').map((e) => e.carta_nombre))].sort()
+  // Solo del principal: sacar del maybeboard no cambia lo que se juega.
+  const sacables = [...new Set(mazo.entradas.filter((e) => e.seccion === 'mainboard').map((e) => e.carta_nombre))].sort()
   const enviarCambio = () => proponer.mutate(
     { tipo: 'cambio', saca: saca || null, pon: pon.trim() || null, nota: nota.trim() || null },
     { onSuccess: () => { setSaca(''); setPon(''); setNota('') } })

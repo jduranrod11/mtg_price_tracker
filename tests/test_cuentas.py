@@ -865,8 +865,36 @@ def test_sugerir_un_cambio_y_aceptarlo_lo_aplica(app, base, tmp_path, monkeypatc
         miembros = {m.carta_nombre: m.en_mazo for m in sesion.scalars(select(MazoCarta).where(MazoCarta.mazo_id == id_mari))}
         assert miembros["Dark Ritual"] is True and miembros["Defile"] is False
         assert sesion.scalar(select(Wishlist).where(Wishlist.carta_nombre == "Dark Ritual")) is not None
-    # Ya respondida: no se responde dos veces.
+    # Ya respondida: no se responde dos veces (ni se aplica dos veces: el UPDATE condicional de `tomar`).
     assert mari.put(f"/api/mazos/{id_mari}/propuestas/{pid}", json={"estado": "aceptada"}).status_code == 422
+    with Sesion() as sesion:
+        assert sum(e.cantidad for e in sesion.scalars(select(MazoEntrada).where(
+            MazoEntrada.mazo_id == id_mari, MazoEntrada.carta_nombre == "Dark Ritual"))) == 1
+
+    # Revisión (2026-12-08): solo se saca del principal, y la que estaba en el maybeboard se mueve.
+    with Sesion() as sesion:
+        sesion.add(MazoEntrada(mazo_id=id_mari, seccion="considerando", carta_nombre="Black Lotus", cantidad=1))
+        ritual = sesion.scalars(select(MazoEntrada).where(
+            MazoEntrada.mazo_id == id_mari, MazoEntrada.carta_nombre == "Dark Ritual")).one()
+        ritual.seccion = "considerando"
+        sesion.commit()
+    assert proponer(saca="Black Lotus").status_code == 422          # solo en el maybeboard: no se juega
+    movida = proponer(pon="Dark Ritual", nota="del maybeboard al mazo")
+    assert movida.status_code == 200
+    assert mari.put(f"/api/mazos/{id_mari}/propuestas/{movida.json()['id']}", json={"estado": "aceptada"}).status_code == 200
+    with Sesion() as sesion:
+        secciones = [e.seccion for e in sesion.scalars(select(MazoEntrada).where(
+            MazoEntrada.mazo_id == id_mari, MazoEntrada.carta_nombre == "Dark Ritual"))]
+    assert secciones == ["mainboard"]
+
+    # Un tercer amigo no ve lo que le propuso otro; en un mazo privado no se propone nada.
+    with Sesion() as sesion:
+        sesion.add(Persona(nombre="Extraño", correo="extrano@ejemplo.cl"))
+        sesion.commit()
+    tercero = _entrar(app, "extrano")
+    assert tercero.get(f"/api/mazos/{id_mari}").json()["propuestas"] == []
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": False})
+    assert tercero.post(f"/api/mazos/{id_mari}/propuestas", json={"tipo": "cambio", "pon": "Dark Ritual"}).status_code == 403
 
 
 def test_la_vista_previa_del_enlace_solo_dice_nombre_e_imagen_de_un_mazo_publico(
@@ -906,7 +934,8 @@ def test_la_vista_previa_del_enlace_solo_dice_nombre_e_imagen_de_un_mazo_publico
         sesion.commit()
     publico = anonimo.get(f"/mazos/{mazo_id}").text
     assert 'property="og:title" content="Tergrid &lt;de Mari&gt;"' in publico           # escapado
-    assert "Mazo de Commander con Tergrid, God of Fright" in publico
+    assert "God of Fright" not in publico      # solo el nombre del mazo y la imagen
+    assert "og:" not in anonimo.get("/mazos/99999999999999999999").text   # sin desbordar (antes, un 500)
     assert ("https://cards.scryfall.io/art_crop/front/4/a/4a2e9ba1-c254-41e3-9845-4e81f9fec38d.jpg" in publico)
     assert "MTG Price Tracker" not in publico and "Mari" not in publico.replace("de Mari", "")   # ni el dueño
     # La API sigue cerrada sin sesión.

@@ -27,7 +27,10 @@ paths:
    `PAUSA_ENTRE_PEDIDOS` (0,1 s) y quedan en `cache_imagenes.json` 30 días; una respuesta de
    respaldo por falla de red, 429 o 5xx no se guarda.
    La carta de un mazo pide su impresión exacta (`id`, `numero`, `idioma`), que va primero en
-   las búsquedas (`analisis-mazos.md`).
+   las búsquedas (`analisis-mazos.md`). **Excepción (2026-12-08):** la vista previa de un mazo
+   compartido (`src/api/vista_previa.py`) pone en el HTML la URL del CDN directa (`art_crop`,
+   armada con `id_del_catalogo` y sin red), porque WhatsApp y Telegram la piden sin sesión y
+   `/api/imagen` la exige (`cuentas.md`).
    **Desde el 2026-11-16 el catálogo local va primero** (cambio a Reglas #5 autorizado por el usuario ese día; ver
    *Deuda conocida*): si se sabe la impresión (su id, su set y número o, con ese nombre, la
    inglesa más reciente; con un idioma que el catálogo no tiene sigue a la API), la URL del CDN

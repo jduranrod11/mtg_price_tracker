@@ -455,7 +455,7 @@ oficial (la cara de adelante), y *mejorar* y *armar* nombran sus candidatas igua
 
 | Ruta | Rol |
 |---|---|
-| `src/mazos.py` | Importar un mazo de Moxfield o Archidekt: a la wishlist y, desde la F3, entero con su impresión |
+| `src/mazos.py` | Importar un mazo de Moxfield o Archidekt: a la wishlist y, desde la F3, entero con su impresión; `copiar_mazo` y `aplicar_cambio` (compartir con un amigo: sus decisiones viven en `cuentas.md`) |
 | `src/analytics/comandante.py`, `web/src/componentes/CambiarComandante.tsx`, `tests/test_comandante.py` | Cambiar el comandante: la validación (legalidad, compañeros, identidad, tamaño) y el panel |
 | `src/db/wishlist.py` | `dim_mazo`, `dim_mazo_carta`, `dim_coleccion` y `quien_la_tiene` (que también lee `dim_copia`) |
 | `src/catalogo_scryfall.py` | F1: bajar los archivos masivos de Scryfall y convertirlos en filas |

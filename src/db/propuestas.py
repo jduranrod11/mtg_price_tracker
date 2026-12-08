@@ -9,7 +9,7 @@ identidad del mazo, la colección de cada uno); aquí, que no se repita ni se ac
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from src.db.models import PropuestaMazo
@@ -19,8 +19,10 @@ logger = get_logger(__name__)
 
 TENGO, CAMBIO = "tengo", "cambio"
 PENDIENTE, ACEPTADA, DESCARTADA = "pendiente", "aceptada", "descartada"
-# Cuántas puede tener pendientes una persona en un mazo: un amigo no llena la lista del dueño.
-MAX_PENDIENTES = 20
+# Topes de pendientes: por persona en un mazo (un amigo no acapara la lista) y por mazo (la lista
+# del dueño no crece sin fin con muchos amigos).
+MAX_PENDIENTES = 10
+MAX_PENDIENTES_MAZO = 30
 NOTA_MAX = 280
 
 
@@ -37,6 +39,8 @@ def crear_propuesta(session: Session, mazo_id: int, autor: str, tipo: str, pon: 
         raise ValueError("Ya se lo propusiste: está esperando su respuesta.")
     if len(pendientes) >= MAX_PENDIENTES:
         raise ValueError(f"Tienes {MAX_PENDIENTES} propuestas esperando en este mazo: espera a que responda.")
+    if pendientes_por_mazo(session, [mazo_id]).get(mazo_id, 0) >= MAX_PENDIENTES_MAZO:
+        raise ValueError("Este mazo tiene muchas propuestas esperando: espera a que su dueño responda.")
     propuesta = PropuestaMazo(mazo_id=mazo_id, autor=autor, tipo=tipo, pon=pon, saca=saca, nota=nota)
     session.add(propuesta)
     session.commit()
@@ -71,9 +75,23 @@ def obtener_pendiente(session: Session, mazo_id: int, propuesta_id: int) -> Prop
     return propuesta
 
 
-def resolver(session: Session, propuesta: PropuestaMazo, estado: str) -> None:
-    """Aceptada o descartada, con commit."""
+def tomar(session: Session, propuesta: PropuestaMazo, estado: str) -> None:
+    """La marca aceptada o descartada **solo si sigue pendiente** (un UPDATE condicional), sin
+    commit: con dos clics, el segundo espera el cerrojo de SQLite y ya no la encuentra pendiente,
+    así que un cambio no se aplica dos veces. ValueError si otro la tomó antes."""
     if estado not in (ACEPTADA, DESCARTADA):
         raise ValueError(f"Estado desconocido: {estado}.")
-    propuesta.estado, propuesta.resuelta_utc = estado, datetime.now(timezone.utc)
+    hecho = session.execute(
+        update(PropuestaMazo)
+        .where(PropuestaMazo.id == propuesta.id, PropuestaMazo.estado == PENDIENTE)
+        .values(estado=estado, resuelta_utc=datetime.now(timezone.utc))
+        .execution_options(synchronize_session="fetch")
+    )
+    if hecho.rowcount != 1:
+        raise ValueError("Esa propuesta ya fue respondida.")
+
+
+def resolver(session: Session, propuesta: PropuestaMazo, estado: str) -> None:
+    """Aceptada o descartada, con commit."""
+    tomar(session, propuesta, estado)
     session.commit()

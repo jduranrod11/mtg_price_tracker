@@ -698,8 +698,7 @@ def _reimportar(mazo_id: int, request: Request, cache: CacheDatos,
             raise HTTPException(status_code=502, detail=str(e))
     with cache.sesiones() as sesion:
         if olvidar_eleccion:
-            # En la misma transacción que la importación (que hace el commit): si falla, la elección sigue.
-            db_mazos.obtener_mazo(sesion, mazo_id).comandantes_elegidos = None
+            db_mazos.olvidar_comandantes_elegidos(sesion, mazo_id)
         try:
             resultado = importar_a_wishlist(sesion, descargado, secciones, nombre_mazo=nombre, dueno=dueno)
         except MazoEnConflicto as e:
@@ -785,7 +784,6 @@ def proponer(mazo_id: int, pedido: PedidoPropuesta, request: Request, cache: Cac
         if autor is None:
             raise HTTPException(status_code=403, detail="Es tu mazo: cámbialo directamente.")
         entradas = db_mazos.entradas_de(sesion, mazo_id)
-        en_mazo = {e.carta_nombre for e in entradas}
         pon, saca = (pedido.pon or "").strip() or None, (pedido.saca or "").strip() or None
         if pedido.tipo == db_propuestas.TENGO:
             if not mazo.pide_ofertas:
@@ -794,10 +792,10 @@ def proponer(mazo_id: int, pedido: PedidoPropuesta, request: Request, cache: Cac
                 raise HTTPException(status_code=422, detail="Solo puedes ofrecer una carta que le falte y que tú tengas.")
             saca = None
         else:
-            if saca is not None and saca not in {e.carta_nombre for e in entradas if e.seccion != COMANDANTE}:
+            if saca is not None and saca not in {e.carta_nombre for e in entradas if e.seccion == MAINBOARD}:
                 raise HTTPException(status_code=422, detail=f"«{saca}» no está en el mazo principal.")
             if pon is not None:
-                pon = _carta_para_el_mazo(pon, [e.carta_nombre for e in entradas if e.seccion == COMANDANTE], en_mazo)
+                pon = _carta_para_el_mazo(pon, entradas)
         try:
             propuesta = db_propuestas.crear_propuesta(sesion, mazo_id, autor, pedido.tipo, pon, saca, pedido.nota)
         except ValueError as e:
@@ -805,9 +803,12 @@ def proponer(mazo_id: int, pedido: PedidoPropuesta, request: Request, cache: Cac
         return valor_json(_propuesta_json(propuesta))
 
 
-def _carta_para_el_mazo(texto: str, comandantes: List[str], en_mazo: set) -> str:
+def _carta_para_el_mazo(texto: str, entradas: list) -> str:
     """El nombre oficial de la carta que se propone agregar, o 422: que exista, que sea legal en
-    Commander, que calce con la identidad de los comandantes y que no esté ya (salvo una básica)."""
+    Commander, que calce con la identidad de los comandantes y que no esté ya en el principal ni de
+    comandante (salvo una básica; si está en el maybeboard o el sideboard, el cambio la pasa al principal)."""
+    comandantes = [e.carta_nombre for e in entradas if e.seccion == COMANDANTE]
+    en_mazo = {e.carta_nombre for e in entradas if e.seccion in (MAINBOARD, COMANDANTE)}
     sesion_catalogo = db_catalogo.sesion_si_hay_catalogo()
     if sesion_catalogo is None:
         raise HTTPException(status_code=409, detail="El catálogo de Scryfall no está cargado: no se puede revisar la carta.")
@@ -839,10 +840,18 @@ def responder(mazo_id: int, propuesta_id: int, pedido: Respuesta, cache: CacheDa
     with cache.sesiones() as sesion:
         try:
             propuesta = db_propuestas.obtener_pendiente(sesion, mazo_id, propuesta_id)
-            if pedido.estado == db_propuestas.ACEPTADA and propuesta.tipo == db_propuestas.CAMBIO:
-                aplicar_cambio(sesion, mazo_id, propuesta.saca, propuesta.pon)
-            db_propuestas.resolver(sesion, propuesta, pedido.estado)
+            aplica = pedido.estado == db_propuestas.ACEPTADA and propuesta.tipo == db_propuestas.CAMBIO
+            if aplica and propuesta.pon:
+                # Se revisa de nuevo: el comandante (y su identidad) pudo cambiar desde que se propuso.
+                _carta_para_el_mazo(propuesta.pon, db_mazos.entradas_de(sesion, mazo_id))
+            # Primero se toma (UPDATE condicional): con dos clics, el segundo ya no la encuentra pendiente.
+            db_propuestas.tomar(sesion, propuesta, pedido.estado)
+            if aplica:
+                aplicar_cambio(sesion, mazo_id, propuesta.saca, propuesta.pon)   # hace el commit
+            else:
+                sesion.commit()
         except ValueError as e:
+            sesion.rollback()
             raise HTTPException(status_code=422, detail=str(e))
         except MazoEnConflicto as e:
             raise HTTPException(status_code=409, detail=str(e))

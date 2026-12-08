@@ -10,6 +10,9 @@ paths:
   - "src/db/solicitudes.py"
   - "tests/test_solicitudes.py"
   - "src/api/rutas/mazos.py"
+  - "src/db/propuestas.py"
+  - "src/api/vista_previa.py"
+  - "web/src/componentes/PropuestasMazo.tsx"
 ---
 
 # Cuentas: amigos que usan la app en línea
@@ -139,8 +142,9 @@ vista previa, abajo). ~~El costo de completarlo lo ve todo el mundo~~: **cambiad
 * `dim_mazo.publico` (privado por defecto). Lo cambia solo su dueño (`PUT /api/mazos/{id}/publico`,
   con `_mazo_propio`); «Compartir» en la página del mazo lo hace público y copia el enlace.
 * **Un mazo público ajeno se abre en solo lectura** (`propio: false`) y **se mide con quien mira**
-  (`_espectador`): lo que le falta con su colección y sus marcas, el costo con su entrega y sus
-  rechazos. Es «¿cuánto me cuesta armarlo?» y evita mostrar la colección del dueño. Cambia lo de
+  (`_espectador`): lo que le falta con su colección y sus marcas, y evita mostrar la colección del
+  dueño. ~~El costo con su entrega y sus rechazos («¿cuánto me cuesta armarlo?»)~~: desde el
+  2026-12-08 quien mira no ve pesos (abajo, *Compartir con un amigo*). Cambia lo de
   arriba («el costo de un mazo se mide con la de su dueño») solo para el que mira un mazo ajeno; el
   dueño y el administrador lo ven como siempre. El administrador también en «Públicos» (mide con el
   dueño, y la tarjeta dice «faltan», no «te faltan»).
@@ -161,20 +165,32 @@ y pidió funciones de impacto. Eligió las cuatro propuestas:
   la columna «Para completar» ni «Dónde comprarlo». El dueño lo ve igual que antes.
 * **Copiar a mis mazos** (`POST /api/mazos/{id}/copiar`, `copiar_mazo` en `src/mazos.py`): una copia
   privada a nombre de quien mira, «Nombre (de Dueño)», con las secciones e impresiones del original
-  y **sin su fuente** (la URL del dueño no se pasa). Entra por `importar_a_wishlist` como un mazo pegado.
+  y **sin su fuente** (la URL del dueño no se pasa). Entra por `importar_a_wishlist` como un mazo
+  pegado; si otra copia tomó el nombre entre medio (dos clics), falla en vez de sincronizarla y
+  cambiarle el dueño.
 * **Propuestas** (`dim_propuesta_mazo`, `src/db/propuestas.py`): quien mira **ofrece** una carta
   que al dueño le falta y él tiene («yo la tengo»; solo si el dueño marcó **«Que me ofrezcan lo que
   me falta»** al compartir, `dim_mazo.pide_ofertas`, porque revela qué le falta) o **sugiere un
-  cambio** (saca, pon, o las dos, con nota de hasta 280). La carta que entra pasa por el catálogo,
-  la legalidad en Commander, la identidad del comandante y no estar ya en el mazo (salvo básicas).
-  El dueño **acepta** (un cambio se aplica: `aplicar_cambio`, que nunca saca un comandante) o
-  **descarta**; su tarjeta dice cuántas esperan. Quien mira ve solo las suyas. Tope de 20 pendientes
-  por mazo; sin duplicados. Un cambio aceptado en un mazo de Moxfield se pierde al volver a importar:
-  el panel se lo advierte al dueño.
+  cambio** (saca, pon, o las dos, con nota de hasta 280). **Solo toca el mazo principal**: `saca`
+  sale de ahí (nunca un comandante, ni del maybeboard o el sideboard, que no se juegan), y una `pon`
+  que estaba en el maybeboard o el sideboard **se mueve** al principal. La carta que entra pasa por
+  el catálogo, la legalidad en Commander, la identidad del comandante y no estar ya en el principal
+  (salvo básicas), **otra vez al aceptar** (el comandante pudo cambiar). El dueño **acepta** (un
+  cambio se aplica: `aplicar_cambio`) o **descarta**; su tarjeta dice cuántas esperan. Aceptar
+  **toma** la propuesta con un UPDATE condicional antes de aplicarla (`tomar`): con dos clics, la
+  segunda ya no está pendiente y el cambio no se aplica dos veces. La carta que entra se busca para
+  el dueño con `buscar_para_mazo` (`src/db/wishlist.py`, el mismo de cambiar el comandante): se
+  reactiva solo si la apagó un mazo borrado, nunca contra el interruptor manual. Quien mira ve solo
+  las suyas. Topes: 10 pendientes por persona en un mazo y 30 por mazo; sin duplicados. Un cambio
+  aceptado en un mazo de Moxfield se pierde al volver a importar: el panel se lo advierte al dueño.
 * **Vista previa del enlace** (`src/api/vista_previa.py`): WhatsApp y Telegram piden `/mazos/{id}`
-  sin sesión. De un mazo **público** el index sale con etiquetas Open Graph: **solo el nombre y la
-  imagen del comandante** (`art_crop` del CDN de Scryfall, que no pide login), escapados. Uno privado
-  o inexistente recibe el index de siempre: no delata que existe. La API sigue cerrada (401).
+  sin sesión. De un mazo **público** el index sale con etiquetas Open Graph: **solo el nombre del
+  mazo y la imagen del comandante** (`art_crop` del CDN de Scryfall, que no pide login; la
+  descripción es un texto fijo, sin los nombres de los comandantes), escapados. Uno privado o
+  inexistente recibe el index de siempre: no delata que existe. La API sigue cerrada (401).
+  **Consecuencia aceptada al elegirla** (la opción decía «mostrar esas dos cosas sin login»): sin
+  cuenta se puede recorrer `/mazos/1…N` y leer el nombre y la imagen de cada mazo público. Se cierra
+  con el modo «solo con el enlace». El número va hasta 9 cifras: uno gigante desbordaba SQLite (500).
 * **El número en la dirección** (`/mazos/31`): cambiarlo solo abre otro mazo **público**, que ya
   está en «Públicos»; uno privado responde 403. Decisión del usuario: el código al azar llega con un
   modo **«solo con el enlace»** (fuera de «Públicos»), en la deuda.
@@ -252,6 +268,12 @@ una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 * **Sugerencias de cartas para un mazo público** (Fase 4.3): el constructor ya sabe sugerir; falta
   ofrecerlo a quien mira.
 * **Una propuesta no avisa**: el dueño la ve al abrir *Mazos*; no llega por Telegram.
+* **Copiar no tiene tope**: cada copia hace buscar ~100 cartas más en la corrida diaria (y salen
+  como «compartidas» en el *Comprar* del dueño). Es la deuda de abajo, «los mazos de amigos crecen
+  la wishlist común», con otra puerta de entrada.
+* **Aceptar un cambio no es del todo atómico**: `agregar_a_wishlist` hace commit a mitad de
+  `aplicar_cambio` (como en `cambiar_comandantes`). Lo ya validado no falla después, y `tomar` evita
+  aplicarlo dos veces.
 
 * **Depende del PC encendido y del servidor corriendo**: no hay arranque automático del servidor
   ni de Funnel todavía.

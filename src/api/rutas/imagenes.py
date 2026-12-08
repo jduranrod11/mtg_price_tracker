@@ -90,7 +90,7 @@ def en_pausa() -> bool:
     return time.monotonic() < _pausa_hasta[0]
 
 
-def _id_del_catalogo(carta: str, edicion: Optional[str], scryfall_id: Optional[str], numero: Optional[str],
+def id_del_catalogo(carta: str, edicion: Optional[str], scryfall_id: Optional[str], numero: Optional[str],
                      idioma: Optional[str]) -> Optional[str]:
     """El id de la impresión según el catálogo local (sin red), o None si no la sabe."""
     if scryfall_id:
@@ -274,7 +274,7 @@ def url_imagen(carta: str, edicion: Optional[str] = None, version: str = "normal
     servidor detrás y necesita las URLs ya resueltas.
     """
     # Primero el catálogo local: sin red ni ritmo que respetar.
-    sid = _id_del_catalogo(carta, edicion, scryfall_id, numero, idioma)
+    sid = id_del_catalogo(carta, edicion, scryfall_id, numero, idioma)
     if sid:
         return url_del_cdn(sid, version)
     impresion = "|".join(x or "" for x in (scryfall_id, numero, idioma)) if (scryfall_id or numero) else None
