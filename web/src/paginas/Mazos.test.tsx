@@ -7,7 +7,7 @@ import { Mazo, Mazos } from './Mazos'
 
 // Con las cartas reales del mazo de Moxfield J66hAYatT3yGS_koIQXXEw (fixture de la F3).
 const RESUMEN: ResumenMazo = {
-  id: 7, nombre: 'Priest of the Haunted Edge', dueno: 'Pepe', activo: true,
+  id: 7, nombre: 'Priest of the Haunted Edge', dueno: 'Pepe', activo: true, publico: false,
   fuente_url: 'https://moxfield.com/decks/J66hAYatT3yGS_koIQXXEw', armado: null,
   comandantes: ['Ghost of Ramirez DePietro'],
   imagen_comandante: { id: '0f5a1a4b-7d2e-4c9c-9b5e-3f1c2d4e5a6b', edicion: 'clb', numero: '71', idioma: 'en' }, identidad: 'W', cartas: 35, distintas: 6, faltan: 2, sin_lista: false,
@@ -28,7 +28,7 @@ function entrada(extra: Partial<EntradaMazo>): EntradaMazo {
 }
 
 const DETALLE: DetalleMazo = {
-  ...RESUMEN, tasa: 950, avisos_comandante: [], posibles_comandantes: [],
+  ...RESUMEN, propio: true, tasa: 950, avisos_comandante: [], posibles_comandantes: [],
   costo: {
     local_clp: 5490, referencia_clp: 3316, total_clp: 8806,
     pedidos: [{ Tienda: 'La Comarca', Cartas: 1, Subtotal_CLP: 2490, Entrega_CLP: 3000, Total_CLP: 5490 }],
@@ -123,6 +123,7 @@ function servidor(detalle: DetalleMazo = DETALLE) {
       })
     }
     if (url.includes('/api/personas')) return responder({ personas: [{ nombre: 'Pepe', correo: null }] })
+    if (url.includes('/api/mazos/publicos')) return responder({ mazos: [RESUMEN] })
     if (url.includes('/api/mazos/7/analisis')) return responder(ANALISIS)
     if (url.includes('/api/mazos/7')) return responder(detalle)
     return responder({ mazos: [RESUMEN, VIEJO] })
@@ -157,6 +158,44 @@ describe('Mazos', () => {
     ])
   })
 
+
+  it('un mazo público de otro se ve sin poder cambiarlo y con lo que te falta a ti (Fase 4)', async () => {
+    servidor({ ...DETALLE, propio: false, publico: true, dueno: 'Mari', fuente_url: null })
+    enMazo()
+    expect(await screen.findByText('El mazo de Mari')).toBeInTheDocument()
+    expect(screen.getByText('Te faltan')).toBeInTheDocument()
+    expect(screen.getAllByText('te falta').length).toBeGreaterThan(0)
+    expect(screen.getByRole('columnheader', { name: '¿La tienes?' })).toBeInTheDocument()
+    for (const accion of ['Pausar búsqueda', 'Borrar mazo', 'Cambiar comandante', 'Compartir', 'ya la tengo']) {
+      expect(screen.queryByRole('button', { name: accion })).not.toBeInTheDocument()
+    }
+    expect(screen.queryByRole('button', { name: /Corregir la impresión/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('fuente')).not.toBeInTheDocument()
+  })
+
+  it('compartir un mazo lo hace público y copia su enlace', async () => {
+    const copiar = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copiar } })
+    const fetchFalso = servidor()
+    enMazo()
+    fireEvent.click(await screen.findByRole('button', { name: 'Compartir' }))
+    await vi.waitFor(() => expect(copiar).toHaveBeenCalledWith(`${window.location.origin}/mazos/7`))
+    const [url, opciones] = fetchFalso.mock.calls.find(([u, o]) => o?.method === 'PUT' && String(u).includes('/publico'))!
+    expect(String(url)).toContain('/api/mazos/7/publico')
+    expect(JSON.parse(String(opciones?.body))).toEqual({ publico: true })
+  })
+
+  it('«Públicos» muestra los mazos de los demás con lo que te falta, y se buscan por comandante', async () => {
+    servidor()
+    renderizar(<Mazos />)
+    fireEvent.click(await screen.findByRole('radio', { name: 'Públicos' }))
+    expect(await screen.findAllByText('de Pepe')).toHaveLength(1)
+    expect(screen.getByText('35 cartas · te faltan 2')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Buscar entre los mazos públicos' }), { target: { value: 'ramirez' } })
+    expect(screen.getByText('Priest of the Haunted Edge')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Buscar entre los mazos públicos' }), { target: { value: 'atraxa' } })
+    expect(screen.getByText('Ningún mazo público calza con «atraxa».')).toBeInTheDocument()
+  })
 
   it('lista los mazos y avisa de los que no tienen su lista completa', async () => {
     servidor()

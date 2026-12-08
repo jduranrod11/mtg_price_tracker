@@ -66,6 +66,17 @@ def obtener_mazo(session: Session, mazo_id: int) -> Mazo:
     return mazo
 
 
+def cambiar_publico(session: Session, mazo_id: int, publico: bool) -> None:
+    """Comparte el mazo (o deja de compartirlo, Fase 4). Hace commit: no va con nada más."""
+    obtener_mazo(session, mazo_id).publico = publico
+    session.commit()
+
+
+def publicos(session: Session) -> List[Mazo]:
+    """Los mazos compartidos, de cualquier dueño (Fase 4)."""
+    return list(session.scalars(select(Mazo).where(Mazo.publico.is_(True)).order_by(Mazo.nombre)))
+
+
 def marcar_armado(session: Session, mazo_id: int, cuando: Optional[datetime]) -> None:
     """Cuándo se armó el mazo; `None` lo vuelve a "en diseño". No hace commit: va con sus copias."""
     obtener_mazo(session, mazo_id).armado_utc = cuando

@@ -55,3 +55,37 @@ def test_las_migraciones_crean_las_mismas_columnas_que_los_modelos(base_migrada:
     }
     diferencias = {t: d for t, d in diferencias.items() if d["solo_en_modelo"] or d["solo_en_migracion"]}
     assert diferencias == {}
+
+
+def _insertar(conexion, tabla: str, valores: dict) -> None:
+    """Una fila con lo pedido y lo mínimo en cada columna obligatoria sin valor por defecto."""
+    fila = dict(valores)
+    for _, nombre, tipo, obligatoria, defecto, clave in conexion.execute(f"PRAGMA table_info({tabla})"):
+        if obligatoria and defecto is None and not clave and nombre not in fila:
+            fila[nombre] = 0 if any(t in tipo.upper() for t in ("INT", "BOOL", "FLOAT", "NUM")) else "x"
+    columnas = ", ".join(fila)
+    conexion.execute(f"INSERT INTO {tabla} ({columnas}) VALUES ({', '.join('?' for _ in fila)})", list(fila.values()))
+
+
+def test_agregar_publico_no_borra_las_cartas_de_los_mazos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regresión (2026-12-08): la primera versión de `a4c9e1f7b352` usaba `batch_alter_table`, que
+    reconstruye `dim_mazo`; el DROP borraba en cascada sus cartas. Sobre una copia de producción
+    dejó los 14 mazos sin sus 1281 cartas."""
+    import sqlite3
+
+    base = tmp_path / "con_mazos.db"
+    monkeypatch.setenv("MTG_DB_URL", f"sqlite:///{base.as_posix()}")
+    config = Config()
+    config.set_main_option("script_location", str(RAIZ / "migrations"))
+    command.upgrade(config, "d7b3e2f8a164")
+    with sqlite3.connect(base) as conexion:
+        _insertar(conexion, "dim_wishlist", {"carta_nombre": "Sol Ring"})
+        _insertar(conexion, "dim_mazo", {"id": 1, "nombre": "Mazo de Mari", "dueno": "Mari"})
+        _insertar(conexion, "dim_mazo_carta", {"mazo_id": 1, "carta_nombre": "Sol Ring"})
+        _insertar(conexion, "dim_mazo_entrada", {"mazo_id": 1, "carta_nombre": "Sol Ring", "seccion": "mainboard",
+                                                  "cantidad": 1, "acabado": "nonfoil", "proxy": 0})
+    command.upgrade(config, "head")
+    with sqlite3.connect(base) as conexion:
+        assert conexion.execute("SELECT count(*) FROM dim_mazo_carta").fetchone()[0] == 1
+        assert conexion.execute("SELECT count(*) FROM dim_mazo_entrada").fetchone()[0] == 1
+        assert conexion.execute("SELECT publico FROM dim_mazo").fetchone()[0] == 0

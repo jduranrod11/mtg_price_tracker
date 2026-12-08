@@ -653,6 +653,9 @@ export interface ResumenMazo {
   nombre: string
   dueno: string
   activo: boolean
+  /** Compartido (Fase 4): lo abre, sin poder cambiarlo, cualquiera que entró a la app. */
+  publico: boolean
+  /** null también en un mazo ajeno: la fuente es de su dueño. */
   fuente_url: string | null
   /** Cuándo se marcó como armado; null es "en diseño". */
   armado: string | null
@@ -714,6 +717,8 @@ export interface ResultadoComandante {
 }
 
 export interface DetalleMazo extends ResumenMazo {
+  /** false: un mazo público de otro, solo lectura y medido con la colección de quien lo mira. */
+  propio: boolean
   // null sin el catálogo de Scryfall: no se pudo revisar.
   avisos_comandante: AvisoComandante[] | null
   posibles_comandantes: string[]

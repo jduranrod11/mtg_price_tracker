@@ -455,6 +455,23 @@ export function useMazos() {
   return useQuery({ queryKey: ['mazos'], queryFn: () => api.get<{ mazos: ResumenMazo[] }>('/api/mazos') })
 }
 
+/** Los mazos que compartieron los demás (Fase 4). Bajo la clave `mazos`: se refresca con ellos. */
+export function useMazosPublicos(activo: boolean) {
+  return useQuery({
+    queryKey: ['mazos', 'publicos'],
+    queryFn: () => api.get<{ mazos: ResumenMazo[] }>('/api/mazos/publicos'),
+    enabled: activo,
+  })
+}
+
+export function useCompartirMazo(id: number) {
+  const invalidar = useInvalidarMazos()
+  return useMutation({
+    mutationFn: (publico: boolean) => api.enviar<{ publico: boolean }>('PUT', `/api/mazos/${id}/publico`, { publico }),
+    onSuccess: invalidar,
+  })
+}
+
 export function useMazo(id: number | null) {
   return useQuery({
     queryKey: ['mazo', id],

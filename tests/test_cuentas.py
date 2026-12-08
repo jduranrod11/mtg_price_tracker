@@ -679,3 +679,45 @@ def test_el_interruptor_a_mano_limpia_la_marca_y_otro_mazo_tambien_reactiva(app,
     adriano.post(f"/api/ajustes/mazos/{cargado.json()['id']}/importar",
                  json={"secciones": ["mainboard"], "nombre_mazo": "Mazo de Adriano"})
     assert _wishlist(Sesion, "Brainstorm") == (True, False)
+
+
+def test_un_mazo_publico_lo_abre_cualquiera_sin_poder_cambiarlo(app, base) -> None:  # noqa: F811
+    """Fase 4 (2026-12-08): el dueño comparte su mazo; otro que entró a la app lo abre (solo lectura)
+    y lo ve medido con SU colección, sin la fuente ni los otros mazos del dueño."""
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    adriano = _entrar(app, "adriano")
+    # Privado: ni abrirlo, ni su análisis, ni encontrarlo.
+    assert adriano.get(f"/api/mazos/{id_mari}").status_code == 403
+    assert adriano.get(f"/api/mazos/{id_mari}/analisis").status_code == 403
+    assert adriano.get("/api/mazos/publicos").json()["mazos"] == []
+    # Solo su dueño lo comparte.
+    assert adriano.put(f"/api/mazos/{id_mari}/publico", json={"publico": True}).status_code == 403
+    with Sesion() as sesion:
+        mazo = sesion.get(Mazo, id_mari)
+        mazo.fuente_url = "https://moxfield.com/decks/privado-de-mari"
+        sesion.commit()
+    assert mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True}).json()["publico"] is True
+    # Mari marcó Sol Ring como suya: a Adriano le sigue faltando (se mide con lo de él).
+    mari.put(f"/api/mazos/{id_mari}/coleccion", json={"carta": "Sol Ring", "la_tiene": True})
+    publicos = adriano.get("/api/mazos/publicos").json()["mazos"]
+    assert [(m["nombre"], m["dueno"], m["faltan"], m["fuente_url"]) for m in publicos] == [("Mazo de Mari", "Mari", 2, None)]
+    visto = adriano.get(f"/api/mazos/{id_mari}").json()
+    assert visto["propio"] is False and visto["publico"] is True and visto["fuente_url"] is None
+    assert {e["carta_nombre"]: e["la_tiene"] for e in visto["entradas"]}["Sol Ring"] is False
+    assert visto["faltan"] == 2
+    # Sin poder cambiarlo.
+    assert adriano.patch(f"/api/mazos/{id_mari}", json={"activo": False}).status_code == 403
+    assert adriano.delete(f"/api/mazos/{id_mari}").status_code == 403
+    assert adriano.put(f"/api/mazos/{id_mari}/coleccion", json={"carta": "Defile", "la_tiene": True}).status_code == 403
+    # Su dueña lo sigue viendo como suyo, con su colección y su fuente; y no le sale en «Públicos».
+    propio = mari.get(f"/api/mazos/{id_mari}").json()
+    assert propio["propio"] is True and propio["faltan"] == 1 and propio["fuente_url"]
+    assert mari.get("/api/mazos/publicos").json()["mazos"] == []
+    # Deja de compartirlo: se cierra al instante.
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": False})
+    assert adriano.get(f"/api/mazos/{id_mari}").status_code == 403
+    # Sin cuenta, nunca.
+    from fastapi.testclient import TestClient
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True})
+    assert TestClient(app).get(f"/api/mazos/{id_mari}").status_code == 401

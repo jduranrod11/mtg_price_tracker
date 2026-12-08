@@ -288,6 +288,9 @@ class Mazo(Base):
     # Nulos si el mazo no viene de Moxfield o no se ha vuelto a importar desde la F4.
     bracket_moxfield = Column(Integer, nullable=True)
     bracket_declarado = Column(Integer, nullable=True)
+    # Fase 4 (2026-12-08): el dueño lo comparte. Cualquiera que entró a la app lo abre (solo
+    # lectura) por su enlace o en «Públicos»; nunca se ve sin cuenta. Privado por defecto.
+    publico = Column(Boolean, nullable=False, default=False, server_default=text("0"))
     # El comandante elegido a mano (2026-12-07, `src/mazos.py`: `cambiar_comandantes`): una lista
     # JSON de nombres. Volver a importar desde la fuente la respeta; None es "el de la fuente".
     comandantes_elegidos = Column(Text, nullable=True)

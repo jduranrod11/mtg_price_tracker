@@ -73,10 +73,14 @@ def _identidad(nombres: List[str]) -> Optional[str]:
         sesion.close()
 
 
-def _resumen(mazo: Mazo, entradas: list, tiene: set) -> Dict:
+def _resumen(mazo: Mazo, entradas: list, tiene: set, mirada: Optional[str] = None) -> Dict:
+    """`mirada`: con la colección de quién se cuenta lo que falta. Por defecto la del dueño; en un
+    mazo público ajeno, la de quien lo mira (Fase 4: «¿cuánto me cuesta armarlo?», y sin mostrar la
+    colección del dueño)."""
+    quien = mirada or mazo.dueno
     jugadas = [e for e in entradas if e.seccion in SECCIONES_ARMADAS]
     sin_basicas = [e for e in jugadas if not es_tierra_basica(e.carta_nombre)]
-    faltan = [e for e in sin_basicas if (mazo.dueno, e.carta_nombre) not in tiene]
+    faltan = [e for e in sin_basicas if (quien, e.carta_nombre) not in tiene]
     comandantes = [e.carta_nombre for e in jugadas if e.seccion == "comandante"]
     primero = next((e for e in jugadas if e.seccion == "comandante"), None)
     return {
@@ -84,7 +88,9 @@ def _resumen(mazo: Mazo, entradas: list, tiene: set) -> Dict:
         "nombre": mazo.nombre,
         "dueno": mazo.dueno,
         "activo": bool(mazo.activo),
-        "fuente_url": mazo.fuente_url,
+        "publico": bool(mazo.publico),
+        # La fuente es del dueño (su enlace de Moxfield puede ser privado): a otro no se le muestra.
+        "fuente_url": mazo.fuente_url if quien == mazo.dueno else None,
         "armado": mazo.armado_utc,
         "comandantes": comandantes,
         # La impresión exacta del primer comandante, para su imagen (la SLD en phyrexiano, no otra).
@@ -108,6 +114,43 @@ def _mazo_propio(mazo_id: int, request: Request, cache: CacheDatos = Depends(obt
         dueno = mazo.dueno if mazo is not None else None
     if mazo is not None:
         exigir_propia(usuario, dueno)
+
+
+def _espectador(request: Request, mazo: Mazo) -> Optional[str]:
+    """La persona que mira un mazo público que no es suyo (Fase 4), o None si es su dueño o el
+    administrador: ellos lo ven y lo cambian como siempre."""
+    usuario = usuario_de(request)
+    if usuario.admin or usuario.persona == mazo.dueno:
+        return None
+    return usuario.persona
+
+
+def _mazo_visible(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> None:
+    """Abrir un mazo: el propio, cualquiera el administrador, y uno público cualquiera que entró a
+    la app (Fase 4). Cambiarlo sigue pidiendo `_mazo_propio`."""
+    usuario = usuario_de(request)
+    if usuario.admin:
+        return
+    with cache.sesiones() as sesion:
+        mazo = sesion.get(Mazo, mazo_id)
+        dueno, publico = (mazo.dueno, bool(mazo.publico)) if mazo is not None else (None, False)
+    if mazo is not None and not publico:
+        exigir_propia(usuario, dueno)
+
+
+@router.get("/publicos")
+def listar_publicos(request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Los mazos que compartieron los demás (Fase 4). Lo que falta se cuenta con la colección de
+    quien mira. Los propios no van: ya están en «Mis mazos»."""
+    usuario = usuario_de(request)
+    with cache.sesiones() as sesion:
+        tiene = quien_la_tiene(sesion)
+        mazos = [_resumen(m, db_mazos.entradas_de(sesion, m.id), tiene, usuario.persona)
+                 for m in db_mazos.publicos(sesion)
+                 if m.dueno != usuario.persona]
+    for m in mazos:
+        m["identidad"] = _identidad(m["comandantes"])
+    return valor_json({"mazos": [m for m in mazos if not m["sin_lista"]]})
 
 
 @router.get("")
@@ -368,20 +411,23 @@ def _tasadores(cache: CacheDatos, con_plata: bool, dueno: Optional[str] = None
     return pedido_de, tasar
 
 
-@router.get("/{mazo_id}", dependencies=[Depends(_mazo_propio)])
-def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
-    """Un mazo: comandante(s), indicadores, el costo de completarlo y su lista con lo que falta."""
+@router.get("/{mazo_id}", dependencies=[Depends(_mazo_visible)])
+def detalle(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Un mazo: comandante(s), indicadores, el costo de completarlo y su lista con lo que falta.
+    Un mazo público ajeno (Fase 4) se mide con la colección, la entrega y los rechazos de quien lo
+    mira: «¿cuánto me cuesta armarlo?», sin ver la colección ni los otros mazos del dueño."""
     with cache.sesiones() as sesion:
         try:
             mazo = db_mazos.obtener_mazo(sesion, mazo_id)
         except ValueError as e:
             raise HTTPException(status_code=404, detail=str(e))
+        espectador = _espectador(request, mazo)
         entradas = db_mazos.entradas_de(sesion, mazo_id)
         tiene = quien_la_tiene(sesion)
-        dueno = mazo.dueno
-        marcadas = marcas_de(sesion, mazo.dueno)
-        resumen = _resumen(mazo, entradas, tiene)
-        usadas = db_coleccion.mazos_por_impresion(sesion, mazo.dueno)
+        dueno = espectador or mazo.dueno
+        marcadas = marcas_de(sesion, dueno)
+        resumen = _resumen(mazo, entradas, tiene, dueno)
+        usadas = db_coleccion.mazos_por_impresion(sesion, dueno)
         por_nombre: Dict[str, List[str]] = {}
         for (nombre_carta, _, _), mazos in usadas.items():
             por_nombre.setdefault(nombre_carta, []).extend(mazos)
@@ -397,7 +443,7 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
             "scryfall_id": e.scryfall_id, "set_code": e.set_code, "numero": e.numero,
             "acabado": e.acabado, "idioma": e.idioma, "proxy": e.proxy,
             "basica": es_tierra_basica(e.carta_nombre),
-            "la_tiene": (mazo.dueno, e.carta_nombre) in tiene,
+            "la_tiene": (dueno, e.carta_nombre) in tiene,
             # La tiene por una marca a mano (y no por una copia): "ya no la tengo" la puede quitar.
             "marcada": e.carta_nombre in marcadas,
         } for e in entradas]
@@ -421,7 +467,8 @@ def detalle(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
         fila["subtotal_clp"] = (precio["subtotal_clp"] * fila["cantidad"]
                                 if precio and precio.get("subtotal_clp") is not None else None)
     revision = _revisar_comandante([(e.carta_nombre, e.cantidad, e.seccion) for e in entradas]) if lista else None
-    return valor_json({**resumen, "tasa": tasa, "costo": {k: v for k, v in costo.items() if k != "cartas"},
+    return valor_json({**resumen, "propio": espectador is None, "tasa": tasa,
+                       "costo": {k: v for k, v in costo.items() if k != "cartas"},
                        "entradas": lista, **(revision or {"avisos_comandante": None, "posibles_comandantes": []})})
 
 
@@ -601,6 +648,23 @@ class Interruptor(BaseModel):
     activo: bool
 
 
+class Compartir(BaseModel):
+    publico: bool
+
+
+@router.put("/{mazo_id}/publico", dependencies=[Depends(_mazo_propio)])
+def compartir(mazo_id: int, pedido: Compartir, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+    """Comparte el mazo (o deja de compartirlo): lo abre, sin poder cambiarlo, cualquiera que
+    entró a la app (Fase 4)."""
+    with cache.sesiones() as sesion:
+        try:
+            db_mazos.cambiar_publico(sesion, mazo_id, pedido.publico)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+    cache.invalidar()
+    return {"id": mazo_id, "publico": pedido.publico}
+
+
 @router.patch("/{mazo_id}", dependencies=[Depends(_mazo_propio)])
 def pausar(mazo_id: int, pedido: Interruptor, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """Pausa (o reanuda) la búsqueda del mazo: sus cartas salen del carrito sin borrar nada."""
@@ -700,8 +764,8 @@ def _fichas(sesion_catalogo: Session, jugadas: List[Tuple[str, int, str]]) -> Tu
     return cartas, fichas, identidad
 
 
-@router.get("/{mazo_id}/analisis", dependencies=[Depends(_mazo_propio)])
-def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
+@router.get("/{mazo_id}/analisis", dependencies=[Depends(_mazo_visible)])
+def analisis(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_cache)) -> dict:
     """El análisis del mazo (F4): roles contra la plantilla, curva, colores y el bracket según
     cada fuente, cada una con sus razones. Aparte del detalle porque consulta Commander
     Spellbook (unos segundos la primera vez; después, de su caché)."""
@@ -712,8 +776,10 @@ def analisis(mazo_id: int, cache: CacheDatos = Depends(obtener_cache)) -> dict:
             raise HTTPException(status_code=404, detail=str(e))
         jugadas = [(e.carta_nombre, e.cantidad, e.seccion) for e in db_mazos.entradas_de(sesion, mazo_id)
                    if e.seccion in SECCIONES_ARMADAS]
+        # La fuente es del dueño: a quien mira un mazo público ajeno no se le muestra (Fase 4).
+        ajeno = _espectador(request, mazo) is not None
         moxfield = {"estimado": mazo.bracket_moxfield, "declarado": mazo.bracket_declarado,
-                    "url": mazo.fuente_url if mazo.fuente_url and "moxfield" in mazo.fuente_url else None}
+                    "url": mazo.fuente_url if not ajeno and mazo.fuente_url and "moxfield" in mazo.fuente_url else None}
         moxfield_o_archidekt = (mazo.fuente_url if mazo.fuente_url
                                 and ("moxfield" in mazo.fuente_url or "archidekt" in mazo.fuente_url) else None)
     if not jugadas:
