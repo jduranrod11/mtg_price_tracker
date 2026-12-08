@@ -90,6 +90,16 @@ paths:
   (`currency_minor_unit` en WooCommerce; Shopify `.js` siempre devuelve centésimas).
   No adivinar la escala a partir del valor.
 
+* **Nunca `batch_alter_table` sobre una tabla con hijos en cascada** (`dim_mazo`: `dim_mazo_carta`
+  y `dim_mazo_entrada` con ON DELETE CASCADE, y `PRAGMA foreign_keys=ON` también corre en Alembic).
+  El modo batch reconstruye la tabla (copia, DROP, RENAME) y el DROP borra los hijos. Medido el
+  2026-12-08 con la primera versión de `a4c9e1f7b352` sobre una copia de producción: los 14 mazos
+  quedaron sin sus 1281 cartas. Para agregar o quitar una columna simple, `op.add_column` /
+  `op.drop_column` nativos de SQLite (NOT NULL exige un default constante). Lo prueba
+  `test_agregar_publico_no_borra_las_cartas_de_los_mazos`, subiendo y bajando.
+* **Deuda**: el downgrade de `b7e4c2d9f150` (mazos compartidos) todavía usa batch sobre `dim_mazo`:
+  bajar esa migración hoy borraría las cartas de los mazos. No bajarla sin reescribirla.
+
 ## Respaldo y revisión de índices
 
 Hasta el 2026-11-08 la base no tenía respaldo, y es lo único del sistema que no se puede volver

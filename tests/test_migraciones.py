@@ -89,3 +89,8 @@ def test_agregar_publico_no_borra_las_cartas_de_los_mazos(tmp_path: Path, monkey
         assert conexion.execute("SELECT count(*) FROM dim_mazo_carta").fetchone()[0] == 1
         assert conexion.execute("SELECT count(*) FROM dim_mazo_entrada").fetchone()[0] == 1
         assert conexion.execute("SELECT publico FROM dim_mazo").fetchone()[0] == 0
+    # Y al bajar, igual (la primera versión del downgrade también era batch).
+    command.downgrade(config, "d7b3e2f8a164")
+    with sqlite3.connect(base) as conexion:
+        assert conexion.execute("SELECT count(*) FROM dim_mazo_carta").fetchone()[0] == 1
+        assert conexion.execute("SELECT count(*) FROM dim_mazo_entrada").fetchone()[0] == 1

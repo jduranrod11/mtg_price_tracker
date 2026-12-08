@@ -189,6 +189,15 @@ def consultar_mazo(url: str, clave_mazo: str, ahora: Optional[float] = None) -> 
     return resumen
 
 
+def mazo_en_cache(url: str, clave_mazo: str) -> Optional[dict]:
+    """Lo que ya se guardó del mazo, sin consultar: para quien mira un mazo público ajeno (Fase 4).
+    Consultar importa el mazo en el sitio de Commander Salt desde la URL del dueño, y eso no lo
+    decide otra persona."""
+    with _lock:
+        guardado = _leer_cache()["mazos"].get(f"{url}|{clave_mazo}")
+    return guardado["resumen"] if guardado else None
+
+
 def consultar_estadisticas(comandante: str, bracket: int, ahora: Optional[float] = None) -> Optional[dict]:
     """Los promedios de los mazos de ese comandante en ese bracket (`elegible` falso si son
     pocos; `None` si no respondió)."""

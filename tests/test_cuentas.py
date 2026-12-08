@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from src.api import acceso
 from src.db.models import Mazo, Persona
 from tests.test_api import _sembrar, base, entorno  # noqa: F401  (fixtures)
+from tests.test_api_mazos import catalogo  # noqa: F401  (fixture)
 
 CONFIG = acceso.ConfigAuth(proyecto="mtg-prueba", api_key="clave-publica", dominio_auth="mtg-prueba.firebaseapp.com",
                            secreto="s" * 40, administradores=("pepe@ejemplo.cl",))
@@ -717,7 +718,37 @@ def test_un_mazo_publico_lo_abre_cualquiera_sin_poder_cambiarlo(app, base) -> No
     # Deja de compartirlo: se cierra al instante.
     mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": False})
     assert adriano.get(f"/api/mazos/{id_mari}").status_code == 403
+    assert visto["armado"] is None and visto["activo"] is True
+    assert all(e["otros_mazos"] == [] and e["otra_impresion_en"] == [] for e in visto["entradas"])
     # Sin cuenta, nunca.
     from fastapi.testclient import TestClient
     mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True})
     assert TestClient(app).get(f"/api/mazos/{id_mari}").status_code == 401
+
+
+def test_el_analisis_de_un_mazo_ajeno_no_usa_la_fuente_del_dueno(app, base, catalogo, monkeypatch) -> None:  # noqa: F811
+    """revisor-reglas (2026-12-08): consultar Commander Salt importa el mazo en su sitio desde la URL
+    del dueño. Quien mira un mazo público ajeno solo recibe lo ya guardado, sin la URL ni el enlace."""
+    from src import commander_salt
+    from src.api.rutas import mazos as rutas_mazos
+
+    _, Sesion, _ = base
+    mari, id_mari = _mazo_de_mari(app)
+    with Sesion() as sesion:
+        mazo = sesion.get(Mazo, id_mari)
+        mazo.fuente_url = "https://moxfield.com/decks/privado-de-mari"
+        sesion.commit()
+    mari.put(f"/api/mazos/{id_mari}/publico", json={"publico": True})
+    consultas = []
+    guardado = {"bracket": 2, "bracket_continuo": 2.1, "poder": 3, "salt": 1, "arquetipo": None, "categoria": None,
+                "resena": None, "criterios": [], "razones": [], "subirlo": [], "bajarlo": [], "combos": [],
+                "enlace": "https://commandersalt.com/details/deck/123", "comandante": None}
+    monkeypatch.setattr(commander_salt, "consultar_mazo", lambda url, clave, ahora=None: consultas.append(url) or guardado)
+    monkeypatch.setattr(commander_salt, "mazo_en_cache", lambda url, clave: guardado)
+    monkeypatch.setattr(rutas_mazos.spellbook, "consultar", lambda *a, **k: None)
+    respuesta = _entrar(app, "adriano").get(f"/api/mazos/{id_mari}/analisis")
+    assert respuesta.status_code == 200, respuesta.text
+    fuentes = respuesta.json()["fuentes"]
+    assert consultas == []
+    assert fuentes["moxfield"]["url"] is None
+    assert "enlace" not in fuentes["commander_salt"]

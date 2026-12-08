@@ -185,12 +185,13 @@ describe('Mazos', () => {
     expect(JSON.parse(String(opciones?.body))).toEqual({ publico: true })
   })
 
-  it('«Públicos» muestra los mazos de los demás con lo que te falta, y se buscan por comandante', async () => {
+  it('«Públicos» muestra los mazos de los demás, y se buscan por comandante', async () => {
     servidor()
     renderizar(<Mazos />)
     fireEvent.click(await screen.findByRole('radio', { name: 'Públicos' }))
     expect(await screen.findAllByText('de Pepe')).toHaveLength(1)
-    expect(screen.getByText('35 cartas · te faltan 2')).toBeInTheDocument()
+    // Sin sesión de amigo es el administrador: lo que falta es del dueño, no «te faltan».
+    expect(screen.getByText('35 cartas · faltan 2')).toBeInTheDocument()
     fireEvent.change(screen.getByRole('textbox', { name: 'Buscar entre los mazos públicos' }), { target: { value: 'ramirez' } })
     expect(screen.getByText('Priest of the Haunted Edge')).toBeInTheDocument()
     fireEvent.change(screen.getByRole('textbox', { name: 'Buscar entre los mazos públicos' }), { target: { value: 'atraxa' } })

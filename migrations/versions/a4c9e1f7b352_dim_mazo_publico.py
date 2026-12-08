@@ -35,5 +35,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
-    with op.batch_alter_table('dim_mazo') as tabla:
-        tabla.drop_column('publico')
+    # Tampoco batch al bajar, por lo mismo: `DROP COLUMN` nativo (la columna no tiene CHECK).
+    op.drop_column('dim_mazo', 'publico')

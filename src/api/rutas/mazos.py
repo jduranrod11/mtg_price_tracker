@@ -87,11 +87,11 @@ def _resumen(mazo: Mazo, entradas: list, tiene: set, mirada: Optional[str] = Non
         "id": mazo.id,
         "nombre": mazo.nombre,
         "dueno": mazo.dueno,
-        "activo": bool(mazo.activo),
+        "activo": bool(mazo.activo) if quien == mazo.dueno else True,
         "publico": bool(mazo.publico),
         # La fuente es del dueño (su enlace de Moxfield puede ser privado): a otro no se le muestra.
         "fuente_url": mazo.fuente_url if quien == mazo.dueno else None,
-        "armado": mazo.armado_utc,
+        "armado": mazo.armado_utc if quien == mazo.dueno else None,
         "comandantes": comandantes,
         # La impresión exacta del primer comandante, para su imagen (la SLD en phyrexiano, no otra).
         "imagen_comandante": None if primero is None else {
@@ -145,7 +145,9 @@ def listar_publicos(request: Request, cache: CacheDatos = Depends(obtener_cache)
     usuario = usuario_de(request)
     with cache.sesiones() as sesion:
         tiene = quien_la_tiene(sesion)
-        mazos = [_resumen(m, db_mazos.entradas_de(sesion, m.id), tiene, usuario.persona)
+        # Lo que falta, con el mismo criterio que el detalle (`_espectador`): un amigo, con su
+        # colección; el administrador, con la del dueño (al abrirlo lo ve y lo cambia como suyo).
+        mazos = [_resumen(m, db_mazos.entradas_de(sesion, m.id), tiene, _espectador(request, m))
                  for m in db_mazos.publicos(sesion)
                  if m.dueno != usuario.persona]
     for m in mazos:
@@ -467,6 +469,13 @@ def detalle(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener_
         fila["subtotal_clp"] = (precio["subtotal_clp"] * fila["cantidad"]
                                 if precio and precio.get("subtotal_clp") is not None else None)
     revision = _revisar_comandante([(e.carta_nombre, e.cantidad, e.seccion) for e in entradas]) if lista else None
+    if espectador is not None:
+        # Si lo armó (tiene esas cartas) o pausó su búsqueda es del dueño, no de quien mira.
+        resumen.update(armado=None, activo=True)
+        for fila in lista:
+            # Sus otros mazos serían los de quien mira, con la impresión elegida por el dueño:
+            # confunde y no los puede corregir.
+            fila["otros_mazos"], fila["otra_impresion_en"] = [], []
     return valor_json({**resumen, "propio": espectador is None, "tasa": tasa,
                        "costo": {k: v for k, v in costo.items() if k != "cartas"},
                        "entradas": lista, **(revision or {"avisos_comandante": None, "posibles_comandantes": []})})
@@ -801,7 +810,10 @@ def analisis(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener
     propio = analisis_mazo.analizar(fichas, identidad or "", combos, consistencia)
     # Commander Salt: su lectura del mazo (crea o actualiza el mazo en su sitio, decisión del
     # usuario) y lo que llevan los mazos del mismo comandante en el bracket estimado.
-    salt = (commander_salt.consultar_mazo(moxfield_o_archidekt, spellbook.clave_mazo(comandantes_q, principal_q))
+    # A quien mira un mazo ajeno (Fase 4), solo lo que ya está guardado: consultar importa el mazo
+    # del dueño en Commander Salt desde su enlace, que puede ser privado.
+    consultar_salt = commander_salt.mazo_en_cache if ajeno else commander_salt.consultar_mazo
+    salt = (consultar_salt(moxfield_o_archidekt, spellbook.clave_mazo(comandantes_q, principal_q))
             if moxfield_o_archidekt else None)
     estadisticas = (commander_salt.consultar_estadisticas(salt["comandante"], propio["bracket"]["bracket"])
                     if salt and salt.get("comandante") else None)
@@ -820,6 +832,8 @@ def analisis(mazo_id: int, request: Request, cache: CacheDatos = Depends(obtener
             "commander_salt": None if salt is None else {
                 k: salt[k] for k in ("bracket", "bracket_continuo", "poder", "salt", "arquetipo", "categoria", "resena",
                                      "criterios", "razones", "subirlo", "bajarlo", "combos", "enlace")
+                # Su página en Commander Salt es la del mazo importado desde la fuente del dueño.
+                if not (ajeno and k == "enlace")
             },
         },
         "combos": [{"cartas": c.cartas, "produce": c.produce, "dos_cartas": c.dos_cartas, "relevante": c.relevante,

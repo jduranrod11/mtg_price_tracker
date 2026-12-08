@@ -84,13 +84,16 @@ function AccionesDelMazo({ mazo }: { mazo: ResumenMazo }) {
  *  Compartirlo copia el enlace de una vez, que es para lo que se comparte. */
 function Compartir({ mazo }: { mazo: ResumenMazo }) {
   const compartir = useCompartirMazo(mazo.id)
-  const [copiado, setCopiado] = useState(false)
+  const [copiado, setCopiado] = useState<'si' | 'no' | null>(null)
   const copiar = async () => {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/mazos/${mazo.id}`)
-      setCopiado(true)
-      window.setTimeout(() => setCopiado(false), 2500)
-    } catch { /* sin permiso del navegador: el enlace es la dirección de esta página */ }
+      setCopiado('si')
+      window.setTimeout(() => setCopiado(null), 2500)
+    } catch {
+      // Safari no deja copiar después de esperar al servidor (ya no es el toque del usuario).
+      setCopiado('no')
+    }
   }
   if (!mazo.publico) {
     return (
@@ -103,9 +106,10 @@ function Compartir({ mazo }: { mazo: ResumenMazo }) {
   }
   return (
     <>
-      <Boton tamano="sm" icono={copiado ? <Check className="size-4" /> : <Copy className="size-4" />} onClick={() => void copiar()}>
-        {copiado ? 'Enlace copiado' : 'Copiar enlace'}
+      <Boton tamano="sm" icono={copiado === 'si' ? <Check className="size-4" /> : <Copy className="size-4" />} onClick={() => void copiar()}>
+        {copiado === 'si' ? 'Enlace copiado' : 'Copiar enlace'}
       </Boton>
+      {copiado === 'no' && <span className="text-sm text-suave">No se pudo copiar: toca «Copiar enlace» o comparte la dirección de esta página.</span>}
       <Boton tamano="sm" variante="fantasma" icono={<Lock className="size-4" />} cargando={compartir.isPending}
              onClick={() => compartir.mutate(false)}>
         Dejar de compartir
@@ -203,7 +207,7 @@ function Reimportar({ mazo }: { mazo: ResumenMazo }) {
 // --- La lista de mazos -----------------------------------------------------------------
 
 /** Un mazo en la grilla. En «Públicos» (`ajeno`), lo que falta es lo que te falta a ti. */
-function TarjetaMazo({ m, ajeno = false }: { m: ResumenMazo; ajeno?: boolean }) {
+function TarjetaMazo({ m, ajeno = false, paraTi = ajeno }: { m: ResumenMazo; ajeno?: boolean; paraTi?: boolean }) {
   return (
     <Link to={`/mazos/${m.id}`} className="group block">
       <Tarjeta className="flex gap-4 p-3 pt-4 transition hover:border-acento">
@@ -219,7 +223,8 @@ function TarjetaMazo({ m, ajeno = false }: { m: ResumenMazo; ajeno?: boolean }) 
           </div>
           {!m.sin_lista && (
             <p className="text-sm text-suave">
-              {entero(m.cartas)} cartas · {m.faltan ? `${ajeno ? 'te faltan' : 'faltan'} ${entero(m.faltan)}` : ajeno ? 'las tienes todas' : 'no falta nada'}
+              {/* «te faltan» solo si se midió con tu colección: el administrador ve lo del dueño. */}
+              {entero(m.cartas)} cartas · {m.faltan ? `${paraTi ? 'te faltan' : 'faltan'} ${entero(m.faltan)}` : paraTi ? 'las tienes todas' : 'no falta nada'}
             </p>
           )}
         </div>
@@ -231,6 +236,7 @@ function TarjetaMazo({ m, ajeno = false }: { m: ResumenMazo; ajeno?: boolean }) 
 /** Los mazos que compartieron los demás (Fase 4), con un buscador por nombre o comandante. */
 function MazosPublicos() {
   const { data, isLoading, error } = useMazosPublicos(true)
+  const admin = useEsAdmin()
   const [texto, setTexto] = useState('')
   if (isLoading) return <Cargando texto="Cargando los mazos públicos…" />
   if (error) return <Aviso tono="malo" titulo="No se pudieron cargar los mazos públicos">{error.message}</Aviso>
@@ -253,7 +259,7 @@ function MazosPublicos() {
         <p className="text-sm text-suave">Ningún mazo público calza con «{texto}».</p>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {visibles.map((m) => <TarjetaMazo key={m.id} m={m} ajeno />)}
+          {visibles.map((m) => <TarjetaMazo key={m.id} m={m} ajeno paraTi={!admin} />)}
         </div>
       )}
     </div>

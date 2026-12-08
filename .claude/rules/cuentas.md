@@ -9,6 +9,7 @@ paths:
   - "web/src/componentes/Solicitudes.tsx"
   - "src/db/solicitudes.py"
   - "tests/test_solicitudes.py"
+  - "src/api/rutas/mazos.py"
 ---
 
 # Cuentas: amigos que usan la app en línea
@@ -22,7 +23,7 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
 * **Login con Google vía Firebase Authentication** (gratis, sin facturación). El mismo login se
   reusa en la migración a Google Cloud (Fase 3 de *Etapa 2* en `compras.md`).
 * **Cada amigo ve solo lo suyo**: su colección, sus mazos, sus compras y el carrito de las cartas
-  que le faltan. Los precios, la búsqueda de una carta (una a la vez para amigos) y las imágenes
+  que le faltan. Excepción: los **mazos públicos** que su dueño comparte (*Mazos públicos*, abajo). Los precios, la búsqueda de una carta (una a la vez para amigos) y las imágenes
   son comunes.
 * Son pocos amigos, conocidos: por eso la sesión dura 30 días y no hay registro abierto (desde el
   2026-12-07 cualquiera puede *pedir* entrar, pero solo entra con aprobación: *Registro con aprobación*).
@@ -47,7 +48,8 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
   `POST /api/personas`, `catalogo.csv`, el historial y las comparaciones de búsquedas.
 * **`usuario_de` falla cerrado** con login configurado. Con `request=None` (la foto del móvil,
   `src/movil.py`, llama las rutas como funciones) el usuario es el administrador local.
-* **Acotado por persona en cada ruta**: `persona_de`, `exigir_propia`, `_mazo_propio`; el carrito
+* **Acotado por persona en cada ruta**: `persona_de`, `exigir_propia`, `_mazo_propio` (escribir un
+  mazo), `_mazo_visible` (abrirlo y su análisis: el propio, o uno público); el carrito
   sale por `Necesitan`; `cartas_activas` es de la persona; las filas no traen mazos ni nombres
   ajenos; las ofertas de una carta no traen mazos ajenos; el optimizador lleva la persona en la
   clave de su caché; los comandantes de otros mazos solo se ven si son del mismo dueño; y
@@ -127,6 +129,26 @@ El usuario pidió «disponibilizar la app en línea para que mis amigos la pueda
     tabla, no con `listar_personas`.
   - Las cookies no distinguen puerto: una vista activada en el servidor de un worktree
     (`127.0.0.1:<otro puerto>`) rige también en producción en `127.0.0.1:8000`. El aviso la delata.
+
+## Mazos públicos (Fase 4 del feedback, 2026-12-08)
+
+Pedido de los amigos («opción de mazo público/privado»). Decisiones del usuario: **el enlace solo
+sirve a quien entró a la app** (nunca sin cuenta: el middleware da 401) y **el costo de completarlo
+lo ve todo el mundo**.
+* `dim_mazo.publico` (privado por defecto). Lo cambia solo su dueño (`PUT /api/mazos/{id}/publico`,
+  con `_mazo_propio`); «Compartir» en la página del mazo lo hace público y copia el enlace.
+* **Un mazo público ajeno se abre en solo lectura** (`propio: false`) y **se mide con quien mira**
+  (`_espectador`): lo que le falta con su colección y sus marcas, el costo con su entrega y sus
+  rechazos. Es «¿cuánto me cuesta armarlo?» y evita mostrar la colección del dueño. Cambia lo de
+  arriba («el costo de un mazo se mide con la de su dueño») solo para el que mira un mazo ajeno; el
+  dueño y el administrador lo ven como siempre. El administrador también en «Públicos» (mide con el
+  dueño, y la tarjeta dice «faltan», no «te faltan»).
+* **No se le muestra nada del dueño**: ni `fuente_url` ni la URL de Moxfield del análisis (el enlace
+  puede ser privado), ni `armado`/`activo`, ni sus otros mazos en `otros_mazos`/`otra_impresion_en`.
+  **Commander Salt solo desde el caché** (`mazo_en_cache`) y sin su `enlace`: consultarlo importa el
+  mazo en su sitio desde la URL del dueño, y eso no lo decide otro (`revisor-reglas`).
+* «Públicos» (`GET /api/mazos/publicos`) trae los de los demás (sin lista no), con un buscador por
+  comandante, mazo o persona en el front.
 
 ## Registro con aprobación (2026-12-07)
 
