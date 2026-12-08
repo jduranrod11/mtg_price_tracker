@@ -37,6 +37,7 @@ ultimo_sondeo.log
 medicion_red_*.json
 # Salida del bot de Telegram corriendo como tarea (sin consola)
 bot_telegram.log
+servidor.log
 # Configuración del bot de Telegram (secreto, por máquina)
 telegram.env
 # Contraseña de aplicación de Gmail para leer los borradores (secreto, por máquina)

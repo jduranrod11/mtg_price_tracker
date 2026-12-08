@@ -19,7 +19,7 @@ Todo se ejecuta con `uv` (nunca `python` ni `pip` directo):
 ```bash
 uv run main.py                        # Pipeline completo: extracción, carga y reporte del día
 uv run main.py --tienda https://x.cl  # Acota la corrida a esa tienda (se puede repetir)
-uv run scripts/servidor.py --abrir    # App web: API + front compilado en http://127.0.0.1:8000 (--compilar: npm ci + build antes)
+uv run scripts/servidor.py --abrir    # App web en http://127.0.0.1:8000 (--compilar; --instalar: arranca sola con el PC, --reiniciar, --estado)
 uv run reporte_oportunidades.py       # Solo el reporte Markdown, sobre los datos ya cargados
 uv run pytest -q                      # Suite completa (rápida, sin red)
 uv run alembic upgrade head           # Migraciones de esquema
@@ -194,6 +194,6 @@ carta comprada va a la colección de su dueño (marca o copia) y la compra se an
   anti-bloqueo y las reglas de negocio se documentan en el punto donde viven.
 * **Higiene del repositorio:** no versionar artefactos que se regeneran en cada corrida
   (`ck_pricelist_cache.json` de ~65 MB, `mtg_tracker.db`, `respaldos/`, `tracker.log`, `ultima_corrida_programada.log`,
-  `ultima_renovacion.log`, `ultimo_sondeo.log`, `sondeo_en_curso.json`, `cache_imagenes.json`, `cache_spellbook.json`, `cache_commandersalt.json`, `cache_edhrec.json`, `cache_edhtop16.json`, `catalogo_scryfall.db`, `cache_scryfall/`, HTML de depuración,
+  `ultima_renovacion.log`, `servidor.log`, `ultimo_sondeo.log`, `sondeo_en_curso.json`, `cache_imagenes.json`, `cache_spellbook.json`, `cache_commandersalt.json`, `cache_edhrec.json`, `cache_edhtop16.json`, `catalogo_scryfall.db`, `cache_scryfall/`, HTML de depuración,
   `publicacion_movil/`, y en `web/` `dist/`, `dist-movil/` y `node_modules/`). Van en `.gitignore`.
   Tampoco `chats_whatsapp/`, que no se regenera pero trae nombres y teléfonos de terceros.

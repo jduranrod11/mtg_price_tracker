@@ -192,8 +192,17 @@ El administrador también agrega personas con correo desde el menú «quién soy
 1. Proyecto de Firebase con el proveedor Google activado y una app web (`apiKey` y `projectId`
    son públicos).
 2. El dominio `ts.net` en *Dominios autorizados* de Firebase Authentication.
-3. Tailscale instalado y `tailscale funnel --bg 8000`.
+3. Tailscale instalado y `tailscale funnel --bg 8000`. **Funnel persiste solo**: queda guardado en
+   Tailscale y vuelve al reiniciar el PC (comprobado el 2026-12-08 con `tailscale funnel status`).
 4. **Reiniciar el servidor** tras cambiar `auth.env`: se lee al arrancar.
+
+**Arranque automático del servidor (2026-12-08)**: `uv run scripts/servidor.py --instalar` registra
+la tarea `MTG Price Tracker - Servidor`, con el mismo guardián que el bot (`src/programacion.py`:
+cada 5 minutos con `IgnoreNew`, `pythonw` sin ventana, sin despertar el equipo; la salida en
+`servidor.log`, con tope de 5 MB). Si el puerto ya responde (un servidor abierto a mano), el
+servicio se retira en silencio y lo toma en el disparo siguiente. `--reiniciar` toma el código y el
+front nuevos después de integrar, y **se niega con una corrida viva**: detener la tarea corta lo que
+el servidor lanzó (Reglas #8). `--estado` y `--quitar` como los del bot.
 
 ## Hallazgos de `revisor-reglas` (ya corregidos, cada uno con su prueba en `tests/test_cuentas.py`)
 
@@ -218,8 +227,8 @@ una amiga con 4 secciones, y `/ajustes` la devuelve a la portada.
 
 ## Deuda conocida
 
-* **Depende del PC encendido y del servidor corriendo**: no hay arranque automático del servidor
-  ni de Funnel todavía.
+* **Depende del PC encendido**: el servidor y Funnel ya arrancan solos (arriba, *Operación*), pero
+  con el PC apagado o dormido nadie entra. Lo resuelve la nube (`compras.md`, Fase 1).
 * **Falta verificar con un pedido real por Funnel** que trae `X-Forwarded-For` y el Host `ts.net`
   (el guardia sin login depende de eso) y que la cookie llega con `Secure`.
 * **`fact_busqueda` no tiene persona**: por eso el historial de búsquedas es solo del

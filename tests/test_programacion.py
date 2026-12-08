@@ -142,3 +142,49 @@ def test_quitar_detiene_antes_de_eliminar():
     script = programacion.script_quitar(programacion.NOMBRE_TAREA_BOT)
     assert script.index("Stop-ScheduledTask") < script.index("Unregister-ScheduledTask")
     assert f"'{programacion.NOMBRE_TAREA_BOT}'" in script
+
+
+# --- Servidor de la app web (2026-12-08) ------------------------------------
+
+def test_el_servidor_usa_el_mismo_guardian_que_el_bot(tmp_path):
+    venv = tmp_path / "venv"
+    venv.mkdir()
+    (venv / "python.exe").touch()
+    (venv / "pythonw.exe").touch()
+
+    script = programacion.script_registrar_servidor(python=str(venv / "python.exe"), raiz=tmp_path)
+
+    assert f"-Execute '{venv / 'pythonw.exe'}'" in script
+    assert f"-Argument '\"{tmp_path / 'scripts' / 'servidor.py'}\" --servicio'" in script
+    assert f"'{programacion.NOMBRE_TAREA_SERVIDOR}'" in script
+    assert "-MultipleInstances IgnoreNew" in script and "WakeToRun" not in script
+    assert script.index("Stop-ScheduledTask") < script.index("Start-ScheduledTask")
+    # La del bot no cambió con la extracción del guardián.
+    bot = programacion.script_registrar_bot(python=str(venv / "python.exe"), raiz=tmp_path)
+    assert bot.replace("bot_telegram.py", "X").replace(programacion.NOMBRE_TAREA_BOT, "T").split("-Description")[0] == \
+        script.replace("servidor.py", "X").replace(programacion.NOMBRE_TAREA_SERVIDOR, "T").split("-Description")[0]
+
+
+def test_el_servicio_se_retira_si_el_puerto_ya_esta_tomado(monkeypatch):
+    """El guardián lo lanza cada 5 minutos: con un servidor abierto a mano no debe pelear el puerto."""
+    import importlib.util
+    import socket
+    import sys
+    from pathlib import Path
+
+    ruta = Path(__file__).resolve().parent.parent / "scripts" / "servidor.py"
+    spec = importlib.util.spec_from_file_location("servidor_script", ruta)
+    servidor = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(servidor)
+
+    with socket.socket() as ocupado:
+        ocupado.bind(("127.0.0.1", 0))
+        ocupado.listen()
+        puerto = ocupado.getsockname()[1]
+        assert servidor.puerto_ocupado(puerto)
+        # Sin --servicio intentaría levantar uvicorn; con él, se retira antes (sin abrir el log:
+        # se redirige solo al cargar el script con --servicio en argv, y aquí se cargó sin él).
+        monkeypatch.setattr(sys, "argv", ["servidor.py", "--servicio", "--puerto", str(puerto)])
+        monkeypatch.chdir(Path.cwd())
+        assert servidor.main() == 0
+    assert not servidor.puerto_ocupado(puerto)

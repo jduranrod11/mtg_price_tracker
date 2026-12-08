@@ -486,9 +486,17 @@ def script_registrar_bot(python: Optional[str] = None, raiz: Optional[Path] = No
       Programador no lanza tareas con batería y mata las que corren al
       desenchufar, y en un notebook eso apagaría el bot sin aviso.
     """
+    return _script_guardian(NOMBRE_TAREA_BOT, "bot_telegram.py",
+                            "Bot de Telegram del MTG Price Tracker: busca una carta cuando se la escriben.",
+                            python, raiz)
+
+
+def _script_guardian(nombre: str, script: str, descripcion: str, python: Optional[str] = None,
+                     raiz: Optional[Path] = None) -> str:
+    """Una tarea residente con guardián (la del bot y la del servidor): ver `script_registrar_bot`."""
     python = _pythonw(python)
     raiz = raiz or RAIZ_PROYECTO
-    argumento = f'"{raiz / "scripts" / "bot_telegram.py"}" --servicio'
+    argumento = f'"{raiz / "scripts" / script}" --servicio'
     return "\n".join([
         f"$accion = New-ScheduledTaskAction -Execute {_entre_comillas(python)} "
         f"-Argument {_entre_comillas(argumento)} "
@@ -497,14 +505,20 @@ def script_registrar_bot(python: Optional[str] = None, raiz: Optional[Path] = No
         f"-RepetitionInterval (New-TimeSpan -Minutes {MINUTOS_GUARDIAN_BOT})",
         "$ajustes = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew "
         "-ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries",
-        f"Register-ScheduledTask -TaskName {_entre_comillas(NOMBRE_TAREA_BOT)} -Action $accion "
+        f"Register-ScheduledTask -TaskName {_entre_comillas(nombre)} -Action $accion "
         "-Trigger $disparo -Settings $ajustes -Force "
-        f"-Description {_entre_comillas('Bot de Telegram del MTG Price Tracker: busca una carta cuando se la escriben.')} "
+        f"-Description {_entre_comillas(descripcion)} "
         "| Out-Null",
         # Reemplazar la tarea no mata la instancia anterior, que seguiría con el
         # código viejo: se la detiene y se lanza la nueva de inmediato.
-        f"Stop-ScheduledTask -TaskName {_entre_comillas(NOMBRE_TAREA_BOT)} -ErrorAction SilentlyContinue",
-        f"Start-ScheduledTask -TaskName {_entre_comillas(NOMBRE_TAREA_BOT)}",
+        script_reiniciar(nombre),
+    ])
+
+
+def script_reiniciar(nombre: str) -> str:
+    return "\n".join([
+        f"Stop-ScheduledTask -TaskName {_entre_comillas(nombre)} -ErrorAction SilentlyContinue",
+        f"Start-ScheduledTask -TaskName {_entre_comillas(nombre)}",
     ])
 
 
@@ -520,3 +534,42 @@ def quitar_bot() -> None:
     _exigir_windows()
     _powershell(script_quitar(NOMBRE_TAREA_BOT))
     logger.info(f"Tarea '{NOMBRE_TAREA_BOT}' eliminada.")
+
+
+# --- Servidor de la app web (2026-12-08) -------------------------------------
+#
+# Con los amigos entrando por Funnel, el servidor tiene que estar arriba aunque nadie lo
+# levante a mano: si el PC se reiniciaba, quedaban afuera hasta que el usuario abría una
+# consola. Es el mismo guardián que el bot (cada 5 minutos, `IgnoreNew`, sin despertar el
+# equipo). Funnel no necesita tarea: `tailscale funnel --bg` queda guardado en Tailscale y
+# vuelve solo al reiniciar.
+
+NOMBRE_TAREA_SERVIDOR = "MTG Price Tracker - Servidor"
+LOG_SERVIDOR = RAIZ_PROYECTO / "servidor.log"
+
+
+def script_registrar_servidor(python: Optional[str] = None, raiz: Optional[Path] = None) -> str:
+    return _script_guardian(NOMBRE_TAREA_SERVIDOR, "servidor.py",
+                            "App web del MTG Price Tracker: la que abren los amigos por Tailscale Funnel.",
+                            python, raiz)
+
+
+def registrar_servidor() -> None:
+    """Crea o reemplaza la tarea del servidor y lo deja corriendo."""
+    _exigir_windows()
+    _powershell(script_registrar_servidor())
+    logger.info(f"Tarea '{NOMBRE_TAREA_SERVIDOR}' registrada y lanzada.")
+
+
+def reiniciar_servidor() -> None:
+    """Detiene el servidor de la tarea y lo vuelve a lanzar: toma el código y el front nuevos."""
+    _exigir_windows()
+    _powershell(script_reiniciar(NOMBRE_TAREA_SERVIDOR))
+    logger.info(f"Tarea '{NOMBRE_TAREA_SERVIDOR}' reiniciada.")
+
+
+def quitar_servidor() -> None:
+    """Detiene el servidor de la tarea y elimina la tarea."""
+    _exigir_windows()
+    _powershell(script_quitar(NOMBRE_TAREA_SERVIDOR))
+    logger.info(f"Tarea '{NOMBRE_TAREA_SERVIDOR}' eliminada.")
