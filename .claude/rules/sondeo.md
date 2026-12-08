@@ -80,6 +80,11 @@ la corrida diaria y llenaban el carrito de cartas que no se compran. Decisiones:
   - **Se guarda recién al terminar**: cancelar no deja nada a medias. `meta.json` guarda el nombre
     del set y los avisos; los sondeos anteriores no lo tienen y se leen igual.
 
+* **`_edicion_calza` es de la búsqueda puntual** (`src/busqueda.py`) y se aflojó el 2026-12-07 para
+  elegir la versión (ver `busqueda.md`): quita "Universes Beyond:", "Variants", "Decks" y
+  "Eternal-Legal", y acepta un nombre de set largo contenido en la edición. También clasifica el
+  sondeo.
+
 ## Archivos de este tema
 
 | Ruta | Rol |

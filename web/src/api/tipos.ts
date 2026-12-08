@@ -450,7 +450,8 @@ export interface Busqueda {
     edicion: string | null; dolar_efectivo: number | null; ck_usd: number | null; evaluacion: Evaluacion | null; url: string | null
   } | null
   ofertas?: OfertaBuscada[]
-  referencia?: { acabado: string; estado: string; marco?: string; usd: number; precio: number; stock: number | null; url: string | null }[]
+  // `aproximada`: del set elegido, pero Card Kingdom no publica el número de esa impresión.
+  referencia?: { acabado: string; estado: string; marco?: string; aproximada?: boolean; usd: number; precio: number; stock: number | null; url: string | null }[]
   errores?: string[]
   benchmark_fecha?: string | null
   benchmark_viejo?: boolean

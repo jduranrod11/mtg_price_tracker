@@ -4,6 +4,7 @@ paths:
   - "src/api/**"
   - "web/src/**"
   - "web/index.html"
+  - "web/public/**"
   - "web/vite.config.*"
   - "scripts/servidor.py"
   - "src/runner.py"
@@ -247,6 +248,22 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
   build` y `build:movil` en `web/`): `integrar-worktree` no lo hace, y sin `npm ci` las fuentes
   nuevas no están y `build:movil` falla.
 
+## En el teléfono (2026-12-07)
+
+La app pasó a ser de varios usuarios que entran desde el celular (Fase 2 del feedback de los
+amigos). Lo que se decidió:
+* **Pestañas abajo** (`Layout.tsx`): Comprar, Buscar, Mazos y Colección van en una barra fija al
+  pie, al alcance del pulgar; arriba quedan solo las del administrador. La barra de arriba cortaba
+  las secciones a 390 px.
+* **Buscar carta**: las ofertas en tarjetas en vez de tabla (la tabla pedía desplazarse de lado),
+  sugerencias del catálogo al escribir (`BuscadorDeCarta.tsx`, `/api/coleccion/buscar`; elegir
+  una busca de inmediato) y la versión de la carta (`SelectorVersion.tsx`, `?v=` en la URL, ver
+  `busqueda.md`).
+* **Instalable** (`web/public/manifest.webmanifest`, íconos copiados de `web/movil/publico`):
+  **sin service worker a propósito**, porque cada integración cambia el front y un caché viejo
+  serviría la versión anterior. Falta probar el login de Google dentro de la app instalada en
+  iPhone: la ventana de Google puede abrirse fuera de la app y no volver.
+
 ## Deuda conocida
 
 * **El camino del CDN no es un contrato de Scryfall** (`cards.scryfall.io/<versión>/front/<a>/<b>/<id>.jpg`):
@@ -269,6 +286,8 @@ que se decidió, para que los cambios siguientes partan de aquí y no de un redi
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
 | `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta (del catálogo local primero), también por impresión exacta, y los 429 |
 | `web/src/componentes/PlanoDeCartas.tsx` | El plano de un mazo: valor de maná contra símbolos de color |
+| `web/src/componentes/BuscadorDeCarta.tsx`, `SelectorVersion.tsx` | Buscar carta: sugerencias al escribir y la versión de la carta |
+| `web/public/manifest.webmanifest` | La app principal instalable en el teléfono (sin service worker) |
 | `web/src/componentes/ManoDePrueba.tsx`, `web/src/lib/mano.ts` | Mano de prueba del mazo (barajar, mulligan, robar) |
 | `web/src/componentes/Carpeta.tsx`, `web/src/lib/carpeta.ts` | La colección como carpeta de nueve bolsillos |
 | `web/src/componentes/PilaDeCartas.tsx` | Las cartas de un mazo en pilas por tipo (armar un mazo) |

@@ -209,6 +209,10 @@ paths:
      no es "es la normal".
    * La *Referencia Card Kingdom* de *Buscar carta*, del bot y de `buscar_carta.py` lista
      también el marco.
+   * **Una impresión elegida en *Buscar carta* que Card Kingdom no numera** (autorizado por el
+     usuario el 2026-12-07): si ninguna fila de CK queda confirmada como esa impresión, se mide
+     contra sus filas del mismo set sin número, declarado ("aprox."). Detalle en `busqueda.md`,
+     *Elegir la versión*; no aplica al pipeline ni a «solo Universes Beyond/Within».
 
    **La serie histórica no agrega un criterio de decisión: los umbrales son estáticos por
    definición.** `src/analytics/historico.py` responde "¿y comparado con lo que ha costado?",

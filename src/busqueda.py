@@ -300,7 +300,8 @@ def versiones_de(nombre: str, impresiones: List[dict]) -> Tuple[VersionCarta, ..
     """Las impresiones de papel de la carta, la más reciente primero. Pura, para probarla."""
     versiones = []
     for i in impresiones:
-        if i.get("digital") or "paper" not in (i.get("games") or ["paper"]):
+        # Las Art Series ("Sol Ring // Sol Ring") son láminas, no la carta.
+        if i.get("digital") or "paper" not in (i.get("games") or ["paper"]) or i.get("layout") == "art_series":
             continue
         impreso = i.get("flavor_name") or (i.get("printed_name") if i.get("lang", "en") == "en" else None)
         versiones.append(VersionCarta(
@@ -325,11 +326,15 @@ def carta_para_version(carta: CartaResuelta, version: Optional[str]) -> CartaRes
     """La carta con la versión elegida. None deja la pedida (el nombre alterno pide su impresión).
 
     Levanta `ValueError` si la versión no es de esta carta."""
-    if not version:
+    if not version or version == codigo_version(carta):
+        # La pedida tal cual: una búsqueda guardada antes de las versiones no las trae, y su
+        # veredicto llega con la versión que se está mirando.
         return carta
     if version == VERSION_CUALQUIERA:
         return replace(carta, impresion=None, otros_numeros=(), grupo=None)
     if version in (VERSION_UW, VERSION_UB):
+        if not carta.versiones:
+            raise ValueError(f"Esta búsqueda de {carta.nombre} no guardó sus impresiones: búscala de nuevo.")
         return replace(carta, impresion=None, otros_numeros=(), grupo=version)
     set_code, _, numero = version.partition(":")
     elegida = next((v for v in carta.versiones if v.set_code == set_code.lower() and v.numero == numero), None)
@@ -361,7 +366,13 @@ _SUFIJOS_EDICION = ("variants", "decks", "eternallegal")
 _LARGO_PARA_CONTENER = 12
 
 
+# Lo que no puede quedar después de recortar: "Commander Decks" a secas calzaría por prefijo
+# con todos los Commander (lo encontró `revisor-reglas`).
+_GENERICAS = {"commander"}
+
+
 def _sin_adornos(normalizada: str) -> str:
+    original = normalizada
     for prefijo in _PREFIJOS_EDICION:
         if normalizada.startswith(prefijo) and len(normalizada) > len(prefijo):
             normalizada = normalizada[len(prefijo):]
@@ -371,7 +382,7 @@ def _sin_adornos(normalizada: str) -> str:
         for sufijo in _SUFIJOS_EDICION:
             if normalizada.endswith(sufijo) and len(normalizada) > len(sufijo):
                 normalizada, cambio = normalizada[: -len(sufijo)], True
-    return normalizada
+    return original if normalizada in _GENERICAS else normalizada
 
 
 def _edicion_calza_set(edicion: Optional[str], set_code: str, set_nombre: str) -> bool:
@@ -603,9 +614,10 @@ def marcar_impresion(
                 motivo = clasificar_version(fila["Titulo"], fila["Edicion"], fila["URL_Oferta"], carta)
                 if motivo:
                     resultado.loc[indice, ["Elegible", "Motivo_Descarte"]] = [False, motivo]
-                    if motivo == MOTIVO_SIN_NUMERO and _es_card_kingdom(fila["Tienda"]):
-                        ck_sin_confirmar.append(indice)
-        return _referencia_aproximada(resultado, ck_sin_confirmar)
+        # Sin respaldo: acá "sin confirmar" también es un set que la carta no tiene o una Secret
+        # Lair de las dos familias, y medido con los fixtures la referencia caía en una Expedition
+        # o en The List (`revisor-reglas`, 2026-12-07).
+        return resultado
 
     veredictos = veredictos or {}
     for indice, fila in resultado.iterrows():
@@ -626,7 +638,7 @@ def marcar_impresion(
     return _referencia_aproximada(resultado, ck_sin_confirmar)
 
 
-def _es_card_kingdom(tienda) -> bool:
+def _es_card_kingdom(tienda: object) -> bool:
     return "cardkingdom" in str(tienda).lower()
 
 
@@ -644,7 +656,8 @@ def _referencia_aproximada(df: pd.DataFrame, ck_sin_confirmar: List) -> pd.DataF
         return df
     if (df["Tienda"].map(_es_card_kingdom) & df["Elegible"].astype(bool)).any():
         return df
-    df.loc[ck_sin_confirmar, ["Elegible", "Motivo_Descarte"]] = [True, ""]
+    # Se declara: la referencia y el resultado lo dicen (`Referencia_Aproximada`).
+    df.loc[ck_sin_confirmar, ["Elegible", "Motivo_Descarte", "Referencia_Aproximada"]] = [True, "", True]
     return df
 
 

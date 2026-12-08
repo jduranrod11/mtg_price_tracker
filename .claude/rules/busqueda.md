@@ -10,6 +10,8 @@ paths:
   - "tests/test_veredictos.py"
   - "tests/test_memoria_busqueda.py"
   - "src/db/consultas_tienda.py"
+  - "tests/test_versiones_busqueda.py"
+  - "tests/fixtures/versiones/**"
 ---
 
 # Búsqueda puntual de una carta
@@ -39,7 +41,8 @@ tasa, comisión, entrega, rechazos a mano) porque el número que importa es el t
   número** queda como `impresión sin confirmar` y se muestra aparte, sin competir (mismo
   criterio que un token sin edición declarada). El benchmark se filtra igual, así que el
   Dólar Efectivo se mide contra la #2165 de Card Kingdom y no contra la #214, más barata.
-* Pedir el nombre de Oracle es "cualquier impresión": compiten todas, como en el ranking.
+* Pedir el nombre de Oracle es "cualquier impresión": compiten todas, como en el ranking. Desde el
+  2026-12-07 la versión se puede cambiar después de buscar (ver *Elegir la versión*).
 * El Dólar Efectivo de **cada** oferta sale de `calcular_benchmark_dolar_efectivo` llamado
   oferta por oferta, no de una copia de la fórmula (Reglas #4).
 * Un motor que revienta (Card Kingdom sin pricelist) deja la búsqueda sin benchmark, no sin
@@ -115,6 +118,44 @@ aunque la misma carta se hubiera buscado un minuto antes. Ahora (`extraer_con_ca
   esperando (503). El administrador no tiene tope.
 * No toca la corrida diaria: la búsqueda sigue conviviendo con ella como antes.
 
+## Elegir la versión (2026-12-07)
+
+Un amigo buscó una carta y le salió la de Universes Beyond. En *Buscar carta* la versión se elige
+**después** de buscar (`GET /api/busquedas/{id}?version=`, `?v=` en la URL del front): «cualquiera»,
+`uw` (Universes Within: lo que no es UB), `ub` o una impresión (`set:número`). No cambia qué se le
+pregunta a las tiendas (`consultas`), solo cómo se clasifica cada oferta, así que es instantáneo y
+no gasta la memoria ni la fila. `carta_para_version` arma la carta; la pedida se devuelve tal cual.
+* **Las versiones salen de las impresiones que ya se pedían** a Scryfall (`versiones_de`), ahora
+  con `include_extras` (sin eso faltaban las de los World Championship Decks: Ancient Tomb de Kai
+  Budde). Fuera lo digital y las Art Series. Viajan con el historial (`carta_json`); una búsqueda
+  guardada antes no las trae: su versión pedida sigue sirviendo y `uw`/`ub` responden 422.
+* **Universes Beyond se lee de `promo_types`** ("universesbeyond"), no del sello
+  (`security_stamp`): medido ese día, las comunes de Spider-Man (SPM) no llevan sello y hay Secret
+  Lair no UB con el triángulo.
+* **El nombre impreso** es el `flavor_name` o, en inglés, el `printed_name` ("Rick, Steadfast
+  Leader" es la Secret Lair de Greymond; "Balin's Tomb", la LTC de Ancient Tomb).
+* **Con `uw`/`ub`** (`clasificar_version`), de la evidencia más fuerte a la más débil: el nombre
+  impreso en título o URL (la URL de Card Kingdom dice "balins-tomb"), el set con su número, el set
+  solo, el código de set con el número. Si todas las impresiones posibles son del grupo, compite;
+  si ninguna, "otra impresión"; si hay de las dos (una Secret Lair sin número) o el set no es de
+  la carta, "sin confirmar", aparte. Con «una impresión» se usa `clasificar_impresion`, como con
+  el nombre alterno, y los veredictos van por esa impresión (`version` en el cuerpo).
+* **`_edicion_calza` se aflojó** (la usa también el sondeo): quita "Universes Beyond:" y los
+  sufijos "Variants", "Decks" y "Eternal-Legal", y acepta un nombre de set de 12 o más caracteres
+  contenido en la edición. Medido con las ofertas reales de Mystic Confluence: Card Kingdom escribe
+  "The Lord of the Rings: Tales of Middle-earth Commander Decks" y "Marvel Eternal-Legal",
+  paytowin "Marvel Universe: Eternal-Legal", y Scryfall "Tales of Middle-earth Commander" y
+  "Marvel Universe". "Commander Decks" a secas no se recorta (calzaría con todos los Commander).
+* **Referencia aproximada de Card Kingdom** (`_referencia_aproximada`, autorizado por el usuario
+  el 2026-12-07): Card Kingdom casi nunca publica el número, y elegir "Commander Masters #108"
+  dejaba la búsqueda sin Dólar Efectivo. Con una impresión elegida (o pedida por el nombre
+  alterno), si **ninguna** fila de Card Kingdom queda confirmada, vuelven las del set correcto sin
+  número, marcadas (`Referencia_Aproximada`; "aprox." en la referencia). Las tiendas sin confirmar
+  siguen sin competir, y lo de otro número u otro set sigue fuera. **No con `uw`/`ub`**: ahí
+  "sin confirmar" también es un set ajeno o una Secret Lair de las dos familias, y medido con los
+  fixtures la referencia caía en una Expedition o en The List (lo encontró `revisor-reglas`).
+* La imagen es la de la versión elegida; con «todas», la impresión más reciente que no es UB.
+
 ## El marco de cada oferta (2026-12-07)
 
 Con el benchmark por marco (Reglas #4, `dolar-efectivo.md`), cada oferta trae `marco` (Showcase,
@@ -133,6 +174,13 @@ Explorer Showcase foil medida contra la normal.
 * **El tope de 8 en fila (503) cuenta solo las que ya entraron a la fila**, así que varios
   pedidos a la vez pueden pasarlo por poco; y rechaza también la que saldría entera de la memoria.
 * **El bot no hace la fila de la app** (otro proceso): ver `bot-telegram.md`.
+* **El historial y comparar no saben de versiones**: comparan la impresión pedida al buscar, no
+  la que se está mirando, y el resumen del historial se mide con la pedida.
+* **Con una impresión elegida, Card Kingdom aproximado puede ser de otra del mismo set**: las dos
+  de Commander Masters (#108 y la #492 de "Variants") quedan como referencia si su título no
+  declara el marco.
+* **Los nombres impresos no se consultan en las tiendas**: `consultas` lleva los `flavor_name`,
+  no los `printed_name`; una tienda que titule "Rick, Steadfast Leader" no aparece.
 * **«Consultar de nuevo» repite contra todas las tiendas activas**, aunque la búsqueda original
   se hubiera acotado a algunas.
 
@@ -145,3 +193,4 @@ Explorer Showcase foil medida contra la normal.
 | `src/db/busquedas.py` | Historial de búsquedas puntuales (`fact_busqueda`): guardar, listar y reabrir |
 | `src/db/consultas_tienda.py` | Memoria de la búsqueda por carta y tienda (`cache_consulta_tienda`): leer lo vigente y reemplazar |
 | `src/db/veredictos.py` | Si una publicación es o no una impresión concreta, según el usuario (`dim_oferta_impresion`) |
+| `tests/test_versiones_busqueda.py`, `tests/fixtures/versiones/` | Elegir la versión, con impresiones reales de Scryfall y ofertas reales de las tiendas (2026-12-07) |

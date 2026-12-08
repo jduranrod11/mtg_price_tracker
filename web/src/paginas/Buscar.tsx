@@ -110,6 +110,9 @@ function Resultado({ busqueda, alActualizar, actualizando, alElegirVersion }: {
 }) {
   // El veredicto es de quien lo da desde el 2026-12-07: cada persona decide por la suya.
   const editable = busqueda.editable
+  // La versión va al veredicto solo si no es la pedida (una búsqueda vieja no guardó sus versiones).
+  const versionElegida = busqueda.version !== busqueda.version_pedida ? busqueda.version : undefined
+  const aproximada = (busqueda.referencia ?? []).some((r) => r.aproximada)
   const [verOtras, setVerOtras] = useState(false)
   const { carta, mejor } = busqueda
   const ofertas = busqueda.ofertas ?? []
@@ -209,7 +212,7 @@ function Resultado({ busqueda, alActualizar, actualizando, alElegirVersion }: {
             {visibles.map((o) => (
               <OfertaEnTarjeta
                 key={`${o.tienda}-${o.clave}-${o.idioma}-${o.estado}-${o.acabado}-${o.precio}`} oferta={o} apagada={orden(o) === 2}
-                veredicto={editable ? <SelectorVeredicto oferta={o} idBusqueda={busqueda.id} version={busqueda.version} /> : null}
+                veredicto={editable ? <SelectorVeredicto oferta={o} idBusqueda={busqueda.id} version={versionElegida} /> : null}
               />
             ))}
           </ul>
@@ -249,7 +252,7 @@ function Resultado({ busqueda, alActualizar, actualizando, alElegirVersion }: {
                       )}
                     </td>
                     <td className="py-2 pr-2"><Insignia tono={SITUACION[o.situacion].tono}>{SITUACION[o.situacion].texto}</Insignia></td>
-                    {editable && <td className="py-2 pr-2"><SelectorVeredicto oferta={o} idBusqueda={busqueda.id} version={busqueda.version} /></td>}
+                    {editable && <td className="py-2 pr-2"><SelectorVeredicto oferta={o} idBusqueda={busqueda.id} version={versionElegida} /></td>}
                     <td className="py-2 text-right">
                       {o.url && (
                         <a href={o.url} target="_blank" rel="noreferrer" className="rounded-md p-1.5 text-suave hover:text-acento">
@@ -276,7 +279,7 @@ function Resultado({ busqueda, alActualizar, actualizando, alElegirVersion }: {
           <ul className="space-y-1 text-sm">
             {busqueda.referencia.map((r) => (
               <li key={`${r.marco}-${r.acabado}-${r.estado}`} className="flex justify-between gap-3">
-                <span className="text-suave">{r.marco ? `${r.marco} · ` : ''}{r.acabado} · {r.estado}</span>
+                <span className="text-suave">{r.marco ? `${r.marco} · ` : ''}{r.acabado} · {r.estado}{r.aproximada && ' · aprox.'}</span>
                 <span className="cifra">{usd(r.usd)} <span className="text-tenue">· {clp(r.precio)}</span></span>
               </li>
             ))}
@@ -285,6 +288,11 @@ function Resultado({ busqueda, alActualizar, actualizando, alElegirVersion }: {
             La más barata por acabado y estado: es contra la que se mide el Dólar Efectivo. Una oferta Showcase,
             Borderless, Extended Art o Retro se mide contra la de su mismo marco, si Card Kingdom la tiene.
           </p>
+          {aproximada && (
+            <p className="mt-1 text-xs text-medio">
+              Aprox.: Card Kingdom no publica el número de esta impresión, así que se mide contra sus filas del mismo set.
+            </p>
+          )}
         </Tarjeta>
       )}
     </div>
@@ -358,6 +366,9 @@ export function Buscar() {
   }
 
   const datos = busqueda.data
+  const [pedidaSet, pedidaNumero] = datos?.version_pedida?.includes(':')
+    ? datos.version_pedida.split(':') as [string, string]
+    : [datos?.version_pedida ? null : datos?.carta.impresion?.set_code ?? null, datos?.version_pedida ? null : datos?.carta.impresion?.numero ?? null]
   // Al terminar, la búsqueda ya está en el historial con su resumen.
   const estado = datos?.estado
   useEffect(() => {
@@ -423,12 +434,13 @@ export function Buscar() {
             alElegirVersion={(v) => setParams(v === datos.version_pedida ? { id: datos.id } : { id: datos.id, v })}
             alActualizar={admin ? () => iniciar.mutate(
               { nombre: datos.pedido || datos.carta.nombre, tiendas: null, actualizar: true },
-              { onSuccess: (r) => setParams({ id: r.id }) },
+              { onSuccess: (r) => setParams(version ? { id: r.id, v: version } : { id: r.id }) },
             ) : undefined}
           />
           {admin && <Anteriores
             id={datos.id} carta={datos.carta.nombre}
-            setCode={datos.carta.impresion?.set_code ?? null} numero={datos.carta.impresion?.numero ?? null}
+            // La impresión pedida, no la que se está mirando: el historial compara preguntas iguales.
+            setCode={pedidaSet} numero={pedidaNumero}
             comparandoCon={con}
             alComparar={(otra) => setParams(otra ? { id: datos.id, con: otra } : { id: datos.id })}
           />}

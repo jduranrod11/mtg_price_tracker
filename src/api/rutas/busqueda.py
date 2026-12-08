@@ -420,7 +420,7 @@ def comparar(
     }
 
 
-def _con_version(carta, version: Optional[str]):
+def _con_version(carta: "busqueda_puntual.CartaResuelta", version: Optional[str]) -> "busqueda_puntual.CartaResuelta":
     """La carta con la versión elegida en el front (Fase 2, 2026-12-07); 422 si no es suya."""
     try:
         return busqueda_puntual.carta_para_version(carta, version)
@@ -428,7 +428,7 @@ def _con_version(carta, version: Optional[str]):
         raise HTTPException(422, str(e))
 
 
-def _versiones_json(carta) -> List[dict]:
+def _versiones_json(carta: "busqueda_puntual.CartaResuelta") -> List[dict]:
     return [
         {"set_code": v.set_code, "set_nombre": v.set_nombre, "numero": v.numero, "ub": v.ub,
          "nombre": v.nombre, "lanzada": v.lanzada}
@@ -512,6 +512,8 @@ def resultado_busqueda(
         "ofertas": registros(locales, COLUMNAS_OFERTA),
         "referencia": [
             {"acabado": f["Acabado"], "estado": f["Estado"], "marco": f["Marco"], "usd": f["Precio_CLP"] / guardada["tasa"],
+             # Del set elegido pero sin el número: Card Kingdom casi nunca lo publica (`_referencia_aproximada`).
+             "aproximada": bool(f.get("Referencia_Aproximada") == True),  # noqa: E712 (NaN en las demás)
              "precio": valor_json(f["Precio_CLP"]), "stock": valor_json(f.get("Stock")), "url": valor_json(f.get("URL_Oferta"))}
             for _, f in referencia.sort_values(["Marco", "Acabado", "Estado"]).iterrows()
         ] if not referencia.empty else [],

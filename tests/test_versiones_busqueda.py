@@ -147,17 +147,62 @@ def test_card_kingdom_sin_numero_sirve_de_referencia_si_no_hay_otra():
     ck = df[df["Tienda"].str.contains("cardkingdom")]
     elegibles_ck = set(ck[ck["Elegible"]]["Edicion"])
     # Las dos de Commander Masters: Card Kingdom no distingue la #108 de la #492 (Extended Art)
-    # más que por "Variants", y el benchmark por marco ya separa la Extended Art. LOTR y Marvel, fuera.
+    # más que por "Variants", y en estos títulos no escribe el marco. LOTR y Marvel, fuera.
     assert elegibles_ck == {"Commander Masters", "Commander Masters Variants"}
+    # Y se declara: es una referencia aproximada.
+    assert ck[ck["Elegible"]]["Referencia_Aproximada"].eq(True).all()
     tiendas = df[~df["Tienda"].str.contains("cardkingdom")]
     assert (tiendas[tiendas["Edicion"] == "Commander Masters"]["Motivo_Descarte"] == b.MOTIVO_SIN_NUMERO).all()
 
 
-def test_card_kingdom_confirmado_manda_sobre_el_aproximado():
-    """Con Universes Beyond, las de LOTR y Marvel de Card Kingdom se confirman: no vuelve ninguna
-    sin confirmar (Mystery Booster/The List, Promotional)."""
-    carta = b.carta_para_version(_carta("Mystic Confluence"), b.VERSION_UB)
-    df = b.marcar_impresion(_ofertas("Mystic Confluence"), carta)
-    ck = df[df["Tienda"].str.contains("cardkingdom") & df["Elegible"]]
-    assert not ck.empty
-    assert not ck["Edicion"].isin(["Promotional", "Mystery Booster/The List"]).any()
+def test_con_una_familia_no_hay_referencia_aproximada():
+    """Regresión (`revisor-reglas`): sin las filas de LOTR y Marvel en Card Kingdom, el respaldo
+    traía Promotional y The List (Mystic Confluence) o la Expedition (Ancient Tomb), que no son UB."""
+    for nombre, confirmadas in [("Mystic Confluence", ("Tales of Middle-earth", "Marvel")),
+                                ("Ancient Tomb", ("Tales of Middle-earth",))]:
+        df = _ofertas(nombre)
+        df = df[~(df["Tienda"].str.contains("cardkingdom") & df["Edicion"].str.contains("|".join(confirmadas)))]
+        carta = b.carta_para_version(_carta(nombre), b.VERSION_UB)
+        marcado = b.marcar_impresion(df, carta)
+        assert not (marcado["Tienda"].str.contains("cardkingdom") & marcado["Elegible"]).any(), nombre
+
+
+def test_las_art_series_no_son_una_version():
+    sol = _carta("Sol Ring")
+    assert sol.versiones and not any(v.set_code in ("acmm", "altr") for v in sol.versiones)
+
+
+def test_impresiones_pide_los_extras():
+    """Sin `include_extras` faltaban las de los World Championship Decks (Kai Budde)."""
+    pedidos = []
+
+    class Sesion:
+        def get(self, url, params=None, timeout=None):
+            pedidos.append(params)
+
+            class Respuesta:
+                status_code = 200
+                def raise_for_status(self): pass
+                def json(self): return {"data": [], "has_more": False}
+            return Respuesta()
+
+    b._impresiones(Sesion(), {"oracle_id": "x", "name": "Ancient Tomb"})
+    assert pedidos and pedidos[0]["include_extras"] == "true"
+
+
+def test_una_busqueda_guardada_antes_de_las_versiones():
+    """Regresión (`revisor-reglas`): el veredicto llega con la versión que se mira y la búsqueda
+    vieja no trae versiones: daba 422."""
+    vieja = b.carta_desde_dict({
+        "nombre": "Heliod, Sun-Crowned", "nombres_alternos": ["Dwight Schrute, Hay King"], "otros_numeros": ["214"],
+        "impresion": {"set_code": "sld", "set_nombre": "Secret Lair Drop", "numero": "2165",
+                      "nombre_alterno": "Dwight Schrute, Hay King"},
+    })
+    assert b.carta_para_version(vieja, "sld:2165") is vieja
+    with pytest.raises(ValueError):
+        b.carta_para_version(vieja, b.VERSION_UB)
+
+
+def test_commander_decks_a_secas_no_calza_con_cualquier_commander():
+    assert not b._edicion_calza_set("Commander Decks", "cmm", "Commander Masters")
+    assert b._edicion_calza_set("Bloomburrow Commander Decks", "blc", "Bloomburrow Commander")
