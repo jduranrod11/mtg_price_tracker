@@ -17,7 +17,9 @@ export function Desplegable({ boton, children, alineacion = 'izquierda', ancho =
   useEffect(() => {
     if (!abierto) return
     const alClic = (e: MouseEvent) => {
-      if (!contenedor.current?.contains(e.target as Node)) setAbierto(false)
+      // Un globo (`Concepto`) abierto desde adentro vive en un portal: tocarlo no es tocar afuera.
+      const t = e.target as Element
+      if (!contenedor.current?.contains(t) && !t.closest?.('[data-globo]')) setAbierto(false)
     }
     const alTeclear = (e: KeyboardEvent) => e.key === 'Escape' && setAbierto(false)
     document.addEventListener('mousedown', alClic)

@@ -695,6 +695,8 @@ export interface EntradaMazo {
   tienda: string | null
   /** El pedido donde cae (`costo.pedidos[].Tienda`; en el marketplace, el vendedor). */
   pedido?: string | null
+  /** Su parte del subtotal del pedido (sin envío), por las copias que faltan. */
+  subtotal_clp?: number | null
 }
 
 export interface AvisoComandante {

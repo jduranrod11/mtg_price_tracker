@@ -123,7 +123,10 @@ export function Globo({ control, titulo, hoja = false, ancho = 'w-72', children 
   const { abierto, ancla, cerrar, cerrarYVolver, id, sobreGlobo } = control
   const caja = useRef<HTMLDivElement>(null)
   const [lugar, setLugar] = useState<{ left: number; top: number } | null>(null)
-  const comoHoja = hoja && typeof window !== 'undefined' && window.innerWidth < ANCHO_TELEFONO
+  // Solo con el dedo: con mouse en una ventana angosta la hoja tapaba la barra, el `mouseleave`
+  // la cerraba y volvía a abrirse (parpadeo).
+  const comoHoja = hoja && typeof window !== 'undefined' && window.innerWidth < ANCHO_TELEFONO && esTactil()
+  const cerrarHoja = useRef<HTMLButtonElement>(null)
 
   // Debajo del elemento si cabe; si no, encima; si no cabe en ninguno, donde haya más lugar,
   // corrido para que entre. Nunca fuera de la pantalla ni bajo la barra de la app.
@@ -145,8 +148,12 @@ export function Globo({ control, titulo, hoja = false, ancho = 'w-72', children 
   // de su barra (el scroll dentro del globo no).
   useEffect(() => {
     if (!abierto) return
+    // En captura y sin propagar: el Escape que cierra el globo no cierra también el panel de la
+    // carta ni el desplegable de Supuestos que lo contienen.
     const tecla = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') cerrarYVolver()
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      cerrarYVolver()
     }
     const afuera = (e: PointerEvent) => {
       const t = e.target as Node
@@ -155,25 +162,29 @@ export function Globo({ control, titulo, hoja = false, ancho = 'w-72', children 
     const desplazar = (e: Event) => {
       if (!comoHoja && !caja.current?.contains(e.target as Node)) cerrar()
     }
-    document.addEventListener('keydown', tecla)
+    window.addEventListener('keydown', tecla, true)
     document.addEventListener('pointerdown', afuera)
     window.addEventListener('scroll', desplazar, true)
     return () => {
-      document.removeEventListener('keydown', tecla)
+      window.removeEventListener('keydown', tecla, true)
       document.removeEventListener('pointerdown', afuera)
       window.removeEventListener('scroll', desplazar, true)
     }
   }, [abierto, ancla, cerrar, cerrarYVolver, comoHoja])
 
+  // La hoja cubre la página: el foco entra a ella (su botón de cerrar) para que el teclado y
+  // VoiceOver la alcancen sin recorrer todo lo de atrás.
+  useEffect(() => { if (abierto && comoHoja) cerrarHoja.current?.focus() }, [abierto, comoHoja])
+
   if (!abierto) return null
   return createPortal(
     comoHoja ? (
       <div className="fixed inset-0 z-50 flex items-end bg-black/40" onPointerDown={(e) => { if (e.target === e.currentTarget) cerrar() }}>
-        <div ref={caja} id={id} role="dialog" aria-label={typeof titulo === 'string' ? titulo : undefined}
-             className="animate-aparecer max-h-[75vh] w-full overflow-y-auto rounded-t-2xl border-t border-borde bg-superficie px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl">
+        <div ref={caja} id={id} role="dialog" aria-modal="true" aria-label={typeof titulo === 'string' ? titulo : undefined}
+             data-globo className="animate-aparecer max-h-[75vh] w-full overflow-y-auto rounded-t-2xl border-t border-borde bg-superficie px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="text-sm font-medium">{titulo}</div>
-            <button type="button" onClick={cerrar} aria-label="Cerrar"
+            <button ref={cerrarHoja} type="button" onClick={cerrarYVolver} aria-label="Cerrar"
                     className="rounded-md p-1.5 text-suave hover:bg-superficie-2 hover:text-texto">
               <X className="size-4" />
             </button>
@@ -183,7 +194,7 @@ export function Globo({ control, titulo, hoja = false, ancho = 'w-72', children 
       </div>
     ) : (
       <div ref={caja} id={id} role="dialog" aria-label={typeof titulo === 'string' ? titulo : undefined}
-           {...sobreGlobo}
+           data-globo {...sobreGlobo}
            className={clsx('animate-aparecer fixed z-50 max-w-[calc(100vw-16px)] rounded-xl border border-borde bg-superficie p-3 text-sm shadow-xl',
                            ancho, !lugar && 'invisible')}
            style={lugar ?? { left: 0, top: 0 }}>

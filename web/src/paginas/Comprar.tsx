@@ -138,15 +138,18 @@ function Parametros() {
     >
       {() => (
         <div className="space-y-4 p-2 text-sm">
-          <label className="block">
-            <span className="flex justify-between"><span>Cartas por pedido <Concepto termino="canasta" soloIcono className="align-middle" /></span><span className="cifra font-medium">{parametros.canasta}</span></span>
+          <div>
+            <span className="flex justify-between">
+              <span><label htmlFor="supuesto-canasta">Cartas por pedido</label> <Concepto termino="canasta" soloIcono className="align-middle" /></span>
+              <span className="cifra font-medium">{parametros.canasta}</span>
+            </span>
             <input
-              type="range" min={1} max={20} value={parametros.canasta}
+              id="supuesto-canasta" type="range" min={1} max={20} value={parametros.canasta}
               onChange={(e) => cambiar({ canasta: Number(e.target.value) })}
               className="mt-1 w-full accent-[var(--acento)]"
             />
             <span className="text-xs text-tenue">El despacho se reparte entre las cartas de un pedido. Con 1 se ve el peor caso.</span>
-          </label>
+          </div>
           <label className="block">
             <span className="flex justify-between">
               <span>Pagar de más por la preferida</span>

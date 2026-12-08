@@ -313,7 +313,8 @@ CSV; el archivo al PC; importar.
   versión contaba una. Si ninguna oferta local es elegible, la carta cae a la referencia (el
   benchmark vacío daba un 500). Sin tasa no hay cifra: la página dice "sin tasa" y no $0. Las
   cartas que entran a la wishlist con la importación no tienen precio local hasta la próxima
-  corrida: mientras, todo es referencia.
+  corrida: mientras, todo es referencia. Cada carta trae su `pedido` (`unidad_de_pedido`, la clave de
+  `resumen_carrito`) y su `subtotal_clp` (sin envío) para «Dónde comprarlo» (2026-12-08, `app-web.md`).
 * **Página *Mazos*** (`/mazos` y `/mazos/:id`): el comandante grande arriba a la izquierda, los
   indicadores a su derecha (para completarlo, separado en tiendas y referencia; le faltan;
   cartas), la columna del bracket reservada para la F4 y la lista por sección con quién la

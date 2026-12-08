@@ -8,13 +8,16 @@ import clsx from 'clsx'
 import { clp } from '../lib/formato'
 import { Concepto } from './Concepto'
 
-export function Precio({ precio, total, className, grande = false }: {
+export function Precio({ precio, total, className, grande = false, explicar = grande }: {
   /** Lo que publica la tienda. */
   precio: number
   /** El costo real; null si no se pudo calcular (sin configuración de la tienda). */
   total: number | null | undefined
   className?: string
   grande?: boolean
+  /** «real» como botón que se explica. En las filas de una tabla no: serían cien paradas de Tab
+   *  con el mismo globo; lo explica el «?» del encabezado. */
+  explicar?: boolean
 }) {
   const distinto = total !== null && total !== undefined && Math.round(total) !== Math.round(precio)
   return (
@@ -22,7 +25,7 @@ export function Precio({ precio, total, className, grande = false }: {
       <p className={clsx(grande ? 'text-xl font-semibold' : 'font-medium')}>{clp(precio)}</p>
       {distinto && (
         <p className="text-xs whitespace-nowrap text-suave">
-          <Concepto termino="costo_real">real</Concepto> {clp(total)}
+          {explicar ? <Concepto termino="costo_real">real</Concepto> : 'real'} {clp(total)}
         </p>
       )}
     </div>

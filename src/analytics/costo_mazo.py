@@ -25,6 +25,14 @@ from src.analytics.dolar_efectivo import (
 from src.analytics.valor_coleccion import IndiceCK, precio_usd
 
 
+def _subtotal(oferta: dict) -> float:
+    """Lo que la oferta suma al subtotal de su pedido, como `resumen_carrito`."""
+    def numero(clave: str) -> float:
+        valor = oferta.get(clave)
+        return 0.0 if valor is None or valor != valor else float(valor)
+    return numero("Precio_CLP") - numero("Descuento_CLP") + numero("Comision_CLP")
+
+
 def costo_de_completar(
     faltantes: List[dict],
     snapshot: pd.DataFrame,
@@ -80,7 +88,10 @@ def costo_de_completar(
         if ganadora is not None:
             cartas.append({**faltante, "origen_precio": "local", "tienda": ganadora["Tienda"],
                            "pedido": pedido_de.get(nombre, ganadora["Tienda"]),
-                           "precio_clp": float(ganadora["Precio_Total_CLP"])})
+                           "precio_clp": float(ganadora["Precio_Total_CLP"]),
+                           # Su parte del subtotal del pedido, sin el envío prorrateado: la tarjeta
+                           # del pedido ya suma el envío una vez (Reglas #7, el carrito no prorratea).
+                           "subtotal_clp": _subtotal(ganadora)})
             continue
         usd, _ = (precio_usd(indice, faltante.get("scryfall_id") or "", nombre, faltante.get("acabado") or "nonfoil", "NM")
                   if indice is not None and tasa else (None, None))

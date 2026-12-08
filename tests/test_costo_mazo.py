@@ -1,3 +1,4 @@
+import pytest
 """El costo de completar un mazo (F3 de `coleccion-mazos.md`): lo local sale del carrito
 (se prueba por la API, `test_api_mazos.py`); acá, el respaldo de Card Kingdom × tasa con
 las líneas reales del pricelist de la F2b."""
@@ -68,3 +69,7 @@ def test_cada_carta_dice_en_que_pedido_cae() -> None:
     por_carta = {c["carta_nombre"]: c["pedido"] for c in costo["cartas"]}
     assert set(por_carta.values()) == pedidos
     assert por_carta["Damn"] == "tienda.cl" and "cartas-del-sur" in por_carta["Sol Ring"]
+    # Las cartas de un pedido suman su subtotal: el envío va una sola vez, en el pedido.
+    for pedido in costo["pedidos"]:
+        suyas = [c["subtotal_clp"] for c in costo["cartas"] if c["pedido"] == pedido["Tienda"]]
+        assert sum(suyas) == pytest.approx(pedido["Subtotal_CLP"])

@@ -115,6 +115,8 @@ function Importar({ dueno }: { dueno: string }) {
   const elegir = async (archivo: File | undefined) => {
     descartar()
     if (!archivo) return
+    // El `accept` del selector no filtra lo que se suelta: un PDF fallaría recién en la vista previa.
+    if (!/\.csv$/i.test(archivo.name)) { setArchivo(`${archivo.name}: no es un CSV de ManaBox`); return }
     setTexto(await archivo.text())
     setArchivo(archivo.name)
     setLista(archivo.name.replace(/\.csv$/i, ''))
@@ -136,6 +138,7 @@ function Importar({ dueno }: { dueno: string }) {
       <label onDragOver={(e) => { e.preventDefault(); setArrastrando(true) }} onDragLeave={() => setArrastrando(false)}
              onDrop={(e) => { e.preventDefault(); setArrastrando(false); elegir(e.dataTransfer.files?.[0]) }}
              className={clsx('flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed px-4 py-5 text-center text-sm transition',
+                             'focus-within:ring-2 focus-within:ring-acento focus-within:ring-offset-2 focus-within:ring-offset-superficie',
                              arrastrando ? 'border-acento bg-acento-suave' : 'border-borde hover:border-acento/60 hover:bg-superficie-2/50')}>
         <FileUp className="size-6 text-acento" aria-hidden />
         {archivo

@@ -375,6 +375,11 @@ function Curva({ analisis }: { analisis: Analisis }) {
           </button>
         </div>
       )}
+      {/* El globo va en un portal que el lector de pantalla no alcanza con Tab: los nombres se
+          anuncian acá al enfocar una barra, como antes de la Fase 3. */}
+      <p className="sr-only" aria-live="polite">
+        {seleccion && globo.abierto ? `${etiqueta(seleccion.valor)} de maná${seleccion.serie ? `, ${seleccion.serie.nombre}` : ''}: ${seleccion.cartas.map((c) => c.nombre).join(', ')}` : ''}
+      </p>
       {seleccion && (
         <Globo control={globo} hoja ancho={anchoDelConjunto(seleccion.cartas.length)}
                titulo={`${etiqueta(seleccion.valor)} de maná${seleccion.serie ? ` · ${seleccion.serie.nombre}` : ''}: ${seleccion.cartas.reduce((s, c) => s + c.cantidad, 0)}`}>

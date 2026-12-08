@@ -5,7 +5,6 @@
 
 export type Termino =
   | 'costo_real'
-  | 'precio_tienda'
   | 'dolar_efectivo'
   | 'card_kingdom'
   | 'aprox'
@@ -19,39 +18,35 @@ export type Termino =
 export const GLOSARIO: Record<Termino, { titulo: string; texto: string }> = {
   costo_real: {
     titulo: 'Costo real',
-    texto: 'Lo que pagas de verdad por la carta: el precio de la tienda menos su descuento, más la comisión del pago y '
-      + 'la parte del envío que le toca. Las ofertas se ordenan por este número, porque la más barata en la vitrina '
-      + 'no siempre es la más barata al pagar.',
-  },
-  precio_tienda: {
-    titulo: 'Precio de la tienda',
-    texto: 'El precio que publica la tienda, sin descuentos, comisión ni envío. Debajo va el costo real.',
+    texto: 'Lo que pagas de verdad por la carta: el precio de la tienda menos su descuento, más la comisión que cobra '
+      + 'la tienda o el marketplace y la parte del envío que le toca. Las ofertas se comparan por este número, '
+      + 'porque la más barata en la vitrina no siempre es la más barata al pagar.',
   },
   dolar_efectivo: {
     titulo: 'Dólar Efectivo',
-    texto: 'Cuántos pesos pagas por cada dólar que la carta vale en Card Kingdom. Menos es mejor: si está bajo el '
-      + 'dólar del día, la estás pagando más barata que en Estados Unidos. Verde es conveniente, ámbar es precio de '
-      + 'mercado y rojo es sobreprecio.',
+    texto: 'Cuántos pesos pagas por cada dólar que la carta vale en Card Kingdom. Menos es mejor. Verde es '
+      + 'conveniente, ámbar es precio de mercado y rojo es sobreprecio.',
   },
   card_kingdom: {
     titulo: 'Card Kingdom',
-    texto: 'Tienda de Estados Unidos que usamos como precio de mercado: la misma carta, con la misma impresión, '
-      + 'acabado y estado. Es solo la vara de medir; no se le suman envíos ni impuestos.',
+    texto: 'Tienda de Estados Unidos que usamos como precio de mercado: la misma carta, con el mismo acabado y '
+      + 'estado (y el mismo marco, si la tienda lo dice). Es solo la vara de medir; no se le suman envíos ni impuestos.',
   },
   aprox: {
     titulo: 'Comparación aproximada',
-    texto: 'Card Kingdom no tiene exactamente esta versión (otro marco, otro idioma o sin número de carta), así que '
-      + 'se compara con la más parecida. El Dólar Efectivo sirve de guía, no es exacto.',
+    texto: 'Card Kingdom no tiene esta carta con el mismo acabado, estado, marco o idioma, o no numera la impresión '
+      + 'elegida, así que se compara con la más parecida. El Dólar Efectivo sirve de guía, no es exacto.',
   },
   minimo_30: {
     titulo: 'Mínimo de 30 días',
-    texto: 'El precio más bajo que tuvo la carta en las tiendas el último mes. Si hoy está en su mínimo, es buen '
+    texto: 'El costo real más bajo que tuvo la carta en las tiendas el último mes. Si hoy está en su mínimo, es buen '
       + 'momento para comprarla.',
   },
   canasta: {
     titulo: 'Cartas por pedido',
     texto: 'Cuántas cartas supones comprar juntas en una tienda. El envío se reparte entre ellas: con más cartas, '
-      + 'cada una carga menos envío y su costo real baja.',
+      + 'cada una carga menos envío y su costo real baja. En el marketplace cada vendedor envía aparte, así que ahí '
+      + 'no se reparte.',
   },
   costo_completar: {
     titulo: 'Costo para completar',
@@ -60,8 +55,8 @@ export const GLOSARIO: Record<Termino, { titulo: string; texto: string }> = {
   },
   referencia_ck: {
     titulo: 'Referencia de Card Kingdom',
-    texto: 'Cartas que ninguna tienda chilena tiene hoy: se estima su costo con el precio de Card Kingdom por el '
-      + 'dólar del día. Es una referencia, no un pedido que puedas hacer acá.',
+    texto: 'Cartas que ninguna tienda chilena tiene hoy: se estima su costo con el precio de Card Kingdom por la '
+      + 'tasa de referencia. Es una referencia, no un pedido que puedas hacer acá.',
   },
   bracket: {
     titulo: 'Bracket',

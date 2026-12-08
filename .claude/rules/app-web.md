@@ -264,8 +264,48 @@ amigos). Lo que se decidió:
   serviría la versión anterior. Falta probar el login de Google dentro de la app instalada en
   iPhone: la ventana de Google puede abrirse fuera de la app y no volver.
 
+## Claridad para los amigos (Fase 3, 2026-12-08)
+
+Preguntas reales de los amigos («¿qué es costo real?», «el precio lo daría vuelta»). Lo decidido:
+* **Conceptos explicados al tocarlos** (`Concepto.tsx` + `lib/glosario.ts`, fuente única de los
+  textos): subrayado punteado o un «?», y un globo (`ui/globo.tsx`). El glosario **no repite
+  umbrales ni cifras** (viven en `dolar_efectivo.py`, Reglas #4) ni dice «el dólar del día»: la
+  tasa es la vigente (Reglas #3) y los colores no siguen a la tasa. La explicación va también como
+  `aria-describedby`. En las filas de una tabla «real» es texto: lo explica el «?» del encabezado
+  (cien botones iguales serían cien paradas de Tab).
+* **Precio de la tienda grande, costo real abajo** (`Precio.tsx`), autorizado por el usuario. Es
+  solo presentación: **todo orden, ganador y comparación sigue por `precio_total`** (Reglas #7);
+  el encabezado «Precio» de la tabla ordena por el costo real. «vs. mín. 30d» compara costos reales.
+* **El globo**: con mouse se abre al pasar, con el dedo al tocar (`(hover: none)`). Escape lo
+  cierra **sin propagar** (en captura en `window`), para no cerrar también el panel de la carta o
+  *Supuestos*; el desplegable ignora los toques dentro de un `[data-globo]`. Con `hoja`, en un
+  teléfono **táctil** sale desde abajo, con `aria-modal` y el foco en su X; con mouse en una
+  ventana angosta no (la hoja tapaba la barra y parpadeaba). En el teléfono el `blur` no lo
+  cierra: Chrome móvil mueve el foco al tocar y lo cerraba al medio segundo.
+* **Las cartas de una barra de la curva o una casilla del plano** (`CartasDelConjunto.tsx`, idea
+  del usuario): se calibra por cuántas distintas son, para que 25 no tapen la página: hasta 6 como
+  cartas que se leen (una sola, grande), hasta 12 como miniaturas con nombre, más como lista de dos
+  columnas con el `art_crop` y scroll (máx. 60vh). Los nombres se anuncian en una región
+  `aria-live` (el globo va en un portal que Tab no alcanza).
+* **«Dónde comprarlo»** (`DondeComprarlo.tsx`) en vez de la línea «Pedidos:»: una tarjeta por
+  pedido (en el marketplace, cada vendedor) con su total con envío, cartas y una barra de cuánto
+  pesa; al tocarla, sus cartas con **su parte del subtotal** (`subtotal_clp`: precio − descuento +
+  comisión), no el costo real prorrateado: así suman lo del pedido y el envío no se cuenta dos
+  veces. Card Kingdom va aparte, punteada («Sin oferta en Chile»).
+* **Importador de ManaBox**: los pasos plegables dentro del importador y una zona para tocar o
+  soltar el CSV (se rechaza lo que no termine en `.csv`).
+* **Nada más ancho que la pantalla** (el «corrido al alejar el zoom» del usuario): se medía con
+  `scrollWidth` a 360 px. Lo ensanchaban los botones de un `Aviso` (ahora bajan bajo el texto en
+  el teléfono), el `Segmentado` de cinco opciones (ahora con scroll propio) y grids sin
+  `grid-cols-[minmax(0,1fr)]` (una tabla interna estiraba la columna). Comprar, Buscar, Mazos,
+  Colección, Actualizar y Sondeos quedaron sin desborde.
+
 ## Deuda conocida
 
+* **Evolución y Ajustes todavía desbordan a 360 px** (la leyenda de Evolución y la lista de la
+  wishlist; medido el 2026-12-08). Son solo del administrador.
+* **El historial de búsquedas sigue mostrando grande el costo real**: la comparación no trae el
+  precio de la tienda (`MejorComparada`).
 * **El camino del CDN no es un contrato de Scryfall** (`cards.scryfall.io/<versión>/front/<a>/<b>/<id>.jpg`):
   se dedujo de lo que devuelve su API (comprobado el 2026-11-16 con una carta normal, una de dos
   caras y la K'rrik Phyrexian) y pierde el `?<timestamp>` con que Scryfall renueva su caché. Si
@@ -286,6 +326,8 @@ amigos). Lo que se decidió:
 | `cache_imagenes.json` | URLs de imágenes resueltas en Scryfall por la app web (fuera de git, se regenera) |
 | `src/api/rutas/imagenes.py`, `tests/test_imagen_impresion.py` | Reglas #5: la imagen de una carta (del catálogo local primero), también por impresión exacta, y los 429 |
 | `web/src/componentes/PlanoDeCartas.tsx` | El plano de un mazo: valor de maná contra símbolos de color |
+| `web/src/componentes/ui/globo.tsx`, `Concepto.tsx`, `web/src/lib/glosario.ts`, `Precio.tsx` | Fase 3: el globo, los conceptos explicados, el glosario y el precio (tienda arriba, costo real abajo) |
+| `web/src/componentes/CartasDelConjunto.tsx`, `DondeComprarlo.tsx`, `Claridad.test.tsx` | Fase 3: las cartas de una barra o casilla, «Dónde comprarlo» y sus pruebas |
 | `web/src/componentes/BuscadorDeCarta.tsx`, `SelectorVersion.tsx` | Buscar carta: sugerencias al escribir y la versión de la carta |
 | `web/public/manifest.webmanifest` | La app principal instalable en el teléfono (sin service worker) |
 | `web/src/componentes/ManoDePrueba.tsx`, `web/src/lib/mano.ts` | Mano de prueba del mazo (barajar, mulligan, robar) |

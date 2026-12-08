@@ -40,6 +40,23 @@ describe('Concepto', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+
+  it('el Escape que cierra el globo no cierra también el panel que lo contiene', () => {
+    let panelCerrado = false
+    const alPanel = (e: KeyboardEvent) => { if (e.key === 'Escape') panelCerrado = true }
+    window.addEventListener('keydown', alPanel)
+    render(<p>El <Concepto termino="costo_real" /> de la carta</p>)
+    fireEvent.click(screen.getByRole('button', { name: 'Costo real' }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    window.removeEventListener('keydown', alPanel)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(panelCerrado).toBe(false)
+  })
+
+  it('el lector de pantalla oye la explicación sin abrir el globo', () => {
+    render(<p>El <Concepto termino="dolar_efectivo" /></p>)
+    expect(screen.getByRole('button', { name: 'Dólar Efectivo' })).toHaveAccessibleDescription(/pesos pagas por cada dólar/)
+  })
 })
 
 describe('Dónde comprarlo', () => {

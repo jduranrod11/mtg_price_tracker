@@ -533,7 +533,7 @@ export function Mazo() {
             </div>
             {cambiandoComandante && <CambiarComandante mazo={mazo} alCerrar={() => setCambiandoComandante(false)} />}
             <Armado mazo={mazo} />
-            {mazo.tasa && !mazo.sin_lista && <DondeComprarlo costo={costo} entradas={mazo.entradas} />}
+            {mazo.tasa != null && mazo.tasa > 0 && !mazo.sin_lista && <DondeComprarlo costo={costo} entradas={mazo.entradas} />}
           </div>
 
           {mazo.sin_lista ? (

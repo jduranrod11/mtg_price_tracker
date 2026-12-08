@@ -44,7 +44,7 @@ function TarjetaPedido({ activa, alElegir, children, fraccion, referencia = fals
 export function DondeComprarlo({ costo, entradas }: { costo: DetalleMazo['costo']; entradas: EntradaMazo[] }) {
   const [elegido, setElegido] = useState<string | null>(null)
   const pedidos = [...costo.pedidos].sort((a, b) => b.Total_CLP - a.Total_CLP)
-  const sinOferta = cartasDe(entradas, REFERENCIA)
+  const copiasSinOferta = cartasDe(entradas, REFERENCIA).reduce((s, e) => s + e.cantidad, 0)
   const sinPrecio = entradas.filter((e) => !e.la_tiene && e.origen_precio === 'sin_precio').length
   if (pedidos.length === 0 && costo.referencia_clp === 0) return null
   const total = Math.max(1, costo.total_clp)
@@ -77,7 +77,7 @@ export function DondeComprarlo({ costo, entradas }: { costo: DetalleMazo['costo'
                          fraccion={costo.referencia_clp / total}>
             <span className="flex items-center gap-1 text-sm font-medium"><Globe className="size-3.5 text-tenue" aria-hidden /> Sin oferta en Chile</span>
             <span className="cifra text-lg font-semibold text-suave">≈ {clp(costo.referencia_clp)}</span>
-            <span className="text-xs text-suave">{entero(sinOferta.length)} carta{sinOferta.length === 1 ? '' : 's'} · precio de Card Kingdom</span>
+            <span className="text-xs text-suave">{entero(copiasSinOferta)} carta{copiasSinOferta === 1 ? '' : 's'} · precio de Card Kingdom</span>
           </TarjetaPedido>
         )}
       </div>
@@ -86,7 +86,7 @@ export function DondeComprarlo({ costo, entradas }: { costo: DetalleMazo['costo'
           <p className="mb-2 text-xs text-suave">
             {elegido === REFERENCIA
               ? <>Ninguna tienda chilena las tiene hoy: <Concepto termino="referencia_ck">referencia de Card Kingdom</Concepto>.</>
-              : <>En <strong className="text-texto">{tiendaCorta(elegido)}</strong>, con su <Concepto termino="costo_real">costo real</Concepto>:</>}
+              : <>En <strong className="text-texto">{tiendaCorta(elegido)}</strong>, con descuento y comisión; el envío va una vez, en el pedido:</>}
           </p>
           {cartas.length === 0 ? (
             <p className="text-sm text-suave">No se encontraron sus cartas en el mazo.</p>
@@ -99,7 +99,11 @@ export function DondeComprarlo({ costo, entradas }: { costo: DetalleMazo['costo'
                   <span className="min-w-0 flex-1 truncate" title={e.carta_nombre}>
                     {e.carta_nombre}{e.cantidad > 1 && <span className="cifra text-tenue"> ×{e.cantidad}</span>}
                   </span>
-                  <span className="cifra shrink-0 text-suave">{e.precio_clp !== null ? clp(e.precio_clp) : '—'}</span>
+                  {/* Fuera de Card Kingdom, la parte del subtotal (sin el envío prorrateado): las
+                      cartas suman lo del pedido y el envío no se cuenta dos veces (Reglas #7). */}
+                  <span className="cifra shrink-0 text-suave">
+                    {(() => { const monto = elegido === REFERENCIA ? e.precio_clp : (e.subtotal_clp ?? e.precio_clp); return monto != null ? clp(monto) : '—' })()}
+                  </span>
                 </li>
               ))}
             </ul>

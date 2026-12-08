@@ -4,7 +4,7 @@
 
 import clsx from 'clsx'
 import { CircleHelp } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 
 import { GLOSARIO, type Termino } from '../lib/glosario'
 import { Globo, useGlobo } from './ui/globo'
@@ -14,9 +14,12 @@ export function Concepto({ termino, children, soloIcono = false, className }: {
 }) {
   const globo = useGlobo()
   const { titulo, texto } = GLOSARIO[termino]
+  const descripcion = useId()
   return (
     <>
-      <button type="button" {...globo.disparador}
+      {/* El lector de pantalla oye la explicación al llegar al botón, sin abrir el globo. */}
+      <span id={descripcion} className="sr-only">{texto}</span>
+      <button type="button" {...globo.disparador} aria-describedby={descripcion}
               aria-label={soloIcono ? `Qué es: ${titulo}` : undefined}
               className={clsx('inline-flex cursor-help items-center gap-0.5 align-baseline',
                               soloIcono
