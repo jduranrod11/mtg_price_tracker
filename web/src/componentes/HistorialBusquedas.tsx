@@ -8,6 +8,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, ExternalLink, GitCompare, Mes
 import { useComparacion, useHistorial } from '../api/consultas'
 import type { Comparacion, EntradaHistorial } from '../api/tipos'
 import { clp, entero, porcentaje, tiendaCorta } from '../lib/formato'
+import { Concepto } from './Concepto'
 import { Impresion, TONO_EVALUACION } from './TablaCarrito'
 import { Aviso, Cargando, Insignia, Tarjeta } from './ui/base'
 
@@ -52,7 +53,7 @@ export function Historial({ actual, alElegir }: { actual: string | null; alElegi
               <span className="block truncate"><NombreBuscado entrada={h} /></span>
               <span className="cifra block text-xs text-suave">
                 {h.estado === 'fallida' ? <span className="text-malo">falló</span>
-                  : h.mejor_precio_total !== null ? `${clp(h.mejor_precio_total)} en ${tiendaCorta(h.mejor_tienda ?? '')}`
+                  : h.mejor_precio_total !== null ? `${clp(h.mejor_precio_total)} costo real en ${tiendaCorta(h.mejor_tienda ?? '')}`
                     : 'sin stock'}
               </span>
             </button>
@@ -76,7 +77,9 @@ export function Anteriores({ id, carta, setCode, numero, comparandoCon, alCompar
   return (
     <Tarjeta className="p-4">
       <h3 className="mb-1 font-semibold">Búsquedas anteriores de esta carta</h3>
-      <p className="mb-2 text-xs text-tenue">El precio es la mejor compra de ese momento. Compara para ver oferta por oferta qué cambió.</p>
+      <p className="mb-2 text-xs text-tenue">
+        El <Concepto termino="costo_real">costo real</Concepto> de la mejor compra de ese momento. Compara para ver oferta por oferta qué cambió.
+      </p>
       <ul className="divide-y divide-borde/70 text-sm">
         {otras.map((h) => {
           const delta = actual?.mejor_precio_total && h.mejor_precio_total
@@ -124,7 +127,11 @@ function Mejor({ titulo, fecha, mejor }: { titulo: string; fecha: string; mejor:
       <p className="text-xs text-tenue">{titulo} · {fechaHoraBusqueda(fecha)}</p>
       {mejor ? (
         <>
-          <p className="cifra text-lg font-semibold">{clp(mejor.precio_total)}</p>
+          {/* El precio de la tienda grande y el costo real abajo, como en el resto de la app (Fase 3). */}
+          <p className="cifra text-lg font-semibold">{clp(mejor.precio ?? mejor.precio_total)}</p>
+          {mejor.precio !== null && mejor.precio_total !== null && mejor.precio_total !== mejor.precio && (
+            <p className="cifra text-xs text-suave"><Concepto termino="costo_real">costo real</Concepto> {clp(mejor.precio_total)}</p>
+          )}
           <p className="text-xs text-suave">
             {tiendaCorta(mejor.tienda)} · {mejor.idioma}/{mejor.estado}
             {mejor.dolar_efectivo !== null && mejor.evaluacion && (
@@ -134,6 +141,17 @@ function Mejor({ titulo, fecha, mejor }: { titulo: string; fecha: string; mejor:
         </>
       ) : <p className="text-sm text-tenue">sin stock</p>}
     </div>
+  )
+}
+
+/** El precio de la tienda y, debajo y más chico, el costo real (con el que se mide el cambio). */
+function Precios({ publicado, real }: { publicado: number | null; real: number | null }) {
+  if (real === null) return <>{clp(null)}</>
+  return (
+    <>
+      {clp(publicado ?? real)}
+      {publicado !== null && publicado !== real && <span className="block text-xs text-tenue">real {clp(real)}</span>}
+    </>
   )
 }
 
@@ -147,7 +165,7 @@ export function ComparacionBusquedas({ antes, ahora, canasta, tolerancia, alCerr
   const izquierda = data && (invertida ? data.ahora : data.antes)
   const derecha = data && (invertida ? data.antes : data.ahora)
   const filas = data?.ofertas.map((o) => invertida ? {
-    ...o, precio_antes: o.precio_ahora, precio_ahora: o.precio_antes,
+    ...o, precio_antes: o.precio_ahora, precio_ahora: o.precio_antes, publicado_antes: o.publicado_ahora, publicado_ahora: o.publicado_antes,
     variacion: o.precio_antes && o.precio_ahora ? (o.precio_antes - o.precio_ahora) / o.precio_ahora : null,
     cambio: ({ baja: 'alza', alza: 'baja', nueva: 'ya_no_esta', ya_no_esta: 'nueva', igual: 'igual' } as const)[o.cambio],
   } : o)
@@ -197,8 +215,8 @@ export function ComparacionBusquedas({ antes, ahora, canasta, tolerancia, alCerr
                       <p>{tiendaCorta(o.tienda)}</p>
                       <Impresion edicion={o.edicion} idioma={o.idioma} estado={o.estado} acabado={o.acabado} />
                     </td>
-                    <td className="cifra py-1.5 pr-2 text-right text-suave">{clp(o.precio_antes)}</td>
-                    <td className="cifra py-1.5 pr-2 text-right">{clp(o.precio_ahora)}</td>
+                    <td className="cifra py-1.5 pr-2 text-right text-suave"><Precios publicado={o.publicado_antes} real={o.precio_antes} /></td>
+                    <td className="cifra py-1.5 pr-2 text-right"><Precios publicado={o.publicado_ahora} real={o.precio_ahora} /></td>
                     <td className="py-1.5 pr-2">
                       <Insignia tono={CAMBIO[o.cambio].tono}>
                         {CAMBIO[o.cambio].icono}{CAMBIO[o.cambio].texto}

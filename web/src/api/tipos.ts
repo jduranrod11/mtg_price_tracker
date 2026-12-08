@@ -482,6 +482,8 @@ export interface EntradaHistorial {
 
 export interface MejorComparada {
   tienda: string
+  /** El precio de la tienda (el que se muestra grande); `precio_total` es el costo real. */
+  precio: number | null
   precio_total: number | null
   dolar_efectivo: number | null
   idioma: string
@@ -503,6 +505,9 @@ export interface Comparacion {
     url: string | null
     precio_antes: number | null
     precio_ahora: number | null
+    /** Lo publicado por la tienda; `precio_antes`/`precio_ahora` son el costo real, con el que se mide el cambio. */
+    publicado_antes: number | null
+    publicado_ahora: number | null
     variacion: number | null
     cambio: 'baja' | 'alza' | 'nueva' | 'ya_no_esta' | 'igual'
   }[]
